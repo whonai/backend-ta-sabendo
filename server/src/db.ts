@@ -39,26 +39,6 @@ export function mongoUriForLog(uri: string): string {
   return `mongodb${match[1] ?? ''}://***@${host}/...`;
 }
 
-/** Compara Render vs local: usuário, tamanhos, aspas extras (sem expor senha). */
-export function logMongoEnvDiagnostics(): void {
-  const raw = process.env.MONGODB_URI ?? '';
-  const normalized = normalizeMongoUri(raw);
-  const userMatch = normalized.match(/^mongodb(?:\+srv)?:\/\/([^:@/]+)/i);
-  const username = userMatch?.[1] ?? '(usuário não parseado)';
-  const rawTrim = raw.trim();
-  // eslint-disable-next-line no-console
-  console.log('[db] diagnóstico MONGODB_URI', {
-    userFromUri: username,
-    rawLength: raw.length,
-    normalizedLength: normalized.length,
-    extraWhitespace: raw.length !== rawTrim.length,
-    hadWrappingQuotes: /^['"]/.test(rawTrim) && /['"]$/.test(rawTrim),
-    host: mongoUriForLog(normalized || MONGODB_URI),
-    dbName: process.env.MONGODB_DB || 'ta_rolando',
-    nodeEnv: process.env.NODE_ENV ?? '(unset)',
-  });
-}
-
 function resolveMongodbUri(): string {
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -82,11 +62,43 @@ function resolveMongodbUri(): string {
 
 const MONGODB_URI = resolveMongodbUri();
 
-const MONGOOSE_ATLAS_OPTIONS = {
-  dbName: process.env.MONGODB_DB || 'ta_rolando',
-  serverSelectionTimeoutMS: 25_000,
-  authSource: 'admin',
-};
+function buildMongooseConnectOptions(): mongoose.ConnectOptions {
+  const isAtlas =
+    MONGODB_URI.includes('mongodb.net') || MONGODB_URI.startsWith('mongodb+srv://');
+  const forceIpv4 =
+    isAtlas &&
+    (process.env.NODE_ENV === 'production' ||
+      String(process.env.MONGODB_FORCE_IPV4 ?? 'true').toLowerCase() === 'true');
+  return {
+    dbName: process.env.MONGODB_DB || 'ta_rolando',
+    serverSelectionTimeoutMS: 25_000,
+    authSource: 'admin',
+    ...(forceIpv4 ? { family: 4 as const } : {}),
+  };
+}
+
+let mongoConnectHintsLogged = false;
+
+function mongoErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
+
+/** Uma linha de dica na primeira falha (sem stack trace). */
+function logMongoFailureHintOnce(err: unknown): void {
+  if (mongoConnectHintsLogged) return;
+  mongoConnectHintsLogged = true;
+  const msg = mongoErrorMessage(err);
+  if (msg.includes('Authentication failed') || msg.includes('bad auth')) {
+    // eslint-disable-next-line no-console
+    console.error('[db] Dica: conferir usuário/senha na MONGODB_URI (Database Access no Atlas).');
+    return;
+  }
+  if (msg.includes('whitelist') || msg.includes('alert number 80')) {
+    // eslint-disable-next-line no-console
+    console.error('[db] Dica: liberar IPs de saída do Render (ou 0.0.0.0/0) em Atlas → Network Access.');
+  }
+}
 
 async function needsReseed(): Promise<boolean> {
   const sample = await EventModel.findOne().lean();
@@ -145,41 +157,34 @@ async function sleep(ms: number): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/** Expõe erro por shard (timeout, TLS, auth) — útil nos logs do Render. */
-function logMongoTopologyDetails(err: unknown): void {
-  if (!err || typeof err !== 'object' || !('reason' in err)) return;
-  const reason = (err as { reason?: { servers?: Map<string, { error?: unknown; type?: string }> } })
-    .reason;
-  const servers = reason?.servers;
-  if (!servers) return;
-  for (const [host, desc] of servers) {
-    // eslint-disable-next-line no-console
-    console.error(`[db] shard ${host} type=${desc?.type}`, desc?.error ?? '');
-  }
-}
-
-export async function connectDb(maxAttempts = 5): Promise<typeof mongoose.connection> {
-  if (process.env.NODE_ENV === 'production') {
-    logMongoEnvDiagnostics();
-  }
+export async function connectDb(maxAttempts = 5, opts?: { quiet?: boolean }): Promise<typeof mongoose.connection> {
+  const quiet = opts?.quiet === true;
   let lastError: unknown;
+  let loggedConnect = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       if (mongoose.connection.readyState !== 0) {
         await mongoose.disconnect();
       }
-      // eslint-disable-next-line no-console
-      console.log(
-        `[db] Conectando ao MongoDB (tentativa ${attempt}/${maxAttempts}) → ${mongoUriForLog(MONGODB_URI)}`
-      );
-      await mongoose.connect(MONGODB_URI, MONGOOSE_ATLAS_OPTIONS);
+      if (!quiet && !loggedConnect) {
+        loggedConnect = true;
+        // eslint-disable-next-line no-console
+        console.log(`[db] Conectando ao MongoDB → ${mongoUriForLog(MONGODB_URI)}`);
+      }
+      await mongoose.connect(MONGODB_URI, buildMongooseConnectOptions());
+      mongoConnectHintsLogged = false;
       lastError = undefined;
       break;
     } catch (err) {
       lastError = err;
-      logMongoTopologyDetails(err);
-      // eslint-disable-next-line no-console
-      console.error(`[db] Falha na tentativa ${attempt}/${maxAttempts}`, err);
+      const isLast = attempt === maxAttempts;
+      if (!quiet && (attempt === 1 || isLast)) {
+        // eslint-disable-next-line no-console
+        console.error(
+          `[db] Falha ao conectar${isLast ? ` (${maxAttempts} tentativas)` : ''}: ${mongoErrorMessage(err)}`
+        );
+        if (attempt === 1) logMongoFailureHintOnce(err);
+      }
       if (attempt < maxAttempts) {
         await sleep(4_000);
       }

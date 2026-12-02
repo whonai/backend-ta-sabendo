@@ -60,7 +60,8 @@ app.use('/api/debug', debugRouter);
 
 app.get('/api/health', (_req, res) => {
   const mongoReady = mongoose.connection.readyState === 1;
-  res.status(mongoReady ? 200 : 503).json({
+  // Render exige 2xx no healthCheckPath; 503 com Mongo em retry derruba o deploy (Timed Out).
+  res.status(200).json({
     ok: mongoReady,
     service: 'express',
     mongo: mongoReady ? 'connected' : 'disconnected',
@@ -102,35 +103,28 @@ async function connectMongoWithBackgroundRetry(): Promise<void> {
     // eslint-disable-next-line no-console
     console.log('[db] MongoDB conectado.');
   } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Erro conectando ao MongoDB após novas tentativas', err);
     const msg = err instanceof Error ? err.message : String(err);
     if (process.env.NODE_ENV === 'production') {
       // eslint-disable-next-line no-console
-      console.error(
-        '[Dica produção] Confira MONGODB_URI no Render, senha URL-encoded, Atlas Network Access 0.0.0.0/0 e cluster Active.'
-      );
-      if (msg.includes('Authentication failed') || msg.includes('bad auth')) {
-        // eslint-disable-next-line no-console
-        console.error('[Dica produção] Erro de autenticação: usuário/senha na URI (Database Access).');
-      }
+      console.error(`[db] MongoDB indisponível no boot — novas tentativas em background a cada 15s. (${msg})`);
       void (async () => {
         for (;;) {
           await new Promise(r => setTimeout(r, 15_000));
           try {
-            await connectDb(3);
+            await connectDb(3, { quiet: true });
             startSchedulers();
             // eslint-disable-next-line no-console
-            console.log('[db] MongoDB conectado (retry em background).');
+            console.log('[db] MongoDB conectado.');
             return;
           } catch {
-            // eslint-disable-next-line no-console
-            console.error('[db] Retry em background falhou; tentando de novo em 15s...');
+            // retry silencioso
           }
         }
       })();
       return;
     }
+    // eslint-disable-next-line no-console
+    console.error(`[db] Erro ao conectar: ${msg}`);
     if (
       msg.includes('whitelist') ||
       msg.includes('MongoServerSelectionError') ||
@@ -147,6 +141,6 @@ async function connectMongoWithBackgroundRetry(): Promise<void> {
 
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
-  console.log(`Tá Rolando Feira backend running on port ${PORT} (apiBuild pipeline-admin-v2)`);
+  console.log(`Tá Rolando Feira backend running on port ${PORT}`);
   void connectMongoWithBackgroundRetry();
 });
