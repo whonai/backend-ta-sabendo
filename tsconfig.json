@@ -13,5 +13,6 @@
     "incremental": true,
     "skipLibCheck": true
   },
-  "exclude": ["node_modules", "dist", "prisma", "server", "**/*.spec.ts", "test"]
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "prisma", "server", "backend", "**/*.spec.ts", "test"]
 }

@@ -27,12 +27,24 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 const LOCAL_MONGODB_URI = 'mongodb://127.0.0.1:27017/ta_rolando';
 
 function resolveMongodbUri(): string {
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  if (isProduction) {
+    const uri = process.env.MONGODB_URI?.trim();
+    if (!uri) {
+      throw new Error(
+        '[db] MONGODB_URI é obrigatório com NODE_ENV=production (ex.: connection string do MongoDB Atlas).'
+      );
+    }
+    return uri;
+  }
+
   const preferLocal =
-    String(process.env.DEV_USE_LOCAL_MONGODB || 'true').toLowerCase() === 'true';
+    String(process.env.DEV_USE_LOCAL_MONGODB ?? 'true').toLowerCase() === 'true';
   if (preferLocal) {
     return LOCAL_MONGODB_URI;
   }
-  return process.env.MONGODB_URI || LOCAL_MONGODB_URI;
+  return process.env.MONGODB_URI?.trim() || LOCAL_MONGODB_URI;
 }
 
 const MONGODB_URI = resolveMongodbUri();

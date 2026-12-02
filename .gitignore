@@ -5,6 +5,10 @@ server/node_modules/
 # Build
 dist/
 server/dist/
+backend/**/*.js
+backend/**/*.js.map
+backend/**/*.d.ts
+!backend/**/*.config.js
 build/
 *.tsbuildinfo
 

@@ -136,3 +136,7 @@ docker-compose down
 ```
 
 Swagger (Nest): http://localhost:3000/api/docs — **não** substitui o Express na porta 3001 para o front atual.
+
+## Deploy no Render (produção)
+
+A API que o frontend usa é o **Express** em `server/`. Passo a passo e variáveis: **[DEPLOY_RENDER.md](./DEPLOY_RENDER.md)**. Blueprint: `render.yaml` na raiz do repositório.

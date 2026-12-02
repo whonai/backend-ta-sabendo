@@ -1,29 +1,34 @@
+# Blueprint Render — API Express (server/) + MongoDB Atlas (externo).
+# Aplicar: Dashboard Render → New → Blueprint → conectar repo → preencher env sync:false.
 services:
   - type: web
-    name: ta-rolando-backend-nest
-    env: node
+    name: ta-rolando-api
+    runtime: node
     plan: free
-    buildCommand: npm ci && npx prisma generate && npm run build
-    startCommand: node dist/main.js
-    repo: .
+    rootDir: server
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
-      - key: DATABASE_URL
-        fromDatabase: ta-rolando-postgres
+      - key: NODE_ENV
+        value: production
+      - key: DEV_USE_LOCAL_MONGODB
+        value: "false"
+      - key: MONGODB_DB
+        value: ta_rolando
+      - key: ENABLE_INSTAGRAM_COLLECTOR
+        value: "false"
       - key: MONGODB_URI
-        value: $MONGODB_URI
-
-  - type: web
-    name: ta-rolando-server-express
-    env: node
-    plan: free
-    buildCommand: cd server && npm ci && npm run build
-    startCommand: cd server && npm start
-    repo: .
-    envVars:
-      - key: MONGODB_URI
-        value: $MONGODB_URI
-
-databases:
-  - name: ta-rolando-postgres
-    engine: postgres
-    version: "15"
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false

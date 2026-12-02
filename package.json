@@ -9,6 +9,8 @@
     "start:dev": "nest start --watch",
     "start": "npm run db:up && cd server && npm run dev",
     "start:server": "cd server && npm run dev",
+    "build:server": "cd server && npm ci && npm run build",
+    "start:prod": "cd server && npm start",
     "build": "nest build",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

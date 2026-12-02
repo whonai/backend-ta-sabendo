@@ -1,0 +1,62 @@
+# Deploy no Render (API Express)
+
+Serviço: pasta `server/` (Node 18+, build `tsc`, start `node dist/index.js`).
+
+## O que cadastrar no Render
+
+| Variável | Obrigatório | Valor |
+|----------|-------------|--------|
+| `NODE_ENV` | Sim | `production` (já no `render.yaml`) |
+| `DEV_USE_LOCAL_MONGODB` | Sim | `false` (já no blueprint) |
+| `MONGODB_URI` | Sim | Connection string **MongoDB Atlas** |
+| `MONGODB_DB` | Recomendado | `ta_rolando` |
+| `JWT_SECRET` | Sim | Gerado pelo Render ou string longa aleatória |
+| `CORS_ORIGINS` | Sim | URL(s) do app na Vercel (vírgula se várias) |
+| `FRONTEND_URL` | Se usar Google OAuth | Mesma URL base do front na Vercel |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Se usar Google | Console Google Cloud |
+| `GOOGLE_REDIRECT_URI` | Se usar Google | `https://<host-render>/api/auth/google/callback` |
+| `ENABLE_INSTAGRAM_COLLECTOR` | Não | Deixe `false` no Render (sem Python no runtime padrão) |
+
+## MongoDB Atlas
+
+1. Cluster criado → **Database** → **Connect** → driver Node → copiar URI.
+2. **Network Access** → adicionar `0.0.0.0/0` (ou IPs do Render, se tiver plano fixo).
+3. Usuário com senha na URI (URL-encode em caracteres especiais).
+
+## Vercel (frontend)
+
+Defina a URL da API no projeto front, por exemplo:
+
+`VITE_API_URL=https://<nome-do-servico>.onrender.com`
+
+(ou o nome da variável que o projeto já usa.)
+
+## Publicar
+
+### Opção A — Blueprint (`render.yaml` na raiz do repo)
+
+1. [render.com](https://render.com) → **New** → **Blueprint**.
+2. Conectar GitHub → repositório `backend-ta-sabendo` (branch principal).
+3. Preencher variáveis com `sync: false` quando solicitado.
+4. Deploy.
+
+### Opção B — Web Service manual
+
+| Campo | Valor |
+|-------|--------|
+| Root Directory | `server` |
+| Build Command | `npm ci && npm run build` |
+| Start Command | `npm start` |
+| Health Check Path | `/api/health` |
+
+## Validar
+
+```bash
+curl -s "https://<host>.onrender.com/api/health"
+# esperado: ok true, mongo connected
+```
+
+## Limitações do plano free Render
+
+- Serviço “dorme” após inatividade (cold start).
+- Instagram collector com Python **não** é suportado sem imagem custom/Docker.
