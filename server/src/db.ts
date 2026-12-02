@@ -39,6 +39,26 @@ export function mongoUriForLog(uri: string): string {
   return `mongodb${match[1] ?? ''}://***@${host}/...`;
 }
 
+/** Compara Render vs local: usuário, tamanhos, aspas extras (sem expor senha). */
+export function logMongoEnvDiagnostics(): void {
+  const raw = process.env.MONGODB_URI ?? '';
+  const normalized = normalizeMongoUri(raw);
+  const userMatch = normalized.match(/^mongodb(?:\+srv)?:\/\/([^:@/]+)/i);
+  const username = userMatch?.[1] ?? '(usuário não parseado)';
+  const rawTrim = raw.trim();
+  // eslint-disable-next-line no-console
+  console.log('[db] diagnóstico MONGODB_URI', {
+    userFromUri: username,
+    rawLength: raw.length,
+    normalizedLength: normalized.length,
+    extraWhitespace: raw.length !== rawTrim.length,
+    hadWrappingQuotes: /^['"]/.test(rawTrim) && /['"]$/.test(rawTrim),
+    host: mongoUriForLog(normalized || MONGODB_URI),
+    dbName: process.env.MONGODB_DB || 'ta_rolando',
+    nodeEnv: process.env.NODE_ENV ?? '(unset)',
+  });
+}
+
 function resolveMongodbUri(): string {
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -139,6 +159,9 @@ function logMongoTopologyDetails(err: unknown): void {
 }
 
 export async function connectDb(maxAttempts = 5): Promise<typeof mongoose.connection> {
+  if (process.env.NODE_ENV === 'production') {
+    logMongoEnvDiagnostics();
+  }
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {

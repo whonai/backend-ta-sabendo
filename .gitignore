@@ -8,7 +8,7 @@ server/dist/
 backend/**/*.js
 backend/**/*.js.map
 backend/**/*.d.ts
-!backend/**/*.config.js
+backend/jest.config.js
 build/
 *.tsbuildinfo
 
@@ -41,6 +41,9 @@ prisma/*.db-journal
 .temp/
 .tmp/
 *.pid
+
+# Teste local Atlas (preencha URI com senha só na sua máquina)
+server/scripts/testAtlasMongo.local.ts
 
 # Instagram pipeline (sessão + mídia baixada)
 server/data/
