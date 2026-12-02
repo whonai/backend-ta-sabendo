@@ -26,11 +26,24 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 /** Dev local: não depende de IP no MongoDB Atlas (evita queda diária do back). */
 const LOCAL_MONGODB_URI = 'mongodb://127.0.0.1:27017/ta_rolando';
 
+function normalizeMongoUri(raw: string | undefined): string {
+  if (!raw) return '';
+  return raw.trim().replace(/^['"]|['"]$/g, '');
+}
+
+/** Para logs em produção — nunca loga usuário/senha. */
+export function mongoUriForLog(uri: string): string {
+  const match = uri.match(/^mongodb(\+srv)?:\/\/([^@]+@)?([^/?]+)/i);
+  if (!match) return '(MONGODB_URI inválida)';
+  const host = match[3] ?? '?';
+  return `mongodb${match[1] ?? ''}://***@${host}/...`;
+}
+
 function resolveMongodbUri(): string {
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (isProduction) {
-    const uri = process.env.MONGODB_URI?.trim();
+    const uri = normalizeMongoUri(process.env.MONGODB_URI);
     if (!uri) {
       throw new Error(
         '[db] MONGODB_URI é obrigatório com NODE_ENV=production (ex.: connection string do MongoDB Atlas).'
@@ -44,10 +57,17 @@ function resolveMongodbUri(): string {
   if (preferLocal) {
     return LOCAL_MONGODB_URI;
   }
-  return process.env.MONGODB_URI?.trim() || LOCAL_MONGODB_URI;
+  return normalizeMongoUri(process.env.MONGODB_URI) || LOCAL_MONGODB_URI;
 }
 
 const MONGODB_URI = resolveMongodbUri();
+
+const MONGOOSE_ATLAS_OPTIONS = {
+  dbName: process.env.MONGODB_DB || 'ta_rolando',
+  serverSelectionTimeoutMS: 25_000,
+  /** Render e outros PaaS: evita falha de seleção por IPv6/DNS. */
+  family: 4 as const,
+};
 
 async function needsReseed(): Promise<boolean> {
   const sample = await EventModel.findOne().lean();
@@ -102,11 +122,36 @@ async function seedUsersIfEmpty(): Promise<void> {
   });
 }
 
-export async function connectDb() {
-  await mongoose.connect(MONGODB_URI, {
-    dbName: process.env.MONGODB_DB || 'ta_rolando',
-    serverSelectionTimeoutMS: 10_000,
-  });
+async function sleep(ms: number): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export async function connectDb(maxAttempts = 5): Promise<typeof mongoose.connection> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+      }
+      // eslint-disable-next-line no-console
+      console.log(
+        `[db] Conectando ao MongoDB (tentativa ${attempt}/${maxAttempts}) → ${mongoUriForLog(MONGODB_URI)}`
+      );
+      await mongoose.connect(MONGODB_URI, MONGOOSE_ATLAS_OPTIONS);
+      lastError = undefined;
+      break;
+    } catch (err) {
+      lastError = err;
+      // eslint-disable-next-line no-console
+      console.error(`[db] Falha na tentativa ${attempt}/${maxAttempts}`, err);
+      if (attempt < maxAttempts) {
+        await sleep(4_000);
+      }
+    }
+  }
+  if (lastError) {
+    throw lastError;
+  }
 
   if (process.env.SEED_FORCE === 'true') {
     await reseedAll();

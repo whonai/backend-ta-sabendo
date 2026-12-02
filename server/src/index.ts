@@ -90,24 +90,63 @@ app.use(
   }
 );
 
-connectDb()
-  .then(() => {
-    startInstagramCollectorScheduler();
-    startEphemeralEventPurgeScheduler();
-    app.listen(PORT, () => {
-      // eslint-disable-next-line no-console
-      console.log(`Tá Rolando Feira backend running on port ${PORT} (apiBuild pipeline-admin-v2)`);
-    });
-  })
-  .catch(err => {
+function startSchedulers(): void {
+  startInstagramCollectorScheduler();
+  startEphemeralEventPurgeScheduler();
+}
+
+async function connectMongoWithBackgroundRetry(): Promise<void> {
+  try {
+    await connectDb();
+    startSchedulers();
     // eslint-disable-next-line no-console
-    console.error('Erro conectando ao MongoDB', err);
+    console.log('[db] MongoDB conectado.');
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Erro conectando ao MongoDB após novas tentativas', err);
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('whitelist') || msg.includes('MongoServerSelectionError') || msg.includes('ECONNREFUSED')) {
+    if (process.env.NODE_ENV === 'production') {
+      // eslint-disable-next-line no-console
+      console.error(
+        '[Dica produção] Confira MONGODB_URI no Render, senha URL-encoded, Atlas Network Access 0.0.0.0/0 e cluster Active.'
+      );
+      if (msg.includes('Authentication failed') || msg.includes('bad auth')) {
+        // eslint-disable-next-line no-console
+        console.error('[Dica produção] Erro de autenticação: usuário/senha na URI (Database Access).');
+      }
+      void (async () => {
+        for (;;) {
+          await new Promise(r => setTimeout(r, 15_000));
+          try {
+            await connectDb(3);
+            startSchedulers();
+            // eslint-disable-next-line no-console
+            console.log('[db] MongoDB conectado (retry em background).');
+            return;
+          } catch {
+            // eslint-disable-next-line no-console
+            console.error('[db] Retry em background falhou; tentando de novo em 15s...');
+          }
+        }
+      })();
+      return;
+    }
+    if (
+      msg.includes('whitelist') ||
+      msg.includes('MongoServerSelectionError') ||
+      msg.includes('ECONNREFUSED')
+    ) {
       // eslint-disable-next-line no-console
       console.error(
         '\n[Dica] Na raiz do repo: npm run db:up  (Docker Mongo) e DEV_USE_LOCAL_MONGODB=true em server/.env\n'
       );
     }
     process.exit(1);
-  });
+  }
+}
+
+app.listen(PORT, () => {
+  // eslint-disable-next-line no-console
+  console.log(`Tá Rolando Feira backend running on port ${PORT} (apiBuild pipeline-admin-v2)`);
+  void connectMongoWithBackgroundRetry();
+});
