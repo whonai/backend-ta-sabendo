@@ -65,8 +65,7 @@ const MONGODB_URI = resolveMongodbUri();
 const MONGOOSE_ATLAS_OPTIONS = {
   dbName: process.env.MONGODB_DB || 'ta_rolando',
   serverSelectionTimeoutMS: 25_000,
-  /** Render e outros PaaS: evita falha de seleção por IPv6/DNS. */
-  family: 4 as const,
+  authSource: 'admin',
 };
 
 async function needsReseed(): Promise<boolean> {
@@ -126,6 +125,19 @@ async function sleep(ms: number): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/** Expõe erro por shard (timeout, TLS, auth) — útil nos logs do Render. */
+function logMongoTopologyDetails(err: unknown): void {
+  if (!err || typeof err !== 'object' || !('reason' in err)) return;
+  const reason = (err as { reason?: { servers?: Map<string, { error?: unknown; type?: string }> } })
+    .reason;
+  const servers = reason?.servers;
+  if (!servers) return;
+  for (const [host, desc] of servers) {
+    // eslint-disable-next-line no-console
+    console.error(`[db] shard ${host} type=${desc?.type}`, desc?.error ?? '');
+  }
+}
+
 export async function connectDb(maxAttempts = 5): Promise<typeof mongoose.connection> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -142,6 +154,7 @@ export async function connectDb(maxAttempts = 5): Promise<typeof mongoose.connec
       break;
     } catch (err) {
       lastError = err;
+      logMongoTopologyDetails(err);
       // eslint-disable-next-line no-console
       console.error(`[db] Falha na tentativa ${attempt}/${maxAttempts}`, err);
       if (attempt < maxAttempts) {
