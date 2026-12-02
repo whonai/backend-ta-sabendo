@@ -25,11 +25,13 @@ Serviço: pasta `server/` (Node 18+, build `tsc`, start `node dist/index.js`).
 
 ## Vercel (frontend)
 
-Defina a URL da API no projeto front, por exemplo:
+No projeto `ta-sabendo`, **Settings → Environment Variables** (Production):
 
-`VITE_API_URL=https://<nome-do-servico>.onrender.com`
+`VITE_API_URL=https://<meu-back>.onrender.com/api`
 
-(ou o nome da variável que o projeto já usa.)
+O sufixo **`/api` é obrigatório**: o `apiClient` concatena paths como `/events` e `/auth/login` nessa base. Depois de salvar, faça **Redeploy** na Vercel.
+
+Detalhes: `ta-sabendo/DEPLOY_VERCEL.md`.
 
 ## Publicar
 
@@ -45,7 +47,7 @@ Defina a URL da API no projeto front, por exemplo:
 | Campo | Valor |
 |-------|--------|
 | Root Directory | `server` |
-| Build Command | `npm ci && npm run build` |
+| Build Command | `npm ci --include=dev && npm run build` |
 | Start Command | `npm start` |
 | Health Check Path | `/api/health` |
 

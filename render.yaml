@@ -6,7 +6,8 @@ services:
     runtime: node
     plan: free
     rootDir: server
-    buildCommand: npm ci && npm run build
+    # NODE_ENV=production faz o npm omitir devDependencies; @types/* são necessários no tsc.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
