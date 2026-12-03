@@ -73,6 +73,9 @@ export type AppEvent = {
   };
   createdAt: string;
   updatedAt: string;
+  municipalityIbgeId?: string;
+  municipalityName?: string;
+  municipalityUf?: string;
 };
 
 /** Campos extras para revisão admin (pipeline Instagram). */

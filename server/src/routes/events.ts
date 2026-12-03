@@ -150,6 +150,9 @@ router.post('/', async (req, res) => {
     createdBy: body.createdBy || DEFAULT_CREATOR,
     createdAt: nowIso,
     updatedAt: nowIso,
+    municipalityIbgeId: body.municipalityIbgeId,
+    municipalityName: body.municipalityName,
+    municipalityUf: body.municipalityUf,
   };
 
   try {

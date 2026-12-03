@@ -86,6 +86,9 @@ router.patch('/events/:id', async (req, res) => {
     'imageUrl',
     'externalLink',
     'status',
+    'municipalityIbgeId',
+    'municipalityName',
+    'municipalityUf',
   ] as const;
 
   for (const key of editable) {

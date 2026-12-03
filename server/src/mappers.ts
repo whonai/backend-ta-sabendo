@@ -164,6 +164,9 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     createdBy,
     createdAt: String(raw.createdAt || new Date().toISOString()),
     updatedAt: String(raw.updatedAt || new Date().toISOString()),
+    municipalityIbgeId: raw.municipalityIbgeId ? String(raw.municipalityIbgeId) : undefined,
+    municipalityName: raw.municipalityName ? String(raw.municipalityName) : undefined,
+    municipalityUf: raw.municipalityUf ? String(raw.municipalityUf) : undefined,
   };
 }
 

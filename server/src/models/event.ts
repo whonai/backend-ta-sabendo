@@ -60,6 +60,9 @@ EventSchema.add({
   artists: [String],
   incompleteFields: [String],
   possibleDuplicateOf: String,
+  municipalityIbgeId: String,
+  municipalityName: String,
+  municipalityUf: String,
 });
 
 const EventModel = mongoose.model('Event', EventSchema);
