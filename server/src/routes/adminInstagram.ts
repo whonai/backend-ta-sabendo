@@ -11,7 +11,7 @@ import { buildVenueDocFromBody } from './adminVenues';
 import { writeInstagramError } from '../services/instagram/instagramApiErrors';
 import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
 import { parsePaginationQuery } from '../utils/pagination';
-import { notifyNewPublishedEvent } from '../services/push/webPushService';
+import { notifyOnPublishTransition } from '../services/eventPublish';
 
 const router = Router();
 
@@ -64,6 +64,7 @@ router.patch('/events/:id', async (req, res) => {
   const raw = await EventModel.findOne({ id: req.params.id }).lean();
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
 
+  const previousStatus = String((raw as Record<string, unknown>).status || '');
   const body = req.body as Partial<AdminPendingEvent>;
   const patch: Record<string, unknown> = { ...raw };
   const editable = [
@@ -116,6 +117,7 @@ router.patch('/events/:id', async (req, res) => {
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
+  notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const status = String((updated as Record<string, unknown>).status || '');
   if (status === 'pending') {
     res.json(toAdminPendingEventListItem(updated as Record<string, unknown>));
@@ -136,15 +138,17 @@ router.post('/events/:id/approve', async (req, res) => {
   const raw = await EventModel.findOne({ id: req.params.id }).lean();
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
 
+  const previousStatus = String((raw as Record<string, unknown>).status || '');
   const ev = toAppEvent(raw as Record<string, unknown>);
   ev.status = 'published';
   ev.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: ev.id }, { ...raw, ...ev, status: 'published', updatedAt: ev.updatedAt });
+  const updated = await EventModel.findOne({ id: ev.id }).lean();
+  notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const published = {
-    ...toAppEvent({ ...(raw as Record<string, unknown>), status: 'published', updatedAt: ev.updatedAt }),
+    ...toAppEvent((updated || { ...raw, status: 'published', updatedAt: ev.updatedAt }) as Record<string, unknown>),
     status: 'published' as const,
   };
-  void notifyNewPublishedEvent(published);
   res.json(published);
 });
 

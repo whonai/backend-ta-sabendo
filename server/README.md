@@ -17,7 +17,7 @@ APIs estão prefixadas por `/api`.
 
 ## Web Push (PWA)
 
-Quando um evento passa de `pending` para `published` (aprovação admin), o backend envia notificação para todas as subscriptions salvas.
+Quando um evento **passa a** `published` (aprovação admin ou `PATCH /api/admin/events/:id` com `status: published`), o backend envia notificação para todas as subscriptions salvas (só na transição, sem reenviar se já estava publicado).
 
 ```bash
 cd server && npx web-push generate-vapid-keys
