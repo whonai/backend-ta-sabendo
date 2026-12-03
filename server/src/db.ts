@@ -21,7 +21,7 @@ import { purgeExpiredEphemeralEvents } from './services/ephemeralEventPurge';
 import { realignAllEventEngagement } from './services/eventEngagement';
 
 dotenv.config();
-dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
+dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
 /** Dev local: não depende de IP no MongoDB Atlas (evita queda diária do back). */
 const LOCAL_MONGODB_URI = 'mongodb://127.0.0.1:27017/ta_rolando';
@@ -52,19 +52,30 @@ function resolveMongodbUri(): string {
     return uri;
   }
 
+  const envUri = normalizeMongoUri(process.env.MONGODB_URI);
+  const isAtlasUri =
+    Boolean(envUri) &&
+    (envUri.includes('mongodb.net') || envUri.startsWith('mongodb+srv://'));
+
+  if (isAtlasUri) {
+    return envUri;
+  }
+
   const preferLocal =
     String(process.env.DEV_USE_LOCAL_MONGODB ?? 'true').toLowerCase() === 'true';
   if (preferLocal) {
     return LOCAL_MONGODB_URI;
   }
-  return normalizeMongoUri(process.env.MONGODB_URI) || LOCAL_MONGODB_URI;
+  return envUri || LOCAL_MONGODB_URI;
 }
 
-const MONGODB_URI = resolveMongodbUri();
+function getMongodbUri(): string {
+  return resolveMongodbUri();
+}
 
-function buildMongooseConnectOptions(): mongoose.ConnectOptions {
+function buildMongooseConnectOptions(uri: string): mongoose.ConnectOptions {
   const isAtlas =
-    MONGODB_URI.includes('mongodb.net') || MONGODB_URI.startsWith('mongodb+srv://');
+    uri.includes('mongodb.net') || uri.startsWith('mongodb+srv://');
   const forceIpv4 =
     isAtlas &&
     (process.env.NODE_ENV === 'production' ||
@@ -157,21 +168,95 @@ async function sleep(ms: number): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function connectDb(maxAttempts = 5, opts?: { quiet?: boolean }): Promise<typeof mongoose.connection> {
-  const quiet = opts?.quiet === true;
+/** Tarefas pesadas de boot — uma vez por processo, nunca em cada request. */
+async function runBootMaintenance(): Promise<void> {
+  if (process.env.SEED_FORCE === 'true') {
+    await reseedAll();
+  } else if (process.env.SEED_ON_EMPTY === 'true' && (await needsReseed())) {
+    const empty = !(await EventModel.findOne().lean());
+    if (empty) await reseedAll();
+  }
+
+  if (process.env.SYNC_CURATED_ON_BOOT === 'true') {
+    await syncCuratedCatalog(new Date());
+    await closeStaleNonCuratedPastEvents(new Date());
+  } else {
+    await realignAllEventEngagement();
+  }
+
+  await purgeExpiredEphemeralEvents(new Date());
+
+  await seedUsersIfEmpty();
+}
+
+let bootMaintenanceDone = false;
+let bootMaintenancePromise: Promise<void> | null = null;
+
+async function ensureBootMaintenanceOnce(): Promise<void> {
+  if (bootMaintenanceDone) return;
+  if (!bootMaintenancePromise) {
+    bootMaintenancePromise = runBootMaintenance()
+      .then(() => {
+        bootMaintenanceDone = true;
+      })
+      .finally(() => {
+        bootMaintenancePromise = null;
+      });
+  }
+  await bootMaintenancePromise;
+}
+
+function waitForMongoOpen(timeoutMs: number): Promise<void> {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('MongoDB connection timeout aguardando estado connected')),
+      timeoutMs
+    );
+    const cleanup = () => {
+      clearTimeout(timer);
+      mongoose.connection.off('connected', onConnected);
+      mongoose.connection.off('error', onError);
+    };
+    const onConnected = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (err: unknown) => {
+      cleanup();
+      reject(err);
+    };
+    mongoose.connection.once('connected', onConnected);
+    mongoose.connection.once('error', onError);
+  });
+}
+
+let connectInFlight: Promise<typeof mongoose.connection> | null = null;
+
+async function connectDbInternal(
+  maxAttempts: number,
+  quiet: boolean
+): Promise<typeof mongoose.connection> {
   let lastError: unknown;
   let loggedConnect = false;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      if (mongoose.connection.readyState !== 0) {
-        await mongoose.disconnect();
+      if (mongoose.connection.readyState === 1) {
+        return mongoose.connection;
+      }
+      if (mongoose.connection.readyState === 2) {
+        await waitForMongoOpen(25_000);
+        return mongoose.connection;
       }
       if (!quiet && !loggedConnect) {
         loggedConnect = true;
         // eslint-disable-next-line no-console
-        console.log(`[db] Conectando ao MongoDB → ${mongoUriForLog(MONGODB_URI)}`);
+        console.log(`[db] Conectando ao MongoDB → ${mongoUriForLog(getMongodbUri())}`);
       }
-      await mongoose.connect(MONGODB_URI, buildMongooseConnectOptions());
+      const uri = getMongodbUri();
+      await mongoose.connect(uri, buildMongooseConnectOptions(uri));
       mongoConnectHintsLogged = false;
       lastError = undefined;
       break;
@@ -194,25 +279,33 @@ export async function connectDb(maxAttempts = 5, opts?: { quiet?: boolean }): Pr
     throw lastError;
   }
 
-  if (process.env.SEED_FORCE === 'true') {
-    await reseedAll();
-  } else if (process.env.SEED_ON_EMPTY === 'true' && (await needsReseed())) {
-    const empty = !(await EventModel.findOne().lean());
-    if (empty) await reseedAll();
-  }
-
-  if (process.env.SYNC_CURATED_ON_BOOT === 'true') {
-    await syncCuratedCatalog(new Date());
-    await closeStaleNonCuratedPastEvents(new Date());
-  } else {
-    await realignAllEventEngagement();
-  }
-
-  await purgeExpiredEphemeralEvents(new Date());
-
-  await seedUsersIfEmpty();
-
+  await ensureBootMaintenanceOnce();
   return mongoose.connection;
 }
+
+/** Garante Mongo conectado; reutiliza conexão — não reconecta nem roda boot pesado a cada chamada. */
+export async function connectDb(
+  maxAttempts = 5,
+  opts?: { quiet?: boolean }
+): Promise<typeof mongoose.connection> {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+  if (mongoose.connection.readyState === 2) {
+    await waitForMongoOpen(25_000);
+    return mongoose.connection;
+  }
+
+  if (!connectInFlight) {
+    const quiet = opts?.quiet === true;
+    connectInFlight = connectDbInternal(maxAttempts, quiet).finally(() => {
+      connectInFlight = null;
+    });
+  }
+  return connectInFlight;
+}
+
+/** Alias explícito para rotas (ex.: auth) — mesmo comportamento de connectDb. */
+export const ensureDb = connectDb;
 
 export default mongoose;
