@@ -17,6 +17,8 @@ import {
   registerLocalUser,
 } from '../auth/userService';
 import { normalizeEmail, validateName, validatePassword } from '../auth/validation';
+import { connectDb } from '../db';
+import { withRetry } from '../utils/retry';
 
 const router = Router();
 
@@ -28,6 +30,7 @@ router.get('/config', (_req, res) => {
     (process.env.RENDER_EXTERNAL_URL?.trim()
       ? `${process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')}/api`
       : '');
+  const frontendCallback = frontendCallbackBase();
   res.json({
     local: { register: true, login: true },
     google: {
@@ -35,7 +38,18 @@ router.get('/config', (_req, res) => {
       startUrl: googleEnabled && apiBase ? getGoogleLoginStartUrl(apiBase) : null,
     },
     redirectUriForGoogleConsole: getGoogleRedirectUri(),
-    frontendCallback: frontendCallbackBase(),
+    frontendCallback,
+    /** Contrato para a página /auth/callback no front (evitar voltar ao login sem token salvo). */
+    clientContract: {
+      callbackQueryToken: 'token',
+      callbackQueryError: 'error',
+      callbackQueryErrorMessage: 'message',
+      persistTokenBeforeNavigation: true,
+      validateWithMe: 'GET /api/auth/me',
+      authorizationHeader: 'Authorization: Bearer <token>',
+      tokenTtlDays: 7,
+      doNotClearTokenOnSingle403: true,
+    },
   });
 });
 
@@ -66,13 +80,25 @@ function isMongoUnavailable(err: unknown): boolean {
 router.get('/me', async (req, res) => {
   const userId = bearerUserId(req);
   if (!userId) {
-    return res.status(401).json({ message: 'Token ausente ou inválido' });
+    return res.status(401).json({ message: 'Token ausente ou inválido', code: 'auth_invalid_token' });
   }
 
-  const doc = await findUserById(userId);
-  if (!doc) return res.status(401).json({ message: 'Usuário não encontrado' });
-
-  res.json(toAuthUser(doc));
+  try {
+    await connectDb(2, { quiet: true });
+    const doc = await findUserById(userId);
+    if (!doc) {
+      return res.status(401).json({ message: 'Usuário não encontrado', code: 'auth_user_not_found' });
+    }
+    res.json(toAuthUser(doc));
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (isMongoUnavailable(err)) {
+      return res.status(503).json({ message: 'Banco de dados indisponível', code: 'db_unavailable' });
+    }
+    // eslint-disable-next-line no-console
+    console.error('[auth] GET /me', err);
+    res.status(500).json({ message: 'Erro ao carregar sessão', error: message });
+  }
 });
 
 router.post('/login', async (req, res) => {
@@ -183,13 +209,20 @@ router.get('/google/callback', async (req, res) => {
   }
 
   try {
-    const { idToken } = await exchangeGoogleCode(code);
+    await connectDb(3, { quiet: true });
+
+    const { idToken } = await withRetry(() => exchangeGoogleCode(code), { maxAttempts: 2 });
     const profile = await verifyGoogleIdToken(idToken);
-    const { user, userId } = await findOrCreateGoogleUser(profile);
+    const { user, userId } = await withRetry(() => findOrCreateGoogleUser(profile), {
+      maxAttempts: 3,
+      baseDelayMs: 400,
+    });
     const token = signToken(userId);
 
     const url = new URL(frontendCallbackBase());
     url.searchParams.set('token', token);
+    // eslint-disable-next-line no-console
+    console.log(`[auth] Google OK → ${user.email || userId} (admin=${Boolean(user.isAdmin)})`);
     res.redirect(url.toString());
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
