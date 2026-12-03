@@ -15,7 +15,9 @@ Serviço: pasta `server/` (Node 18+, build `tsc`, start `node dist/index.js`).
 | `FRONTEND_URL` | Se usar Google OAuth | Mesma URL base do front na Vercel |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Se usar Google | Console Google Cloud |
 | `GOOGLE_REDIRECT_URI` | Se usar Google | `https://<host-render>/api/auth/google/callback` |
-| `ENABLE_INSTAGRAM_COLLECTOR` | Não | Deixe `false` no Render (sem Python no runtime padrão) |
+| `ENABLE_INSTAGRAM_COLLECTOR` | Não | Deixe `false` se não for cron; coleta manual usa `collect-once` |
+| `INSTAGRAM_SESSIONID` | Para coleta/discover IG | Cookie `sessionid` (Secret). Sem isso, `GET /api/health` → `instagram.blockers` |
+| `INSTAGRAM_ADAPTER` | Recomendado | `instagrapi` (padrão) |
 
 ## MongoDB Atlas
 
@@ -61,4 +63,4 @@ curl -s "https://<host>.onrender.com/api/health"
 ## Limitações do plano free Render
 
 - Serviço “dorme” após inatividade (cold start).
-- Instagram collector com Python **não** é suportado sem imagem custom/Docker.
+- O `render.yaml` instala `python/.venv` + instagrapi no **build**. Valide: `curl …/api/health` → `instagram.readyForCollect: true`.

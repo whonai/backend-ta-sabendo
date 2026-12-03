@@ -16,6 +16,10 @@ import { requireAdmin } from './middleware/requireAdmin';
 import { getPipelineStatus } from './services/pipeline/pipelineStatus';
 import { discoverInstagramForVenue } from './services/instagram/instagramDiscoverService';
 import { writeInstagramError } from './services/instagram/instagramApiErrors';
+import {
+  getInstagramRuntimeStatus,
+  logInstagramRuntimeStatusAtBoot,
+} from './instagram/instagramRuntimeStatus';
 
 const app = express();
 
@@ -60,6 +64,7 @@ app.use('/api/debug', debugRouter);
 
 app.get('/api/health', (_req, res) => {
   const mongoReady = mongoose.connection.readyState === 1;
+  const ig = getInstagramRuntimeStatus();
   // Render exige 2xx no healthCheckPath; 503 com Mongo em retry derruba o deploy (Timed Out).
   res.status(200).json({
     ok: mongoReady,
@@ -71,6 +76,14 @@ app.get('/api/health', (_req, res) => {
       adminPipeline: true,
       adminVenuesDiscover: true,
       adminVenuesImportOsm: true,
+    },
+    instagram: {
+      readyForCollect: ig.readyForCollect,
+      adapter: ig.adapter,
+      auth: ig.auth,
+      pythonUsesVenv: ig.pythonUsesVenv,
+      instagrapiInstalled: ig.instagrapiInstalled,
+      blockers: ig.blockers,
     },
   });
 });
@@ -142,5 +155,6 @@ async function connectMongoWithBackgroundRetry(): Promise<void> {
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
   console.log(`Tá Rolando Feira backend running on port ${PORT}`);
+  void logInstagramRuntimeStatusAtBoot();
   void connectMongoWithBackgroundRetry();
 });

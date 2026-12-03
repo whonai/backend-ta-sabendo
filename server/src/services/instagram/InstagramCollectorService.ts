@@ -10,6 +10,10 @@ import {
   CollectionCycleSummary,
   emptyCollectionSummary,
 } from './collectionCycleTypes';
+import {
+  ensureInstagramRuntimeProbed,
+  getInstagramRuntimeStatus,
+} from '../../instagram/instagramRuntimeStatus';
 
 export class InstagramCollectorService {
   constructor(
@@ -31,6 +35,12 @@ export class InstagramCollectorService {
 
   async runCollectionCycle(options?: { username?: string }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
+    await ensureInstagramRuntimeProbed();
+    const runtime = getInstagramRuntimeStatus();
+    if (!runtime.readyForCollect) {
+      const hint = runtime.blockers.join(' | ');
+      throw new Error(`Instagram não configurado no servidor: ${hint}`);
+    }
     const adapterName = process.env.INSTAGRAM_ADAPTER || 'instagrapi';
 
     const targetUsername = options?.username
@@ -61,9 +71,17 @@ export class InstagramCollectorService {
     const scopeLabel = targetUsername
       ? `@${targetUsername}`
       : `${profiles.length} perfil(is) ativo(s)`;
+    const authHint =
+      process.env.INSTAGRAM_SESSIONID?.trim()
+        ? 'sessionid=sim'
+        : process.env.INSTAGRAM_SESSION_PATH?.trim()
+          ? `session_file=${process.env.INSTAGRAM_SESSION_PATH}`
+          : process.env.INSTAGRAM_USERNAME?.trim()
+            ? `user=${process.env.INSTAGRAM_USERNAME.slice(0, 3)}***`
+            : 'credenciais=AUSENTES';
     // eslint-disable-next-line no-console
     console.log(
-      `[Instagram] ========== Coleta iniciada (${scopeLabel}, adapter=${adapterName}) ==========`
+      `[Instagram] ========== Coleta iniciada (${scopeLabel}, adapter=${adapterName}, ${authHint}) ==========`
     );
 
     if (profiles.length === 0) {
@@ -158,6 +176,7 @@ export class InstagramCollectorService {
       } catch (err: unknown) {
         summary.profilesFailed += 1;
         const message = err instanceof Error ? err.message : String(err);
+        summary.lastProfileError = message;
         // eslint-disable-next-line no-console
         console.error(`[Instagram] ERRO @${username}: ${message}`);
         await MonitoredInstagramProfileModel.findOneAndUpdate(

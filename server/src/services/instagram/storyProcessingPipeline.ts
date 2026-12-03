@@ -65,12 +65,20 @@ export class StoryProcessingPipeline {
       await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
       const contentHash = await hashFile(localPath);
       await this.storiesService.updateStory(mediaId, { localMediaPath: localPath, contentHash });
+      const { size: bytes } = await fs.stat(localPath);
+      // eslint-disable-next-line no-console
+      console.log(
+        `[OCR] Mídia salva ${localPath} (${bytes} bytes) story=${mediaId} @${story.username}`
+      );
 
       const ocrResult = await withRetry(() => this.ocr.extractTextFromImage(localPath), {
         maxAttempts: 2,
       });
+      const preview = ocrResult.text.replace(/\s+/g, ' ').trim().slice(0, 120);
       // eslint-disable-next-line no-console
-      console.log('[OCR] Text extracted');
+      console.log(
+        `[OCR] Texto extraído story=${mediaId}: ${ocrResult.text.length} chars, conf=${ocrResult.confidence.toFixed(1)} · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
+      );
 
       await this.storiesService.updateStory(mediaId, { ocrText: ocrResult.text });
 

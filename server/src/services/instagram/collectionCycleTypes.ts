@@ -20,6 +20,8 @@ export type CollectionCycleSummary = {
   storiesIgnoredLowConfidence: number;
   storiesSkippedDuplicate: number;
   storyProcessingErrors: number;
+  /** Último erro ao buscar stories (ex.: sessão IG inválida). */
+  lastProfileError?: string;
 };
 
 export function emptyCollectionSummary(): CollectionCycleSummary {
@@ -60,12 +62,26 @@ export function collectionResponseFromSummary(summary: CollectionCycleSummary): 
       summary,
     };
   }
+  if (summary.profilesFailed > 0 && summary.profilesChecked === 0 && summary.storiesFromApi === 0) {
+    const hint = summary.lastProfileError
+      ? ` Detalhe: ${summary.lastProfileError}`
+      : ' Verifique INSTAGRAM_SESSIONID (ou user/senha) no servidor e os logs [Instagram] ERRO.';
+    return {
+      success: false,
+      code: 'collection_fetch_failed',
+      message: `Não foi possível buscar stories no Instagram (falha na API/sessão — não significa que o perfil não tenha story).${hint}`,
+      summary,
+    };
+  }
   if (summary.pendingEventsCreated === 0) {
+    const hadStories = summary.storiesFromApi > 0 || summary.storiesNew > 0;
+    const message = hadStories
+      ? 'Stories encontrados, mas nenhum evento novo (texto não é evento, confiança baixa ou duplicado).'
+      : 'Coleta OK: nenhum story ativo no momento (ou todos já estavam no banco).';
     return {
       success: true,
       code: 'collection_no_events',
-      message:
-        'Coleta concluída, mas nenhum evento novo foi gerado (sem story novo, sem texto de evento ou confiança baixa).',
+      message,
       summary,
     };
   }
