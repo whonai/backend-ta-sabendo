@@ -215,6 +215,9 @@ export type Venue = {
   openingHours: string;
   activeEventsCount: number;
   claimedByOwner?: boolean;
+  municipalityIbgeId?: string;
+  municipalityName?: string;
+  municipalityUf?: string;
 };
 
 export type CityPulse = {

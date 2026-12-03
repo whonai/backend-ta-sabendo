@@ -329,5 +329,8 @@ export function toVenue(raw: Record<string, unknown>, activeEventsCount = 0): Ve
     activeEventsCount,
     claimedByOwner: raw.claimedByOwner as boolean | undefined,
     source: raw.source as 'osm' | 'curated' | undefined,
+    municipalityIbgeId: raw.municipalityIbgeId ? String(raw.municipalityIbgeId) : undefined,
+    municipalityName: raw.municipalityName ? String(raw.municipalityName) : undefined,
+    municipalityUf: raw.municipalityUf ? String(raw.municipalityUf) : undefined,
   };
 }

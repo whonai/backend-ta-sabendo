@@ -46,5 +46,6 @@ prisma/*.db-journal
 server/scripts/testAtlasMongo.local.ts
 
 # Instagram pipeline (sessão + mídia baixada)
-server/data/
+server/data/*
+!server/data/municipios-br.min.json
 server/python/.venv/

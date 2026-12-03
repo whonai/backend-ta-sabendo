@@ -13,6 +13,7 @@ import { collectionResponseFromSummary } from '../services/instagram/collectionC
 import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
+import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 
@@ -117,8 +118,18 @@ router.patch('/events/:id', async (req, res) => {
       patch.address = v.address;
       patch.neighborhood = v.neighborhood;
       patch.coordinates = v.coordinates;
+      if (v.municipalityIbgeId) {
+        patch.municipalityIbgeId = v.municipalityIbgeId;
+        patch.municipalityName = v.municipalityName;
+        patch.municipalityUf = v.municipalityUf;
+      }
     }
   }
+
+  const venueForMunicipality = patch.venueId
+    ? await VenueModel.findOne({ id: String(patch.venueId) }).lean()
+    : null;
+  ensureMunicipalityOnRecord(patch, venueForMunicipality as Record<string, unknown> | null);
 
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
@@ -188,14 +199,22 @@ router.post('/events/:id/approve', async (req, res) => {
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
 
   const previousStatus = String((raw as Record<string, unknown>).status || '');
-  const ev = toAppEvent(raw as Record<string, unknown>);
-  ev.status = 'published';
-  ev.updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate({ id: ev.id }, { ...raw, ...ev, status: 'published', updatedAt: ev.updatedAt });
-  const updated = await EventModel.findOne({ id: ev.id }).lean();
+  const row = raw as Record<string, unknown>;
+  const venueId = String(row.venueId || '');
+  const venueDoc = venueId
+    ? ((await VenueModel.findOne({ id: venueId }).lean()) as Record<string, unknown> | null)
+    : null;
+  const publishDoc: Record<string, unknown> = {
+    ...row,
+    status: 'published',
+    updatedAt: new Date().toISOString(),
+  };
+  ensureMunicipalityOnRecord(publishDoc, venueDoc);
+  await EventModel.findOneAndUpdate({ id: req.params.id }, publishDoc);
+  const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const published = {
-    ...toAppEvent((updated || { ...raw, status: 'published', updatedAt: ev.updatedAt }) as Record<string, unknown>),
+    ...toAppEvent((updated || publishDoc) as Record<string, unknown>),
     status: 'published' as const,
   };
   res.json(published);

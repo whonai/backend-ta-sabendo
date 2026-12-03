@@ -119,10 +119,31 @@ function startSchedulers(): void {
   startEphemeralEventPurgeScheduler();
 }
 
+function startMunicipalityBackfillIfEnabled(): void {
+  const flag = (process.env.MUNICIPALITY_BACKFILL_ON_BOOT || 'true').trim().toLowerCase();
+  if (flag === 'false' || flag === '0' || flag === 'no') return;
+  void import('./services/geo/backfillEventMunicipalities')
+    .then(({ backfillAllMunicipalities }) => backfillAllMunicipalities(2000))
+    .then((result) => {
+      const totalUpdated = result.events.updated + result.venues.updated;
+      if (totalUpdated > 0) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[municipality] backfill boot: events updated=${result.events.updated} venues updated=${result.venues.updated}`
+        );
+      }
+    })
+    .catch((err) => {
+      // eslint-disable-next-line no-console
+      console.warn('[municipality] backfill boot skipped:', err instanceof Error ? err.message : err);
+    });
+}
+
 async function connectMongoWithBackgroundRetry(): Promise<void> {
   try {
     await connectDb();
     startSchedulers();
+    startMunicipalityBackfillIfEnabled();
     // eslint-disable-next-line no-console
     console.log('[db] MongoDB conectado.');
   } catch (err) {
@@ -136,6 +157,7 @@ async function connectMongoWithBackgroundRetry(): Promise<void> {
           try {
             await connectDb(3, { quiet: true });
             startSchedulers();
+            startMunicipalityBackfillIfEnabled();
             // eslint-disable-next-line no-console
             console.log('[db] MongoDB conectado.');
             return;

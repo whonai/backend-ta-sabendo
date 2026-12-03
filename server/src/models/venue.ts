@@ -21,6 +21,9 @@ VenueSchema.add({
   openingHours: String,
   activeEventsCount: Number,
   claimedByOwner: Boolean,
+  municipalityIbgeId: String,
+  municipalityName: String,
+  municipalityUf: String,
 });
 
 const VenueModel = mongoose.model('Venue', VenueSchema);

@@ -21,6 +21,8 @@ import {
 } from '../utils/ephemeralEvents';
 import { isInLiveConfirmationWindow } from '../utils/eventSchedule';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
+import VenueModel from '../models/venue';
+import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 
 const router = Router();
 
@@ -43,6 +45,14 @@ async function findEventMapped(id: string, userId: string | null): Promise<AppEv
 async function saveEvent(event: AppEvent): Promise<AppEvent> {
   const schedule = ensureEventScheduleFields(event);
   const normalized: AppEvent = { ...event, ...schedule };
+  const doc = { ...(normalized as unknown as Record<string, unknown>) };
+  if (normalized.venueId) {
+    const venue = await VenueModel.findOne({ id: normalized.venueId }).lean();
+    ensureMunicipalityOnRecord(doc, venue as Record<string, unknown> | null);
+  } else {
+    ensureMunicipalityOnRecord(doc);
+  }
+  Object.assign(normalized, doc);
   await EventModel.findOneAndUpdate({ id: normalized.id }, normalized, { upsert: true, new: true });
   return normalized;
 }
@@ -75,11 +85,16 @@ router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
 });
 
 router.get('/', async (req, res) => {
-  const { category, date, neighborhood } = req.query as Record<string, string | undefined>;
+  const { category, date, neighborhood, municipality, municipalityIbgeId } = req.query as Record<
+    string,
+    string | undefined
+  >;
   const filter: Record<string, string> = {};
   if (category) filter.category = category;
   if (date) filter.date = date;
   if (neighborhood) filter.neighborhood = neighborhood;
+  const municipalityId = (municipalityIbgeId || municipality || '').trim();
+  if (municipalityId) filter.municipalityIbgeId = municipalityId;
 
   const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER }).lean();
   const userId = getRequestUserId(req);

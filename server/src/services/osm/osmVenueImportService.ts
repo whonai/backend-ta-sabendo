@@ -7,6 +7,7 @@ import {
   OsmElement,
 } from '../../osm/mapOsmToVenue';
 import { isOsmDiscoveryPriority } from '../../osm/osmVenuePriority';
+import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 
 export type OsmBbox = { south: number; west: number; north: number; east: number };
 
@@ -160,6 +161,7 @@ export async function importOsmVenues(
         doc.instagramSource = 'osm';
         withInstagram += 1;
       }
+      ensureMunicipalityOnRecord(doc);
       await VenueModel.findOneAndUpdate({ id: venue.id }, doc, { upsert: true });
       upserted += 1;
     }

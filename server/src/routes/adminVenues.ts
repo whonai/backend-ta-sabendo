@@ -4,6 +4,7 @@ import { toVenue } from '../mappers';
 import { defaultOsmBbox, importOsmVenues } from '../services/osm/osmVenueImportService';
 import { getAdminVenueInstagramQueues } from '../services/osm/adminVenueDiscoveryService';
 import { parsePaginationQuery } from '../utils/pagination';
+import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 const router = Router();
 
 type VenueUpsertBody = {
@@ -20,6 +21,9 @@ type VenueUpsertBody = {
   activeEventsCount?: number;
   claimedByOwner?: boolean;
   source?: string;
+  municipalityIbgeId?: string;
+  municipalityName?: string;
+  municipalityUf?: string;
 };
 
 export function buildVenueDocFromBody(body: VenueUpsertBody, fallbackId?: string): Record<string, unknown> | null {
@@ -33,7 +37,7 @@ export function buildVenueDocFromBody(body: VenueUpsertBody, fallbackId?: string
     return null;
   }
 
-  return {
+  const doc: Record<string, unknown> = {
     id,
     name,
     category: String(body.category || 'bares'),
@@ -48,6 +52,11 @@ export function buildVenueDocFromBody(body: VenueUpsertBody, fallbackId?: string
     claimedByOwner: body.claimedByOwner === true,
     source: String(body.source || 'admin'),
   };
+  if (body.municipalityIbgeId) doc.municipalityIbgeId = body.municipalityIbgeId;
+  if (body.municipalityName) doc.municipalityName = body.municipalityName;
+  if (body.municipalityUf) doc.municipalityUf = body.municipalityUf;
+  ensureMunicipalityOnRecord(doc);
+  return doc;
 }
 
 /**

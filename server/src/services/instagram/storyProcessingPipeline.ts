@@ -11,6 +11,7 @@ import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
 import { dayLabelForEvent, isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
+import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -191,6 +192,8 @@ export class StoryProcessingPipeline {
         artists: extraction.event.artists,
         incompleteFields: extraction.incompleteFields,
       };
+
+      ensureMunicipalityOnRecord(doc, venue);
 
       await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
 

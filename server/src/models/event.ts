@@ -60,7 +60,7 @@ EventSchema.add({
   artists: [String],
   incompleteFields: [String],
   possibleDuplicateOf: String,
-  municipalityIbgeId: String,
+  municipalityIbgeId: { type: String, index: true },
   municipalityName: String,
   municipalityUf: String,
   eventPushNotifiedAt: String,
