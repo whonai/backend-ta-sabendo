@@ -74,3 +74,68 @@ Fluxo: stories → OCR → `events` com `status: pending` → admin aprova → `
 GET /api/admin/pipeline/status
 Authorization: Bearer <admin>
 ```
+
+---
+
+## Responsabilidade de cada endpoint (admin / pipeline)
+
+Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **admin** (`requireAdmin`), salvo onde indicado.
+
+### Diagnóstico
+
+| Método | Rota | Responsabilidade | Depende de |
+|--------|------|------------------|------------|
+| GET | `/api/health` | Mongo ok, flags do build admin | Mongo |
+| GET | `/api/admin/pipeline/status` | Contagens: venues OSM, fila IG, perfis ativos, pendentes, coletor ligado | Mongo |
+
+### Parte 1 — Estabelecimentos (OSM / cadastro)
+
+| Método | Rota | Responsabilidade | Depende de |
+|--------|------|------------------|------------|
+| POST | `/api/admin/venues/import-osm` | Importa bares/locais do **OpenStreetMap** (bbox Feira padrão) → upsert em `venues` (`source: osm`) | **`OVERPASS_URL`** (rede externa), Mongo |
+| POST | `/api/admin/venues` | Cadastro manual de estabelecimento (admin) | Mongo |
+| GET | `/api/admin/venues/instagram-queue` | Fila para etapa 2: pending / com sugestão / monitorados (prioridade OSM) | Mongo |
+
+### Parte 2 — Instagram (vincular @, não cria evento)
+
+| Método | Rota | Responsabilidade | Depende de |
+|--------|------|------------------|------------|
+| POST | `/api/admin/venues/:id/discover-instagram` | Busca/sugere @ para **um** venue (OSM já com IG não chama busca) | **`INSTAGRAM_SESSIONID`** (ou user/senha), Instagrapi/Python no servidor, Mongo |
+| GET | `/api/admin/instagram-profiles` | Lista perfis monitorados (`monitored_instagram_profiles`) | Mongo |
+| POST | `/api/admin/instagram-profiles` | Vincula @ + `venueId` para **coleta** futura (não roda OCR) | Mongo |
+| PATCH | `/api/admin/instagram-profiles/:id` | Ativa/desativa, troca venue ou @ | Mongo |
+
+### Parte 3 — Coleta → eventos pendentes
+
+| Método | Rota | Responsabilidade | Depende de |
+|--------|------|------------------|------------|
+| POST | `/api/admin/instagram/collect-once` | **Alimentar hoje**: stories dos perfis `active` → OCR → `events` `pending` (resumo JSON; `code: collection_no_events` se nada novo) | **`INSTAGRAM_SESSIONID`**, Instagrapi/Python, Mongo |
+| GET | `/api/admin/events/pending` | Lista eventos aguardando revisão (IG + pipeline) | Mongo |
+| GET | `/api/admin/events/:id` | Detalhe do pendente + texto OCR (`extractedText`) | Mongo |
+| PATCH | `/api/admin/events/:id` | Edita campos do pendente antes de publicar | Mongo |
+| DELETE | `/api/admin/events/:id` | Remove evento (admin) | Mongo |
+| POST | `/api/admin/events/:id/approve` | `pending` → **`published`** (aparece no mapa / `GET /api/events`) | Mongo |
+| POST | `/api/admin/events/:id/reject` | Marca `rejected` | Mongo |
+
+### Rotas públicas relacionadas (não admin)
+
+| Método | Rota | Responsabilidade |
+|--------|------|------------------|
+| GET | `/api/events` | Eventos **publicados** para o app |
+| GET | `/api/venues` | Lista venues para o mapa |
+
+### Auth do painel (não é sessão Instagram)
+
+| Método | Rota | Responsabilidade |
+|--------|------|------------------|
+| POST | `/api/auth/login` | JWT admin/user para chamar rotas `/api/admin/*` |
+| GET | `/api/auth/me` | Usuário do token |
+
+### Variáveis Render (resumo)
+
+| Variável | Usada por |
+|----------|-----------|
+| `MONGODB_URI`, `MONGODB_DB` | Tudo que grava/lê |
+| `OVERPASS_URL` | `import-osm` |
+| `INSTAGRAM_SESSIONID` (ou user/senha) | `discover-instagram`, `collect-once` |
+| `ENABLE_INSTAGRAM_COLLECTOR` | Coleta automática no boot (opcional; botão usa `collect-once`) |
