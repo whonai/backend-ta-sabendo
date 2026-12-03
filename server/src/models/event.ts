@@ -63,6 +63,9 @@ EventSchema.add({
   municipalityIbgeId: String,
   municipalityName: String,
   municipalityUf: String,
+  eventPushNotifiedAt: String,
+  eventPushLastSent: Number,
+  eventPushLastSubscriptionCount: Number,
 });
 
 const EventModel = mongoose.model('Event', EventSchema);

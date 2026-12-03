@@ -1,6 +1,7 @@
 import { toAppEvent } from '../mappers';
 import type { AppEvent } from '../types';
 import { isNewlyPublished } from '../utils/publishTransition';
+import { recordEventPushDispatch } from './push/recordEventPushDispatch';
 import { notifyNewPublishedEvent } from './push/webPushService';
 
 export { isNewlyPublished } from '../utils/publishTransition';
@@ -16,5 +17,8 @@ export function notifyOnPublishTransition(
     ...toAppEvent(updatedDoc),
     status: 'published',
   };
-  void notifyNewPublishedEvent(published);
+  void notifyNewPublishedEvent(published).then((dispatch) => {
+    if (!dispatch.configured) return;
+    void recordEventPushDispatch(published.id, dispatch);
+  });
 }

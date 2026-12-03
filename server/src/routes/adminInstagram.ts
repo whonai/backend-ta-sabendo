@@ -13,6 +13,7 @@ import { collectionResponseFromSummary } from '../services/instagram/collectionC
 import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
+import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 
 const router = Router();
@@ -160,6 +161,7 @@ router.post('/events/:id/push-notify', async (req, res) => {
 
   const ev = toAppEvent(raw as Record<string, unknown>);
   const dispatch = await notifyNewPublishedEvent(ev);
+  const pushMeta = await recordEventPushDispatch(ev.id, dispatch);
 
   if (dispatch.subscriptionCount === 0) {
     return res.json({
@@ -168,6 +170,7 @@ router.post('/events/:id/push-notify', async (req, res) => {
       message:
         'Nenhum aparelho inscrito em “Avisar eventos”. Cadastre usuários de teste com o chip no mapa antes de enviar.',
       ...dispatch,
+      ...pushMeta,
     });
   }
 
@@ -176,6 +179,7 @@ router.post('/events/:id/push-notify', async (req, res) => {
     eventId: ev.id,
     message: `Push enviado para ${dispatch.sent} de ${dispatch.subscriptionCount} inscrição(ões).`,
     ...dispatch,
+    ...pushMeta,
   });
 });
 

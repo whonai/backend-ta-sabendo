@@ -76,6 +76,10 @@ export type AppEvent = {
   municipalityIbgeId?: string;
   municipalityName?: string;
   municipalityUf?: string;
+  /** Último disparo de push para este evento (manual ou na aprovação). */
+  eventPushNotifiedAt?: string;
+  eventPushLastSent?: number;
+  eventPushLastSubscriptionCount?: number;
 };
 
 /** Campos extras para revisão admin (pipeline Instagram). */

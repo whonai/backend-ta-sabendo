@@ -167,6 +167,15 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     municipalityIbgeId: raw.municipalityIbgeId ? String(raw.municipalityIbgeId) : undefined,
     municipalityName: raw.municipalityName ? String(raw.municipalityName) : undefined,
     municipalityUf: raw.municipalityUf ? String(raw.municipalityUf) : undefined,
+    eventPushNotifiedAt: raw.eventPushNotifiedAt ? String(raw.eventPushNotifiedAt) : undefined,
+    eventPushLastSent:
+      raw.eventPushLastSent != null && raw.eventPushLastSent !== ''
+        ? Number(raw.eventPushLastSent)
+        : undefined,
+    eventPushLastSubscriptionCount:
+      raw.eventPushLastSubscriptionCount != null && raw.eventPushLastSubscriptionCount !== ''
+        ? Number(raw.eventPushLastSubscriptionCount)
+        : undefined,
   };
 }
 
