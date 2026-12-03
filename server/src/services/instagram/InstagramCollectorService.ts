@@ -33,7 +33,11 @@ export class InstagramCollectorService {
     return new InstagramCollectorService(adapter, storiesService, pipeline);
   }
 
-  async runCollectionCycle(options?: { username?: string }): Promise<CollectionCycleSummary> {
+  async runCollectionCycle(options?: {
+    username?: string;
+    /** Processa no máximo N stories nesta chamada (evita timeout em OCR). */
+    maxStoriesPerRun?: number;
+  }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     await ensureInstagramRuntimeProbed();
     const runtime = getInstagramRuntimeStatus();
@@ -145,9 +149,12 @@ export class InstagramCollectorService {
         console.log(
           `[Instagram] ${newStories.length} story/stories novos para processar (@${username})`
         );
-        summary.storiesNew += newStories.length;
+        const maxStories = options?.maxStoriesPerRun;
+        const toProcess =
+          maxStories != null && maxStories > 0 ? newStories.slice(0, maxStories) : newStories;
+        summary.storiesNew += toProcess.length;
 
-        for (const item of newStories) {
+        for (const item of toProcess) {
           try {
             summary.storiesProcessed += 1;
             const outcome = await this.pipeline.processStoryRecord({

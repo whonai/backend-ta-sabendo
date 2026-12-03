@@ -226,27 +226,92 @@ router.post('/instagram-profiles', async (req, res) => {
   }
 });
 
+router.get('/instagram/collect-jobs/:jobId', async (req, res) => {
+  const { getInstagramCollectionJob } = await import(
+    '../services/instagram/instagramCollectionJobRunner'
+  );
+  const job = await getInstagramCollectionJob(req.params.jobId);
+  if (!job) return res.status(404).json({ message: 'Job de coleta não encontrado' });
+  const row = job as {
+    id: string;
+    status: string;
+    targetUsername?: string;
+    summary?: Record<string, unknown>;
+    result?: Record<string, unknown>;
+    error?: string;
+    runs?: number;
+    createdAt?: string;
+    updatedAt?: string;
+    completedAt?: string;
+  };
+  res.json({
+    jobId: row.id,
+    status: row.status,
+    targetUsername: row.targetUsername,
+    runs: row.runs ?? 0,
+    summary: row.summary,
+    result: row.result,
+    error: row.error,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    completedAt: row.completedAt,
+  });
+});
+
 router.post('/instagram/collect-once', async (req, res) => {
-  const { InstagramCollectorService } = await import('../services/instagram/InstagramCollectorService');
-  const collector = InstagramCollectorService.createDefault();
   const usernameRaw = req.query.username ?? req.body?.username;
   const username = usernameRaw ? normalizeUsername(String(usernameRaw)) : undefined;
+  const sync =
+    String(req.query.sync ?? req.body?.sync ?? '')
+      .trim()
+      .toLowerCase() === 'true';
   // eslint-disable-next-line no-console
   console.log(
-    `[Instagram] Coleta manual disparada via POST /api/admin/instagram/collect-once${
-      username ? ` (username=@${username})` : ''
-    }`
+    `[Instagram] Coleta manual via POST /api/admin/instagram/collect-once${
+      username ? ` @${username}` : ''
+    }${sync ? ' (sync)' : ' (async job)'}`
   );
-  try {
-    const summary = await collector.runCollectionCycle(username ? { username } : undefined);
-    const payload = collectionResponseFromSummary(summary);
-    if (payload.code === 'collection_profile_not_found') {
-      return res.status(404).json(payload);
+
+  if (sync) {
+    const { InstagramCollectorService } = await import('../services/instagram/InstagramCollectorService');
+    const collector = InstagramCollectorService.createDefault();
+    const maxStories = Number(req.query.maxStories ?? req.body?.maxStories ?? 1);
+    try {
+      const summary = await collector.runCollectionCycle({
+        username,
+        maxStoriesPerRun: Number.isFinite(maxStories) ? Math.max(1, maxStories) : 1,
+      });
+      const payload = collectionResponseFromSummary(summary);
+      if (payload.code === 'collection_profile_not_found') {
+        return res.status(404).json(payload);
+      }
+      res.json(payload);
+    } catch (err: unknown) {
+      // eslint-disable-next-line no-console
+      console.error('[Instagram] Coleta manual falhou:', err);
+      writeInstagramError(res, err);
     }
-    res.json(payload);
+    return;
+  }
+
+  try {
+    const {
+      createInstagramCollectionJob,
+      runInstagramCollectionJobInBackground,
+    } = await import('../services/instagram/instagramCollectionJobRunner');
+    const jobId = await createInstagramCollectionJob(username);
+    runInstagramCollectionJobInBackground(jobId, username);
+    res.status(202).json({
+      accepted: true,
+      jobId,
+      status: 'queued',
+      message:
+        'Coleta em segundo plano (1 story por vez no banco). Consulte GET /api/admin/instagram/collect-jobs/:jobId',
+      pollPath: `/api/admin/instagram/collect-jobs/${jobId}`,
+    });
   } catch (err: unknown) {
     // eslint-disable-next-line no-console
-    console.error('[Instagram] Coleta manual falhou:', err);
+    console.error('[Instagram] Falha ao enfileirar coleta:', err);
     writeInstagramError(res, err);
   }
 });

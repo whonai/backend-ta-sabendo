@@ -64,6 +64,8 @@ INSTAGRAM_COLLECTION_INTERVAL_MINUTES=1440
 
 Ou cron manual: `POST /api/admin/instagram/collect-once` (1×/dia). Coleta **só um @**: `POST .../collect-once?username=varandinha_fsa` (ou body JSON `{ "username": "..." }`); exige perfil em `instagram-profiles` (pode estar `active: false`).
 
+Resposta padrão **202** + job em background (`1` story por tick, salva no Mongo entre cada uma). Acompanhe: `GET /api/admin/instagram/collect-jobs/:jobId`. Síncrono curto (dev): `?sync=true&maxStories=1`.
+
 Fluxo: stories → OCR → `events` com `status: pending` → admin aprova → `published` em `GET /api/events`.
 
 ---
