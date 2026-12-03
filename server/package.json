@@ -12,6 +12,7 @@
     "start": "node dist/index.js",
     "import:osm-venues": "ts-node --transpile-only src/scripts/importOsmVenues.ts",
     "sync:curated": "ts-node --transpile-only src/scripts/syncCuratedCatalog.ts",
+    "sync:curated-instagram-venues": "ts-node --transpile-only src/scripts/syncCuratedInstagramVenues.ts",
     "collect:instagram": "ts-node --transpile-only src/scripts/runInstagramCollector.ts",
     "register:instagram-profile": "ts-node --transpile-only src/scripts/registerMonitoredInstagramProfile.ts",
     "purge:events": "ts-node --transpile-only src/scripts/purgeLegacyEvents.ts",
@@ -27,7 +28,8 @@
     "google-auth-library": "^10.5.0",
     "mongoose": "^7.6.0",
     "tesseract.js": "^5.1.0",
-    "uuid": "^11.1.0"
+    "uuid": "^11.1.0",
+    "web-push": "^4.0.0"
   },
   "overrides": {
     "qs": "6.17.1",
@@ -41,6 +43,7 @@
     "@types/jest": "^29.5.14",
     "@types/mongoose": "^5.11.97",
     "@types/node": "^20.0.0",
+    "@types/web-push": "^3.6.4",
     "jest": "^29.7.0",
     "ts-jest": "^29.2.5",
     "ts-node-dev": "^2.0.0",

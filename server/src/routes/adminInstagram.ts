@@ -11,6 +11,7 @@ import { buildVenueDocFromBody } from './adminVenues';
 import { writeInstagramError } from '../services/instagram/instagramApiErrors';
 import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
 import { parsePaginationQuery } from '../utils/pagination';
+import { notifyNewPublishedEvent } from '../services/push/webPushService';
 
 const router = Router();
 
@@ -139,7 +140,12 @@ router.post('/events/:id/approve', async (req, res) => {
   ev.status = 'published';
   ev.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: ev.id }, { ...raw, ...ev, status: 'published', updatedAt: ev.updatedAt });
-  res.json({ ...toAppEvent({ ...(raw as Record<string, unknown>), status: 'published', updatedAt: ev.updatedAt }), status: 'published' });
+  const published = {
+    ...toAppEvent({ ...(raw as Record<string, unknown>), status: 'published', updatedAt: ev.updatedAt }),
+    status: 'published' as const,
+  };
+  void notifyNewPublishedEvent(published);
+  res.json(published);
 });
 
 router.post('/events/:id/reject', async (req, res) => {

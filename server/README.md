@@ -15,6 +15,25 @@ Config:
 
 APIs estão prefixadas por `/api`.
 
+## Web Push (PWA)
+
+Quando um evento passa de `pending` para `published` (aprovação admin), o backend envia notificação para todas as subscriptions salvas.
+
+```bash
+cd server && npx web-push generate-vapid-keys
+```
+
+No Render (e `server/.env` local):
+
+```env
+VAPID_PUBLIC_KEY=...
+VAPID_PRIVATE_KEY=...
+VAPID_SUBJECT=mailto:contato@seu-dominio.com
+FRONTEND_URL=https://seu-pwa.vercel.app
+```
+
+API pública: `GET /api/push/vapid-public-key`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe`. `GET /api/health` inclui `push.enabled`.
+
 ## Pipeline Instagram (MVP)
 
 Coleta Stories de perfis monitorados → OCR (Tesseract) → extração heurística → evento `pending` → revisão admin.

@@ -7,6 +7,7 @@ import streetsRouter from './routes/streets';
 import pulseRouter, { pulseHandler } from './routes/pulse';
 import venuesRouter from './routes/venues';
 import authRouter from './routes/auth';
+import pushRouter from './routes/push';
 import adminRouter from './routes/admin';
 import debugRouter from './routes/debug';
 import { connectDb } from './db';
@@ -20,6 +21,9 @@ import {
   getInstagramRuntimeStatus,
   logInstagramRuntimeStatusAtBoot,
 } from './instagram/instagramRuntimeStatus';
+import { configureWebPush, isWebPushConfigured } from './services/push/webPushService';
+
+configureWebPush();
 
 const app = express();
 
@@ -45,6 +49,7 @@ app.use('/api/pulse', pulseRouter);
 app.get('/api/city/pulse', pulseHandler);
 app.use('/api/venues', venuesRouter);
 app.use('/api/auth', authRouter);
+app.use('/api/push', pushRouter);
 
 /** Pipeline admin (registrado no app root — não depende só do admin router). */
 app.get('/api/admin/pipeline/status', requireAdmin, async (_req, res) => {
@@ -84,6 +89,9 @@ app.get('/api/health', (_req, res) => {
       pythonUsesVenv: ig.pythonUsesVenv,
       instagrapiInstalled: ig.instagrapiInstalled,
       blockers: ig.blockers,
+    },
+    push: {
+      enabled: isWebPushConfigured(),
     },
   });
 });
