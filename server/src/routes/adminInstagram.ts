@@ -67,6 +67,7 @@ router.patch('/events/:id', async (req, res) => {
     'coordinates',
     'imageUrl',
     'externalLink',
+    'status',
   ] as const;
 
   for (const key of editable) {
@@ -100,7 +101,20 @@ router.patch('/events/:id', async (req, res) => {
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
-  res.json(toAdminPendingEventListItem(updated as Record<string, unknown>));
+  const status = String((updated as Record<string, unknown>).status || '');
+  if (status === 'pending') {
+    res.json(toAdminPendingEventListItem(updated as Record<string, unknown>));
+    return;
+  }
+  res.json(toAppEvent(updated as Record<string, unknown>));
+});
+
+router.delete('/events/:id', async (req, res) => {
+  const result = await EventModel.deleteOne({ id: req.params.id });
+  if (!result.deletedCount) {
+    return res.status(404).json({ message: 'Evento não encontrado' });
+  }
+  res.json({ success: true });
 });
 
 router.post('/events/:id/approve', async (req, res) => {
