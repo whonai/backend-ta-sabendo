@@ -9,6 +9,7 @@ import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
 import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
 import { buildVenueDocFromBody } from './adminVenues';
 import { writeInstagramError } from '../services/instagram/instagramApiErrors';
+import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
 
 const router = Router();
 
@@ -205,8 +206,8 @@ router.post('/instagram/collect-once', async (_req, res) => {
   // eslint-disable-next-line no-console
   console.log('[Instagram] Coleta manual disparada via POST /api/admin/instagram/collect-once');
   try {
-    await collector.runCollectionCycle();
-    res.json({ success: true, message: 'Coleta concluída — veja os logs no terminal do server' });
+    const summary = await collector.runCollectionCycle();
+    res.json(collectionResponseFromSummary(summary));
   } catch (err: unknown) {
     // eslint-disable-next-line no-console
     console.error('[Instagram] Coleta manual falhou:', err);

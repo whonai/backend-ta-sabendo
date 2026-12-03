@@ -9,7 +9,9 @@ import { InstagramCollectorService } from '../services/instagram/InstagramCollec
 async function main(): Promise<void> {
   await connectDb();
   const collector = InstagramCollectorService.createDefault();
-  await collector.runCollectionCycle();
+  const summary = await collector.runCollectionCycle();
+  // eslint-disable-next-line no-console
+  console.log('[Instagram] Resumo:', summary);
   process.exit(0);
 }
 

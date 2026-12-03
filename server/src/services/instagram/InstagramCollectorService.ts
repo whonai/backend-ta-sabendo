@@ -6,6 +6,10 @@ import { createOcrService } from '../ocr/TesseractOcrService';
 import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline } from './storyProcessingPipeline';
 import { hashString } from '../../utils/mediaDownload';
+import {
+  CollectionCycleSummary,
+  emptyCollectionSummary,
+} from './collectionCycleTypes';
 
 export class InstagramCollectorService {
   constructor(
@@ -25,9 +29,11 @@ export class InstagramCollectorService {
     return new InstagramCollectorService(adapter, storiesService, pipeline);
   }
 
-  async runCollectionCycle(): Promise<void> {
+  async runCollectionCycle(): Promise<CollectionCycleSummary> {
+    const summary = emptyCollectionSummary();
     const adapterName = process.env.INSTAGRAM_ADAPTER || 'instagrapi';
     const profiles = await MonitoredInstagramProfileModel.find({ active: true }).lean();
+    summary.profilesActive = profiles.length;
     // eslint-disable-next-line no-console
     console.log(
       `[Instagram] ========== Coleta iniciada (${profiles.length} perfil(is), adapter=${adapterName}) ==========`
@@ -38,7 +44,7 @@ export class InstagramCollectorService {
       console.log(
         '[Instagram] Nenhum perfil ativo. Cadastre via POST /api/admin/instagram-profiles'
       );
-      return;
+      return summary;
     }
 
     for (const profile of profiles) {
@@ -53,6 +59,7 @@ export class InstagramCollectorService {
         // eslint-disable-next-line no-console
         console.log(`[Instagram] Buscando stories de @${username} (venueId=${venueId})…`);
         const stories = await this.adapter.getStories(username);
+        summary.storiesFromApi += stories.length;
         // eslint-disable-next-line no-console
         console.log(`[Instagram] API retornou ${stories.length} story/stories para @${username}`);
         for (const s of stories) {
@@ -75,10 +82,12 @@ export class InstagramCollectorService {
         console.log(
           `[Instagram] ${newStories.length} story/stories novos para processar (@${username})`
         );
+        summary.storiesNew += newStories.length;
 
         for (const item of newStories) {
           try {
-            await this.pipeline.processStoryRecord({
+            summary.storiesProcessed += 1;
+            const outcome = await this.pipeline.processStoryRecord({
               instagramMediaId: item.mediaId,
               username: item.username,
               venueId,
@@ -87,13 +96,22 @@ export class InstagramCollectorService {
               thumbnailUrl: item.thumbnailUrl,
               timestamp: item.timestamp,
             });
+            if (outcome.status === 'pending_created') {
+              summary.pendingEventsCreated += 1;
+            } else if (outcome.status === 'not_event') {
+              summary.storiesIgnoredNotEvent += 1;
+            } else if (outcome.status === 'low_confidence') {
+              summary.storiesIgnoredLowConfidence += 1;
+            }
           } catch (err: unknown) {
+            summary.storyProcessingErrors += 1;
             const message = err instanceof Error ? err.message : String(err);
             // eslint-disable-next-line no-console
             console.log(`[Instagram] Story pipeline error @${username} ${item.mediaId}: ${message}`);
           }
         }
 
+        summary.profilesChecked += 1;
         // eslint-disable-next-line no-console
         console.log(`[Instagram] OK @${username}`);
 
@@ -108,6 +126,7 @@ export class InstagramCollectorService {
           }
         );
       } catch (err: unknown) {
+        summary.profilesFailed += 1;
         const message = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console
         console.error(`[Instagram] ERRO @${username}: ${message}`);
@@ -126,5 +145,6 @@ export class InstagramCollectorService {
 
     // eslint-disable-next-line no-console
     console.log('[Instagram] ========== Coleta finalizada ==========');
+    return summary;
   }
 }

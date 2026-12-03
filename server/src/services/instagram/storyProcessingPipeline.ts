@@ -10,6 +10,7 @@ import { findLikelyDuplicateEvent } from './eventDuplicateDetection';
 import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
 import { dayLabelForEvent, isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { withRetry } from '../../utils/retry';
+import { StoryProcessOutcome } from './collectionCycleTypes';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -32,7 +33,7 @@ export class StoryProcessingPipeline {
     mediaUrl?: string;
     thumbnailUrl?: string;
     timestamp?: string;
-  }): Promise<void> {
+  }): Promise<StoryProcessOutcome> {
     const mediaId = story.instagramMediaId;
     // eslint-disable-next-line no-console
     console.log(`[OCR] Processing story ${mediaId}`);
@@ -53,7 +54,7 @@ export class StoryProcessingPipeline {
       });
       // eslint-disable-next-line no-console
       console.log(`[OCR] Failed for story ${mediaId} — no media URL`);
-      return;
+      return { status: 'no_media' };
     }
 
     const ext = story.mediaType === 'video' ? 'jpg' : 'jpg';
@@ -91,7 +92,7 @@ export class StoryProcessingPipeline {
           extractionConfidence: extraction.confidence,
           processedAt: new Date().toISOString(),
         });
-        return;
+        return { status: 'not_event' };
       }
 
       // eslint-disable-next-line no-console
@@ -105,7 +106,7 @@ export class StoryProcessingPipeline {
           extractionConfidence: extraction.confidence,
           processedAt: new Date().toISOString(),
         });
-        return;
+        return { status: 'low_confidence' };
       }
 
       const dup = await findLikelyDuplicateEvent({
@@ -177,6 +178,7 @@ export class StoryProcessingPipeline {
 
       // eslint-disable-next-line no-console
       console.log('[Events] Event created as PENDING');
+      return { status: 'pending_created', eventId };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       const stage = message.toLowerCase().includes('ocr') ? 'OCR_ERROR' : 'EVENT_EXTRACTION_ERROR';
