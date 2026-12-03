@@ -250,6 +250,37 @@ router.get('/instagram-profiles', async (req, res) => {
   });
 });
 
+router.post('/instagram-profiles/register-single', async (req, res) => {
+  try {
+    const { registerSingleMonitoredInstagramProfile } = await import(
+      '../services/instagram/registerSingleMonitoredInstagramProfile'
+    );
+    const username = normalizeUsername(String(req.body?.username || ''));
+    if (!username) {
+      return res.status(400).json({ message: 'username é obrigatório' });
+    }
+    const venueId = req.body?.venueId != null ? String(req.body.venueId).trim() : undefined;
+    const active = req.body?.active !== false;
+    const result = await registerSingleMonitoredInstagramProfile({ username, venueId, active });
+    if (result.status === 'already_monitored') {
+      return res.status(409).json({
+        message: `Perfil @${username} já está monitorado`,
+        profile: result.profile,
+        code: 'profile_already_monitored',
+      });
+    }
+    res.status(201).json({
+      message: `@${username} cadastrado para monitoramento (individual) → ${result.venueId}`,
+      profile: result.profile,
+      venueId: result.venueId,
+      code: 'profile_registered',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return res.status(400).json({ message, code: 'profile_register_failed' });
+  }
+});
+
 router.post('/instagram-profiles', async (req, res) => {
   try {
     const username = normalizeUsername(String(req.body?.username || ''));

@@ -105,6 +105,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | POST | `/api/admin/venues/:id/discover-instagram` | Busca/sugere @ para **um** venue (OSM já com IG não chama busca) | **`INSTAGRAM_SESSIONID`** (ou user/senha), Instagrapi/Python no servidor, Mongo |
 | GET | `/api/admin/instagram-profiles` | Lista perfis monitorados; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 50, máx 200) | Mongo |
 | POST | `/api/admin/instagram-profiles` | Vincula @ + `venueId` para **coleta** futura (não roda OCR) | Mongo |
+| POST | `/api/admin/instagram-profiles/register-single` | Cadastra **um** @: resolve `venueId` (catálogo curado, venue com mesmo IG ou body) — não é sync em massa | Mongo |
 | PATCH | `/api/admin/instagram-profiles/:id` | Ativa/desativa, troca venue ou @ | Mongo |
 
 ### Parte 3 — Coleta → eventos pendentes
