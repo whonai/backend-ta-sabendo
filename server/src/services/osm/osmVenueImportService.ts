@@ -21,10 +21,19 @@ export function defaultOsmBbox(): OsmBbox {
 
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
 
+function overpassUserAgent(): string {
+  const fromEnv = String(process.env.OVERPASS_USER_AGENT || '').trim();
+  if (fromEnv) return fromEnv;
+  return 'TaRolandoFeira/1.0 (+https://github.com/whonai/backend-ta-sabendo; admin import-osm)';
+}
+
 export async function fetchOverpassElements(query: string): Promise<OsmElement[]> {
   const res = await fetch(OVERPASS_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': overpassUserAgent(),
+    },
     body: `data=${encodeURIComponent(query)}`,
   });
   if (!res.ok) {
