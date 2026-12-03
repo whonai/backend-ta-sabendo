@@ -11,7 +11,9 @@ import { buildVenueDocFromBody } from './adminVenues';
 import { writeInstagramError } from '../services/instagram/instagramApiErrors';
 import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
 import { parsePaginationQuery } from '../utils/pagination';
+import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
+import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 
 const router = Router();
 
@@ -132,6 +134,46 @@ router.delete('/events/:id', async (req, res) => {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
   res.json({ success: true });
+});
+
+router.post('/events/:id/push-notify', async (req, res) => {
+  if (!isWebPushConfigured()) {
+    return res.status(503).json({
+      message: 'Notificações push não configuradas no servidor (defina VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY).',
+    });
+  }
+
+  const raw = await EventModel.findOne({ id: req.params.id }).lean();
+  if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
+
+  const status = String((raw as Record<string, unknown>).status || '');
+  if (MANUAL_EVENT_PUSH_BLOCKED_STATUSES.has(status)) {
+    return res.status(400).json({
+      message:
+        'Só é possível notificar eventos já no mapa e ainda no ar (não pendente, rejeitado ou encerrado).',
+      status,
+    });
+  }
+
+  const ev = toAppEvent(raw as Record<string, unknown>);
+  const dispatch = await notifyNewPublishedEvent(ev);
+
+  if (dispatch.subscriptionCount === 0) {
+    return res.json({
+      success: true,
+      eventId: ev.id,
+      message:
+        'Nenhum aparelho inscrito em “Avisar eventos”. Cadastre usuários de teste com o chip no mapa antes de enviar.',
+      ...dispatch,
+    });
+  }
+
+  res.json({
+    success: true,
+    eventId: ev.id,
+    message: `Push enviado para ${dispatch.sent} de ${dispatch.subscriptionCount} inscrição(ões).`,
+    ...dispatch,
+  });
 });
 
 router.post('/events/:id/approve', async (req, res) => {

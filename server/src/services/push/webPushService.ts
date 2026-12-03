@@ -61,11 +61,26 @@ function frontendBaseUrl(): string {
   return cors ? cors.replace(/\/$/, '') : '';
 }
 
-export async function notifyNewPublishedEvent(ev: AppEvent): Promise<void> {
-  if (!configured) return;
+export type EventPushDispatchResult = {
+  configured: boolean;
+  subscriptionCount: number;
+  sent: number;
+  staleSubscriptionsRemoved: number;
+};
+
+export async function notifyNewPublishedEvent(ev: AppEvent): Promise<EventPushDispatchResult> {
+  const empty: EventPushDispatchResult = {
+    configured: false,
+    subscriptionCount: 0,
+    sent: 0,
+    staleSubscriptionsRemoved: 0,
+  };
+  if (!configured) return empty;
 
   const subs = await PushSubscriptionModel.find().lean();
-  if (!subs.length) return;
+  if (!subs.length) {
+    return { configured: true, subscriptionCount: 0, sent: 0, staleSubscriptionsRemoved: 0 };
+  }
 
   const base = frontendBaseUrl();
   const eventPath = `/?event=${encodeURIComponent(ev.id)}`;
@@ -80,6 +95,9 @@ export async function notifyNewPublishedEvent(ev: AppEvent): Promise<void> {
     data: { url: eventUrl, eventId: ev.id },
   });
 
+  let sent = 0;
+  let staleSubscriptionsRemoved = 0;
+
   await Promise.allSettled(
     subs.map(async (sub) => {
       const subscription = {
@@ -88,6 +106,7 @@ export async function notifyNewPublishedEvent(ev: AppEvent): Promise<void> {
       };
       try {
         await webpush.sendNotification(subscription, payload, { TTL: 60 * 60 * 12 });
+        sent += 1;
       } catch (err: unknown) {
         const status =
           err && typeof err === 'object' && 'statusCode' in err
@@ -95,8 +114,16 @@ export async function notifyNewPublishedEvent(ev: AppEvent): Promise<void> {
             : 0;
         if (status === 404 || status === 410) {
           await PushSubscriptionModel.deleteOne({ endpoint: sub.endpoint });
+          staleSubscriptionsRemoved += 1;
         }
       }
     })
   );
+
+  return {
+    configured: true,
+    subscriptionCount: subs.length,
+    sent,
+    staleSubscriptionsRemoved,
+  };
 }
