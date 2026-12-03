@@ -74,14 +74,40 @@ export function collectionResponseFromSummary(summary: CollectionCycleSummary): 
     };
   }
   if (summary.pendingEventsCreated === 0) {
-    const hadStories = summary.storiesFromApi > 0 || summary.storiesNew > 0;
-    const message = hadStories
-      ? 'Stories encontrados, mas nenhum evento novo (texto não é evento, confiança baixa ou duplicado).'
-      : 'Coleta OK: nenhum story ativo no momento (ou todos já estavam no banco).';
+    if (summary.storiesFromApi > 0 && summary.storiesNew === 0) {
+      return {
+        success: true,
+        code: 'collection_stories_already_known',
+        message: `${summary.storiesFromApi} story(s) no Instagram, mas já estavam no banco — nada novo para OCR. Apague o registro em instagram_stories ou espere story novo.`,
+        summary,
+      };
+    }
+    if (summary.storiesProcessed > 0) {
+      const bits: string[] = [];
+      if (summary.storiesIgnoredNotEvent) {
+        bits.push(`${summary.storiesIgnoredNotEvent} não parecem evento (OCR/extrator)`);
+      }
+      if (summary.storiesIgnoredLowConfidence) {
+        bits.push(`${summary.storiesIgnoredLowConfidence} descartados por confiança baixa`);
+      }
+      if (summary.storiesSkippedDuplicate) {
+        bits.push(`${summary.storiesSkippedDuplicate} duplicado(s)`);
+      }
+      if (summary.storyProcessingErrors) {
+        bits.push(`${summary.storyProcessingErrors} erro(s) no pipeline`);
+      }
+      const detail = bits.length ? bits.join('; ') : 'nenhum passou nos filtros';
+      return {
+        success: true,
+        code: 'collection_stories_filtered',
+        message: `${summary.storiesProcessed} story(s) processado(s), 0 evento em revisão: ${detail}.`,
+        summary,
+      };
+    }
     return {
       success: true,
-      code: 'collection_no_events',
-      message,
+      code: 'collection_no_stories',
+      message: 'Coleta OK: nenhum story ativo no Instagram neste momento.',
       summary,
     };
   }

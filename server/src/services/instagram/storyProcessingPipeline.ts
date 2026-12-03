@@ -77,7 +77,7 @@ export class StoryProcessingPipeline {
       const preview = ocrResult.text.replace(/\s+/g, ' ').trim().slice(0, 120);
       // eslint-disable-next-line no-console
       console.log(
-        `[OCR] Texto extraído story=${mediaId}: ${ocrResult.text.length} chars, conf=${ocrResult.confidence.toFixed(1)} · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
+        `[OCR] Texto extraído story=${mediaId}: ${ocrResult.text.length} chars, conf=${(ocrResult.confidence ?? 0).toFixed(1)} · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
       );
 
       await this.storiesService.updateStory(mediaId, { ocrText: ocrResult.text });
@@ -108,13 +108,15 @@ export class StoryProcessingPipeline {
       // eslint-disable-next-line no-console
       console.log(`[EventExtractor] Confidence: ${extraction.confidence.toFixed(2)}`);
 
-      if (extraction.confidence < MIN_CONFIDENCE_TO_CREATE) {
-        await this.storiesService.updateStory(mediaId, {
-          processingStatus: 'IGNORED',
-          extractionConfidence: extraction.confidence,
-          processedAt: new Date().toISOString(),
-        });
-        return { status: 'low_confidence' };
+      const lowConfidenceReview = extraction.confidence < MIN_CONFIDENCE_TO_CREATE;
+      if (lowConfidenceReview) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[EventExtractor] Baixa confiança (${extraction.confidence.toFixed(2)} < ${MIN_CONFIDENCE_TO_CREATE}) — criando pending para revisão humana`
+        );
+        if (!extraction.incompleteFields.includes('low_confidence_review')) {
+          extraction.incompleteFields.push('low_confidence_review');
+        }
       }
 
       const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();

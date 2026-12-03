@@ -118,7 +118,24 @@ export class InstagramCollectorService {
         const newStories = [];
         for (const item of stories) {
           const existing = await this.storiesService.findByMediaId(item.mediaId);
-          if (existing) continue;
+          if (existing) {
+            const row = existing as {
+              processingStatus?: string;
+              extractionConfidence?: number;
+            };
+            const reprocessLowConfidence =
+              row.processingStatus === 'IGNORED' &&
+              typeof row.extractionConfidence === 'number' &&
+              row.extractionConfidence >= 0.45;
+            if (reprocessLowConfidence) {
+              // eslint-disable-next-line no-console
+              console.log(
+                `[Instagram] Reprocessando story ${item.mediaId} (antes descartado por confiança ${row.extractionConfidence})`
+              );
+              newStories.push(item);
+            }
+            continue;
+          }
           const contentHash = hashString(`${item.mediaId}:${item.mediaUrl}`);
           await this.storiesService.registerNewStory({ item, venueId, contentHash });
           newStories.push(item);
