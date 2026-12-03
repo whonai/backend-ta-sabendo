@@ -10,7 +10,7 @@ export async function getPipelineStatus() {
     VenueModel.countDocuments({ instagramUsername: { $exists: true, $ne: '' } }),
     MonitoredInstagramProfileModel.countDocuments({ active: true }),
     EventModel.countDocuments({ status: 'pending' }),
-    getAdminVenueInstagramQueues(),
+    getAdminVenueInstagramQueues({ page: 1, limit: 1, skip: 0 }),
   ]);
 
   return {

@@ -10,6 +10,7 @@ import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '.
 import { buildVenueDocFromBody } from './adminVenues';
 import { writeInstagramError } from '../services/instagram/instagramApiErrors';
 import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
+import { parsePaginationQuery } from '../utils/pagination';
 
 const router = Router();
 
@@ -17,11 +18,23 @@ function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@/, '').toLowerCase();
 }
 
-router.get('/events/pending', async (_req, res) => {
-  const rows = await EventModel.find({ status: 'pending' })
-    .sort({ detectedAt: -1, createdAt: -1 })
-    .lean();
-  res.json(rows.map(r => toAdminPendingEventListItem(r as Record<string, unknown>)));
+router.get('/events/pending', async (req, res) => {
+  const { page, limit, skip } = parsePaginationQuery(req.query as Record<string, unknown>, {
+    limit: 20,
+    maxLimit: 100,
+  });
+  const filter = { status: 'pending' as const };
+  const [rows, total] = await Promise.all([
+    EventModel.find(filter).sort({ detectedAt: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
+    EventModel.countDocuments(filter),
+  ]);
+  res.json({
+    items: rows.map(r => toAdminPendingEventListItem(r as Record<string, unknown>)),
+    page,
+    limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
 });
 
 router.get('/events/:id', async (req, res) => {
@@ -141,9 +154,22 @@ router.post('/events/:id/reject', async (req, res) => {
   res.json({ success: true, id: req.params.id, status: 'rejected' });
 });
 
-router.get('/instagram-profiles', async (_req, res) => {
-  const rows = await MonitoredInstagramProfileModel.find().sort({ username: 1 }).lean();
-  res.json(rows as unknown as MonitoredInstagramProfile[]);
+router.get('/instagram-profiles', async (req, res) => {
+  const { page, limit, skip } = parsePaginationQuery(req.query as Record<string, unknown>, {
+    limit: 50,
+    maxLimit: 200,
+  });
+  const [rows, total] = await Promise.all([
+    MonitoredInstagramProfileModel.find().sort({ username: 1 }).skip(skip).limit(limit).lean(),
+    MonitoredInstagramProfileModel.countDocuments(),
+  ]);
+  res.json({
+    items: rows as unknown as MonitoredInstagramProfile[],
+    page,
+    limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
 });
 
 router.post('/instagram-profiles', async (req, res) => {

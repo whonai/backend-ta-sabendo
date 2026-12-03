@@ -3,6 +3,7 @@ import VenueModel from '../models/venue';
 import { toVenue } from '../mappers';
 import { defaultOsmBbox, importOsmVenues } from '../services/osm/osmVenueImportService';
 import { getAdminVenueInstagramQueues } from '../services/osm/adminVenueDiscoveryService';
+import { parsePaginationQuery } from '../utils/pagination';
 const router = Router();
 
 type VenueUpsertBody = {
@@ -53,9 +54,13 @@ export function buildVenueDocFromBody(body: VenueUpsertBody, fallbackId?: string
  * Fila IG: `pending` = OSM elegível sem perfil monitorado; `monitored` = já cadastrados.
  * Exclui fast food, redes e comida sem foco em bar/evento.
  */
-router.get('/venues/instagram-queue', async (_req, res) => {
+router.get('/venues/instagram-queue', async (req, res) => {
   try {
-    res.json(await getAdminVenueInstagramQueues());
+    const pagination = parsePaginationQuery(req.query as Record<string, unknown>, {
+      limit: 30,
+      maxLimit: 100,
+    });
+    res.json(await getAdminVenueInstagramQueues(pagination));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ message: 'Erro ao listar fila de estabelecimentos', error: message });

@@ -189,7 +189,7 @@ export function toAdminPendingEventListItem(
     id: String(raw.id || ''),
     status: 'pending',
     title: String(raw.title || 'Sem título'),
-    description: String(raw.description || ''),
+    description: String(raw.description || '').slice(0, 280),
     category,
     venueId: raw.venueId as string | undefined,
     venueName: String(raw.venueName || ''),

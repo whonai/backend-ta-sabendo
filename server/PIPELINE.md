@@ -25,7 +25,7 @@ GET /api/admin/venues/instagram-queue
 Authorization: Bearer <admin>
 ```
 
-Resposta: `{ pending: [...], monitored: [...], counts }` — só locais **prioritários** (bar/evento); fast food, redes e doceria etc. não entram em `pending`. Já monitorados vão em `monitored`.
+Query: `?page=1&limit=30` (default limit 30, máx 100). Resposta: cada fila (`pending`, `noMatch`, …) é `{ items, page, limit, total, totalPages }` + `counts` (totais globais).
 
 ---
 
@@ -101,7 +101,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | Método | Rota | Responsabilidade | Depende de |
 |--------|------|------------------|------------|
 | POST | `/api/admin/venues/:id/discover-instagram` | Busca/sugere @ para **um** venue (OSM já com IG não chama busca) | **`INSTAGRAM_SESSIONID`** (ou user/senha), Instagrapi/Python no servidor, Mongo |
-| GET | `/api/admin/instagram-profiles` | Lista perfis monitorados (`monitored_instagram_profiles`) | Mongo |
+| GET | `/api/admin/instagram-profiles` | Lista perfis monitorados; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 50, máx 200) | Mongo |
 | POST | `/api/admin/instagram-profiles` | Vincula @ + `venueId` para **coleta** futura (não roda OCR) | Mongo |
 | PATCH | `/api/admin/instagram-profiles/:id` | Ativa/desativa, troca venue ou @ | Mongo |
 
@@ -110,7 +110,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | Método | Rota | Responsabilidade | Depende de |
 |--------|------|------------------|------------|
 | POST | `/api/admin/instagram/collect-once` | **Alimentar hoje**: stories dos perfis `active` → OCR → `events` `pending` (resumo JSON; `code: collection_no_events` se nada novo) | **`INSTAGRAM_SESSIONID`**, Instagrapi/Python, Mongo |
-| GET | `/api/admin/events/pending` | Lista eventos aguardando revisão (IG + pipeline) | Mongo |
+| GET | `/api/admin/events/pending` | Lista eventos aguardando revisão; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 20, máx 100). OCR completo em `GET /events/:id` | Mongo |
 | GET | `/api/admin/events/:id` | Detalhe do pendente + texto OCR (`extractedText`) | Mongo |
 | PATCH | `/api/admin/events/:id` | Edita campos do pendente antes de publicar | Mongo |
 | DELETE | `/api/admin/events/:id` | Remove evento (admin) | Mongo |

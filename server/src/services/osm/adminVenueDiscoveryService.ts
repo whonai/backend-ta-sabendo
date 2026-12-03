@@ -2,6 +2,7 @@ import VenueModel from '../../models/venue';
 import MonitoredInstagramProfileModel from '../../models/monitoredInstagramProfile';
 import { toVenue } from '../../mappers';
 import { isStoredVenueDiscoveryPriority } from '../../osm/osmVenuePriority';
+import { PaginatedResult, PaginationParams, paginateArray } from '../../utils/pagination';
 
 export type AdminVenueInstagramQueueItem = {
   id: string;
@@ -39,11 +40,11 @@ function toQueueItem(
   };
 }
 
-export async function getAdminVenueInstagramQueues(): Promise<{
-  pending: AdminVenueInstagramQueueItem[];
-  noMatch: AdminVenueInstagramQueueItem[];
-  withSuggestions: AdminVenueInstagramQueueItem[];
-  monitored: AdminVenueInstagramQueueItem[];
+export type AdminVenueInstagramQueuesResponse = {
+  pending: PaginatedResult<AdminVenueInstagramQueueItem>;
+  noMatch: PaginatedResult<AdminVenueInstagramQueueItem>;
+  withSuggestions: PaginatedResult<AdminVenueInstagramQueueItem>;
+  monitored: PaginatedResult<AdminVenueInstagramQueueItem>;
   counts: {
     pending: number;
     noMatch: number;
@@ -52,7 +53,11 @@ export async function getAdminVenueInstagramQueues(): Promise<{
     totalOsmInDb: number;
     hiddenNotPriority: number;
   };
-}> {
+};
+
+export async function getAdminVenueInstagramQueues(
+  pagination: PaginationParams
+): Promise<AdminVenueInstagramQueuesResponse> {
   const [venueDocs, profiles] = await Promise.all([
     VenueModel.find({ source: 'osm' }).lean(),
     MonitoredInstagramProfileModel.find().lean(),
@@ -108,10 +113,10 @@ export async function getAdminVenueInstagramQueues(): Promise<{
   monitored.sort(byName);
 
   return {
-    pending,
-    noMatch,
-    withSuggestions,
-    monitored,
+    pending: paginateArray(pending, pagination),
+    noMatch: paginateArray(noMatch, pagination),
+    withSuggestions: paginateArray(withSuggestions, pagination),
+    monitored: paginateArray(monitored, pagination),
     counts: {
       pending: pending.length,
       noMatch: noMatch.length,
