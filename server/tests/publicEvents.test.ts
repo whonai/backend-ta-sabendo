@@ -1,0 +1,23 @@
+import {
+  isPublicEventStatus,
+  PUBLIC_EVENT_STATUS_FILTER,
+} from '../src/utils/publicEvents';
+
+describe('utils/publicEvents', () => {
+  it('pending e rejected não são públicos', () => {
+    expect(isPublicEventStatus('pending')).toBe(false);
+    expect(isPublicEventStatus('rejected')).toBe(false);
+  });
+
+  it('published, closed e unconfirmed são públicos', () => {
+    expect(isPublicEventStatus('published')).toBe(true);
+    expect(isPublicEventStatus('closed')).toBe(true);
+    expect(isPublicEventStatus('unconfirmed')).toBe(true);
+  });
+
+  it('PUBLIC_EVENT_STATUS_FILTER exclui pending e rejected', () => {
+    expect(PUBLIC_EVENT_STATUS_FILTER.status.$nin).toEqual(
+      expect.arrayContaining(['pending', 'rejected'])
+    );
+  });
+});

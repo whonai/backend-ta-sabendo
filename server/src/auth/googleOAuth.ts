@@ -9,10 +9,21 @@ function requireEnv(name: string): string {
 }
 
 export function getGoogleRedirectUri(): string {
-  return (
-    process.env.GOOGLE_REDIRECT_URI?.trim() ||
-    `http://localhost:${process.env.PORT || 3001}/api/auth/google/callback`
-  );
+  const explicit = process.env.GOOGLE_REDIRECT_URI?.trim();
+  if (explicit) return explicit;
+
+  const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim();
+  if (renderUrl) {
+    return `${renderUrl.replace(/\/$/, '')}/api/auth/google/callback`;
+  }
+
+  return `http://localhost:${process.env.PORT || 3001}/api/auth/google/callback`;
+}
+
+/** URL do front para iniciar login Google (redirect no browser). */
+export function getGoogleLoginStartUrl(apiPublicBase: string): string {
+  const base = apiPublicBase.replace(/\/$/, '');
+  return `${base}/auth/google`;
 }
 
 export function getGoogleAuthUrl(state: string): string {

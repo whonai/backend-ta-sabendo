@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import {
   exchangeGoogleCode,
   getGoogleAuthUrl,
+  getGoogleLoginStartUrl,
   getGoogleRedirectUri,
   isGoogleOAuthConfigured,
   verifyGoogleIdToken,
@@ -18,6 +19,25 @@ import {
 import { normalizeEmail, validateName, validatePassword } from '../auth/validation';
 
 const router = Router();
+
+/** Front usa para exibir “Criar conta”, “Login” e botão Google. */
+router.get('/config', (_req, res) => {
+  const googleEnabled = isGoogleOAuthConfigured();
+  const apiBase =
+    process.env.PUBLIC_API_URL?.trim()?.replace(/\/$/, '') ||
+    (process.env.RENDER_EXTERNAL_URL?.trim()
+      ? `${process.env.RENDER_EXTERNAL_URL.replace(/\/$/, '')}/api`
+      : '');
+  res.json({
+    local: { register: true, login: true },
+    google: {
+      enabled: googleEnabled,
+      startUrl: googleEnabled && apiBase ? getGoogleLoginStartUrl(apiBase) : null,
+    },
+    redirectUriForGoogleConsole: getGoogleRedirectUri(),
+    frontendCallback: frontendCallbackBase(),
+  });
+});
 
 function frontendCallbackBase(): string {
   const explicit = process.env.AUTH_FRONTEND_CALLBACK_URL?.trim();
