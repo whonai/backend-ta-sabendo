@@ -6,6 +6,12 @@ import { AppEvent, ModerationFlag } from '../types';
 import adminInstagramRouter from './adminInstagram';
 import adminVenuesRouter from './adminVenues';
 import { requireAdmin } from '../middleware/requireAdmin';
+import { bearerUserId } from '../auth/bearer';
+import {
+  clearActiveCityBroadcastBanner,
+  publishCityBroadcastBanner,
+  validateCityBroadcastMessage,
+} from '../services/cityBroadcastService';
 
 const router = Router();
 
@@ -53,13 +59,20 @@ router.patch('/flags/:id/resolve', async (req, res) => {
 });
 
 router.post('/broadcast', async (req, res) => {
-  const message = req.body?.message;
-  if (!message || typeof message !== 'string') {
-    return res.status(400).json({ message: 'message é obrigatório' });
+  try {
+    const normalized = validateCityBroadcastMessage(req.body?.message);
+    const publishedByUserId = bearerUserId(req) || undefined;
+    const banner = await publishCityBroadcastBanner(normalized, publishedByUserId);
+    res.json({ success: true, banner });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'message inválido';
+    res.status(400).json({ message });
   }
-  // eslint-disable-next-line no-console
-  console.log('[admin broadcast]', message);
-  res.json({ success: true });
+});
+
+router.delete('/broadcast', async (_req, res) => {
+  const cleared = await clearActiveCityBroadcastBanner();
+  res.json({ success: true, cleared });
 });
 
 export default router;

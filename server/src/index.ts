@@ -8,6 +8,7 @@ import pulseRouter, { pulseHandler } from './routes/pulse';
 import venuesRouter from './routes/venues';
 import authRouter from './routes/auth';
 import pushRouter from './routes/push';
+import cityBroadcastRouter from './routes/cityBroadcast';
 import adminRouter from './routes/admin';
 import debugRouter from './routes/debug';
 import { connectDb } from './db';
@@ -50,6 +51,7 @@ app.get('/api/city/pulse', pulseHandler);
 app.use('/api/venues', venuesRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/push', pushRouter);
+app.use('/api/city/broadcast', cityBroadcastRouter);
 
 /** Pipeline admin (registrado no app root — não depende só do admin router). */
 app.get('/api/admin/pipeline/status', requireAdmin, async (_req, res) => {
