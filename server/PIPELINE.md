@@ -62,7 +62,7 @@ ENABLE_INSTAGRAM_COLLECTOR=true
 INSTAGRAM_COLLECTION_INTERVAL_MINUTES=1440
 ```
 
-Ou cron manual: `POST /api/admin/instagram/collect-once` (1×/dia).
+Ou cron manual: `POST /api/admin/instagram/collect-once` (1×/dia). Coleta **só um @**: `POST .../collect-once?username=varandinha_fsa` (ou body JSON `{ "username": "..." }`); exige perfil em `instagram-profiles` (pode estar `active: false`).
 
 Fluxo: stories → OCR → `events` com `status: pending` → admin aprova → `published` em `GET /api/events`.
 
@@ -109,7 +109,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 
 | Método | Rota | Responsabilidade | Depende de |
 |--------|------|------------------|------------|
-| POST | `/api/admin/instagram/collect-once` | **Alimentar hoje**: stories dos perfis `active` → OCR → `events` `pending` (resumo JSON; `code: collection_no_events` se nada novo) | **`INSTAGRAM_SESSIONID`**, Instagrapi/Python, Mongo |
+| POST | `/api/admin/instagram/collect-once` | **Alimentar hoje**: sem params = todos `active`; com `?username=` = um perfil monitorado → OCR → `events` `pending` (`code: collection_profile_not_found` → 404) | **`INSTAGRAM_SESSIONID`**, Instagrapi/Python, Mongo |
 | GET | `/api/admin/events/pending` | Lista eventos aguardando revisão; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 20, máx 100). OCR completo em `GET /events/:id` | Mongo |
 | GET | `/api/admin/events/:id` | Detalhe do pendente + texto OCR (`extractedText`) | Mongo |
 | PATCH | `/api/admin/events/:id` | Edita campos do pendente antes de publicar | Mongo |

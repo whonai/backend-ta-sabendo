@@ -7,6 +7,8 @@ export type StoryProcessOutcome =
   | { status: 'error'; message: string };
 
 export type CollectionCycleSummary = {
+  /** Preenchido quando a coleta foi limitada a um @ via `collect-once?username=` */
+  targetUsername?: string;
   profilesActive: number;
   profilesChecked: number;
   profilesFailed: number;
@@ -37,12 +39,20 @@ export function emptyCollectionSummary(): CollectionCycleSummary {
 }
 
 export function collectionResponseFromSummary(summary: CollectionCycleSummary): {
-  success: true;
+  success: boolean;
   code: string;
   message: string;
   summary: CollectionCycleSummary;
 } {
   if (summary.profilesActive === 0) {
+    if (summary.targetUsername) {
+      return {
+        success: false,
+        code: 'collection_profile_not_found',
+        message: `Perfil monitorado não encontrado para @${summary.targetUsername}. Cadastre via POST /api/admin/instagram-profiles.`,
+        summary,
+      };
+    }
     return {
       success: true,
       code: 'collection_no_profiles',

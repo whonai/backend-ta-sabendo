@@ -29,14 +29,41 @@ export class InstagramCollectorService {
     return new InstagramCollectorService(adapter, storiesService, pipeline);
   }
 
-  async runCollectionCycle(): Promise<CollectionCycleSummary> {
+  async runCollectionCycle(options?: { username?: string }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     const adapterName = process.env.INSTAGRAM_ADAPTER || 'instagrapi';
-    const profiles = await MonitoredInstagramProfileModel.find({ active: true }).lean();
+
+    const targetUsername = options?.username
+      ? String(options.username).replace(/^@/, '').trim().toLowerCase()
+      : undefined;
+    if (targetUsername) {
+      summary.targetUsername = targetUsername;
+    }
+
+    let profiles: Record<string, unknown>[];
+    if (targetUsername) {
+      const one = await MonitoredInstagramProfileModel.findOne({ username: targetUsername }).lean();
+      profiles = one ? [one as Record<string, unknown>] : [];
+      if (one && !(one as Record<string, unknown>).active) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram] Coleta unitária @${targetUsername}: perfil cadastrado mas inactive=true (processando mesmo assim)`
+        );
+      }
+    } else {
+      profiles = (await MonitoredInstagramProfileModel.find({ active: true }).lean()) as Record<
+        string,
+        unknown
+      >[];
+    }
+
     summary.profilesActive = profiles.length;
+    const scopeLabel = targetUsername
+      ? `@${targetUsername}`
+      : `${profiles.length} perfil(is) ativo(s)`;
     // eslint-disable-next-line no-console
     console.log(
-      `[Instagram] ========== Coleta iniciada (${profiles.length} perfil(is), adapter=${adapterName}) ==========`
+      `[Instagram] ========== Coleta iniciada (${scopeLabel}, adapter=${adapterName}) ==========`
     );
 
     if (profiles.length === 0) {
@@ -50,6 +77,7 @@ export class InstagramCollectorService {
     for (const profile of profiles) {
       const username = String(profile.username).replace(/^@/, '');
       const venueId = String(profile.venueId);
+      const profileId = String(profile.id || '');
       const now = new Date().toISOString();
 
       // eslint-disable-next-line no-console
@@ -118,7 +146,7 @@ export class InstagramCollectorService {
         console.log(`[Instagram] OK @${username}`);
 
         await MonitoredInstagramProfileModel.findOneAndUpdate(
-          { id: profile.id },
+          { id: profileId },
           {
             lastCheckedAt: now,
             lastSuccessfulCheckAt: now,
@@ -133,7 +161,7 @@ export class InstagramCollectorService {
         // eslint-disable-next-line no-console
         console.error(`[Instagram] ERRO @${username}: ${message}`);
         await MonitoredInstagramProfileModel.findOneAndUpdate(
-          { id: profile.id },
+          { id: profileId },
           {
             lastCheckedAt: now,
             lastError: message,

@@ -226,14 +226,24 @@ router.post('/instagram-profiles', async (req, res) => {
   }
 });
 
-router.post('/instagram/collect-once', async (_req, res) => {
+router.post('/instagram/collect-once', async (req, res) => {
   const { InstagramCollectorService } = await import('../services/instagram/InstagramCollectorService');
   const collector = InstagramCollectorService.createDefault();
+  const usernameRaw = req.query.username ?? req.body?.username;
+  const username = usernameRaw ? normalizeUsername(String(usernameRaw)) : undefined;
   // eslint-disable-next-line no-console
-  console.log('[Instagram] Coleta manual disparada via POST /api/admin/instagram/collect-once');
+  console.log(
+    `[Instagram] Coleta manual disparada via POST /api/admin/instagram/collect-once${
+      username ? ` (username=@${username})` : ''
+    }`
+  );
   try {
-    const summary = await collector.runCollectionCycle();
-    res.json(collectionResponseFromSummary(summary));
+    const summary = await collector.runCollectionCycle(username ? { username } : undefined);
+    const payload = collectionResponseFromSummary(summary);
+    if (payload.code === 'collection_profile_not_found') {
+      return res.status(404).json(payload);
+    }
+    res.json(payload);
   } catch (err: unknown) {
     // eslint-disable-next-line no-console
     console.error('[Instagram] Coleta manual falhou:', err);
