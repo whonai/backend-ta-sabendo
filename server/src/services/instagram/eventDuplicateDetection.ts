@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { normalizeHm } from '../../utils/eventSchedule';
 
 function normalizeTitle(title: string): string {
   return title
@@ -20,29 +21,55 @@ export async function findLikelyDuplicateEvent(params: {
   title: string | null;
   date: string | null;
   startTime: string | null;
+  venueName?: string | null;
+  neighborhood?: string | null;
 }): Promise<DuplicateCheckResult> {
-  const { venueId, title, date } = params;
-  if (!title || !date) {
+  const { venueId, title, date, startTime, venueName, neighborhood } = params;
+  if (!date || !venueId) {
     return { isLikelyDuplicate: false };
   }
 
-  const norm = normalizeTitle(title);
-  if (!norm) return { isLikelyDuplicate: false };
+  const normTitle = title ? normalizeTitle(title) : '';
+  const normTime = startTime ? normalizeHm(startTime) : '';
+  const normVenueName = venueName ? normalizeTitle(venueName) : '';
+  const normHood = neighborhood ? normalizeTitle(neighborhood) : '';
 
-  const candidates = await EventModel.find({
+  if (!normTitle && !normTime) {
+    return { isLikelyDuplicate: false };
+  }
+
+  const query: Record<string, unknown> = {
     venueId,
     date,
     status: { $in: ['pending', 'published', 'unconfirmed', 'confirmed', 'high_confidence'] },
-  }).lean();
+  };
+  if (normTime) {
+    query.startTime = normTime;
+  }
+
+  const candidates = await EventModel.find(query).lean();
 
   for (const row of candidates) {
     const doc = row as Record<string, unknown>;
-    const otherTitle = normalizeTitle(String(doc.title || ''));
-    if (!otherTitle) continue;
-    if (otherTitle === norm) {
-      return { isLikelyDuplicate: true, existingEventId: String(doc.id) };
+    if (normHood) {
+      const otherHood = normalizeTitle(String(doc.neighborhood || ''));
+      if (otherHood && otherHood !== normHood) continue;
     }
-    if (otherTitle.includes(norm) || norm.includes(otherTitle)) {
+    if (normVenueName) {
+      const otherVenue = normalizeTitle(String(doc.venueName || ''));
+      if (otherVenue && otherVenue !== normVenueName && !otherVenue.includes(normVenueName)) {
+        continue;
+      }
+    }
+    if (normTitle) {
+      const otherTitle = normalizeTitle(String(doc.title || ''));
+      if (!otherTitle) continue;
+      if (otherTitle === normTitle || otherTitle.includes(normTitle) || normTitle.includes(otherTitle)) {
+        return { isLikelyDuplicate: true, existingEventId: String(doc.id) };
+      }
+      continue;
+    }
+    if (normTime) {
       return { isLikelyDuplicate: true, existingEventId: String(doc.id) };
     }
   }

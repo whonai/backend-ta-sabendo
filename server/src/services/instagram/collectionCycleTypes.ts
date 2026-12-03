@@ -2,6 +2,7 @@ export type StoryProcessOutcome =
   | { status: 'pending_created'; eventId: string }
   | { status: 'not_event' }
   | { status: 'low_confidence' }
+  | { status: 'duplicate_skipped'; existingEventId: string }
   | { status: 'no_media' }
   | { status: 'error'; message: string };
 
@@ -15,6 +16,7 @@ export type CollectionCycleSummary = {
   pendingEventsCreated: number;
   storiesIgnoredNotEvent: number;
   storiesIgnoredLowConfidence: number;
+  storiesSkippedDuplicate: number;
   storyProcessingErrors: number;
 };
 
@@ -29,6 +31,7 @@ export function emptyCollectionSummary(): CollectionCycleSummary {
     pendingEventsCreated: 0,
     storiesIgnoredNotEvent: 0,
     storiesIgnoredLowConfidence: 0,
+    storiesSkippedDuplicate: 0,
     storyProcessingErrors: 0,
   };
 }

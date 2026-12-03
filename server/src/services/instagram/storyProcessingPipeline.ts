@@ -109,15 +109,31 @@ export class StoryProcessingPipeline {
         return { status: 'low_confidence' };
       }
 
+      const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
+      const venue = venueRaw as Record<string, unknown> | null;
+
       const dup = await findLikelyDuplicateEvent({
         venueId: story.venueId,
         title: extraction.event.title,
         date: extraction.event.date,
         startTime: extraction.event.startTime,
+        venueName: String(venue?.name || extraction.event.venue || ''),
+        neighborhood: String(venue?.neighborhood || ''),
       });
 
-      const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
-      const venue = venueRaw as Record<string, unknown> | null;
+      if (dup.isLikelyDuplicate && dup.existingEventId) {
+        await this.storiesService.updateStory(mediaId, {
+          processingStatus: 'IGNORED',
+          linkedEventId: dup.existingEventId,
+          extractionConfidence: extraction.confidence,
+          processedAt: new Date().toISOString(),
+          lastError: '',
+          lastErrorStage: 'DUPLICATE_EVENT',
+        });
+        // eslint-disable-next-line no-console
+        console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId}`);
+        return { status: 'duplicate_skipped', existingEventId: dup.existingEventId };
+      }
       const nowIso = new Date().toISOString();
       const eventId = uuidv4();
 
@@ -164,7 +180,6 @@ export class StoryProcessingPipeline {
         artist: extraction.event.artist,
         artists: extraction.event.artists,
         incompleteFields: extraction.incompleteFields,
-        possibleDuplicateOf: dup.isLikelyDuplicate ? dup.existingEventId : undefined,
       };
 
       await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });

@@ -102,6 +102,8 @@ export class InstagramCollectorService {
               summary.storiesIgnoredNotEvent += 1;
             } else if (outcome.status === 'low_confidence') {
               summary.storiesIgnoredLowConfidence += 1;
+            } else if (outcome.status === 'duplicate_skipped') {
+              summary.storiesSkippedDuplicate += 1;
             }
           } catch (err: unknown) {
             summary.storyProcessingErrors += 1;
