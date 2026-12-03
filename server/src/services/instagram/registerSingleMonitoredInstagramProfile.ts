@@ -1,8 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import {
   curatedVenueDisplayName,
+  displayNameFromInstagramUsername,
   findCuratedInstagramVenueByUsername,
   resolveCuratedVenueId,
+  venueIdForInstagramUsername,
   type CuratedInstagramVenueSegment,
 } from '../../data/curatedInstagramVenues';
 import MonitoredInstagramProfileModel from '../../models/monitoredInstagramProfile';
@@ -69,9 +71,26 @@ async function ensureVenueForUsername(username: string, venueId: string): Promis
   const byIg = await VenueModel.findOne({ instagramUsername: username }).lean();
   if (byIg && String(byIg.id) === venueId) return;
 
-  throw new Error(
-    `Estabelecimento "${venueId}" não existe. Grave com POST /api/admin/venues ou use o catálogo curado / fila Instagram.`
-  );
+  const now = new Date().toISOString();
+  await VenueModel.create({
+    id: venueId,
+    source: 'instagram_register',
+    name: displayNameFromInstagramUsername(username),
+    category: 'Estabelecimento (cadastro rápido IG)',
+    isVerified: false,
+    address: 'Feira de Santana, BA',
+    neighborhood: 'Feira de Santana',
+    coordinates: DEFAULT_COORDS,
+    photoUrl: PLACEHOLDER_PHOTO,
+    description: `Cadastrado pelo admin ao monitorar @${username}. Ajuste endereço/coords depois se precisar.`,
+    openingHours: '',
+    activeEventsCount: 0,
+    claimedByOwner: false,
+    instagramUsername: username,
+    instagramSource: 'admin_register_single',
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 export type RegisterSingleMonitoredProfileInput = {
@@ -117,9 +136,7 @@ export async function registerSingleMonitoredInstagramProfile(
   }
 
   if (!venueId) {
-    throw new Error(
-      `Não há estabelecimento vinculado a @${username}. Informe venueId no body ou vincule no passo 2 (fila Instagram).`
-    );
+    venueId = venueIdForInstagramUsername(username);
   }
 
   const conflictVenue = await MonitoredInstagramProfileModel.findOne({ venueId }).lean();

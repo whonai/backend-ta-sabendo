@@ -12,13 +12,21 @@ export type CuratedInstagramVenueRef = {
   venueId?: string;
 };
 
-function venueIdForUsername(username: string): string {
+export function venueIdForInstagramUsername(username: string): string {
   const safe = username.replace(/\./g, '_').replace(/@/g, '');
   return `venue_ig_${safe}`;
 }
 
-function slugToTitle(username: string): string {
+export function displayNameFromInstagramUsername(username: string): string {
   return username.replace(/\./g, ' ').replace(/_/g, ' ');
+}
+
+function venueIdForUsername(username: string): string {
+  return venueIdForInstagramUsername(username);
+}
+
+function slugToTitle(username: string): string {
+  return displayNameFromInstagramUsername(username);
 }
 
 export const CURATED_INSTAGRAM_VENUES: CuratedInstagramVenueRef[] = [
