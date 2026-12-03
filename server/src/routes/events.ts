@@ -20,6 +20,7 @@ import {
   shouldHideEphemeralFromPublicLists,
 } from '../utils/ephemeralEvents';
 import { isInLiveConfirmationWindow } from '../utils/eventSchedule';
+import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 
 const router = Router();
 
@@ -152,6 +153,14 @@ router.post('/', async (req, res) => {
   };
 
   try {
+    const dup = await findExactContentDuplicate({ candidate: newEvent });
+    if (dup.isDuplicate) {
+      return res.status(409).json({
+        code: 'duplicate_event',
+        message: 'Já existe um evento com os mesmos dados.',
+        existingEventId: dup.existingEventId,
+      });
+    }
     await saveEvent(newEvent);
     res.status(201).json(newEvent);
   } catch (err: unknown) {

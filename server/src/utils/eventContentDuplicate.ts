@@ -1,0 +1,108 @@
+import EventModel from '../models/event';
+import { normalizeHm } from './eventSchedule';
+
+/** Campos de conteúdo: id, status, contagens e timestamps não entram. */
+export type EventContentFields = {
+  title?: unknown;
+  description?: unknown;
+  category?: unknown;
+  venueName?: unknown;
+  address?: unknown;
+  neighborhood?: unknown;
+  coordinates?: { lat?: unknown; lng?: unknown } | null;
+  date?: unknown;
+  dayLabel?: unknown;
+  startTime?: unknown;
+  endTime?: unknown;
+  price?: unknown;
+  imageUrl?: unknown;
+  externalLink?: unknown;
+  venueId?: unknown;
+};
+
+const SEP = '\u0001';
+const DEFAULT_EVENT_IMAGE =
+  'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80';
+
+function normStr(value: unknown): string {
+  if (value == null) return '';
+  return String(value).trim();
+}
+
+function normImage(value: unknown): string {
+  const s = normStr(value);
+  if (!s || s === DEFAULT_EVENT_IMAGE) return '';
+  return s;
+}
+
+function normCoord(value: unknown): string {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return '';
+  return n.toFixed(6);
+}
+
+function normTime(value: unknown): string {
+  const raw = normStr(value);
+  if (!raw) return '';
+  return normalizeHm(raw, raw);
+}
+
+export function eventContentFingerprint(event: EventContentFields): string {
+  const coords = event.coordinates;
+  return [
+    normStr(event.title),
+    normStr(event.description),
+    normStr(event.category),
+    normStr(event.venueName),
+    normStr(event.address),
+    normStr(event.neighborhood),
+    normCoord(coords?.lat),
+    normCoord(coords?.lng),
+    normStr(event.date),
+    normStr(event.dayLabel),
+    normTime(event.startTime),
+    normTime(event.endTime),
+    normStr(event.price),
+    normImage(event.imageUrl),
+    normStr(event.externalLink),
+    normStr(event.venueId),
+  ].join(SEP);
+}
+
+export function isExactContentDuplicate(a: EventContentFields, b: EventContentFields): boolean {
+  return eventContentFingerprint(a) === eventContentFingerprint(b);
+}
+
+export type ExactDuplicateResult = {
+  isDuplicate: boolean;
+  existingEventId?: string;
+};
+
+export async function findExactContentDuplicate(params: {
+  candidate: EventContentFields;
+  excludeEventId?: string;
+}): Promise<ExactDuplicateResult> {
+  const fingerprint = eventContentFingerprint(params.candidate);
+  const date = normStr(params.candidate.date);
+  const title = normStr(params.candidate.title);
+
+  const filter: Record<string, unknown> = {
+    status: { $nin: ['rejected'] },
+  };
+  const or: Record<string, unknown>[] = [];
+  if (date) or.push({ date });
+  if (title) or.push({ title });
+  if (or.length) filter.$or = or;
+
+  const rows = await EventModel.find(filter).lean();
+  for (const row of rows) {
+    const doc = row as EventContentFields & { id?: unknown };
+    const existingId = String(doc.id || '');
+    if (params.excludeEventId && existingId === params.excludeEventId) continue;
+    if (eventContentFingerprint(doc) === fingerprint) {
+      return { isDuplicate: true, existingEventId: existingId || undefined };
+    }
+  }
+
+  return { isDuplicate: false };
+}
