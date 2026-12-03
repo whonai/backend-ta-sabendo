@@ -128,7 +128,7 @@ export function buildOverpassQuery(south: number, west: number, north: number, e
   const amenityFilter =
     'bar|pub|biergarten|nightclub|restaurant|theatre|cinema|arts_centre|community_centre|events_venue|music_venue';
   return `
-[out:json][timeout:180];
+[out:json][timeout:90];
 (
   node["amenity"~"^(${amenityFilter})$"](${south},${west},${north},${east});
   way["amenity"~"^(${amenityFilter})$"](${south},${west},${north},${east});

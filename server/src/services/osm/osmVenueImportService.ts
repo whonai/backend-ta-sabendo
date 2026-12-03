@@ -19,7 +19,7 @@ export function defaultOsmBbox(): OsmBbox {
   };
 }
 
-const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+const DEFAULT_OVERPASS = 'https://overpass.kumi.systems/api/interpreter';
 
 function overpassUserAgent(): string {
   const fromEnv = String(process.env.OVERPASS_USER_AGENT || '').trim();
@@ -27,21 +27,73 @@ function overpassUserAgent(): string {
   return 'TaRolandoFeira/1.0 (+https://github.com/whonai/backend-ta-sabendo; admin import-osm)';
 }
 
+function overpassEndpoints(): string[] {
+  const fromEnv = String(process.env.OVERPASS_URL || '').trim();
+  const candidates = [
+    fromEnv,
+    DEFAULT_OVERPASS,
+    'https://overpass-api.de/api/interpreter',
+  ].filter(Boolean);
+  return [...new Set(candidates)];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+const RETRYABLE_OVERPASS = new Set([429, 502, 503, 504]);
+
 export async function fetchOverpassElements(query: string): Promise<OsmElement[]> {
-  const res = await fetch(OVERPASS_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': overpassUserAgent(),
-    },
-    body: `data=${encodeURIComponent(query)}`,
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Overpass HTTP ${res.status}: ${text.slice(0, 300)}`);
+  const urls = overpassEndpoints();
+  const timeoutMs = Math.min(
+    180_000,
+    Math.max(30_000, Number(process.env.OVERPASS_FETCH_TIMEOUT_MS || '120000'))
+  );
+  let lastError: Error | undefined;
+
+  for (const overpassUrl of urls) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetch(overpassUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': overpassUserAgent(),
+          },
+          body: `data=${encodeURIComponent(query)}`,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          const err = new Error(`Overpass HTTP ${res.status} @ ${overpassUrl}: ${text.slice(0, 300)}`);
+          if (RETRYABLE_OVERPASS.has(res.status)) {
+            lastError = err;
+            await sleep(attempt === 1 ? 2500 : 5000);
+            continue;
+          }
+          throw err;
+        }
+        const json = (await res.json()) as { elements?: OsmElement[] };
+        return json.elements || [];
+      } catch (err: unknown) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        const retriable =
+          lastError.name === 'TimeoutError' ||
+          lastError.message.includes('HTTP 504') ||
+          lastError.message.includes('HTTP 502') ||
+          lastError.message.includes('HTTP 429');
+        if (retriable && attempt < 2) {
+          await sleep(3000);
+          continue;
+        }
+      }
+    }
   }
-  const json = (await res.json()) as { elements?: OsmElement[] };
-  return json.elements || [];
+
+  throw (
+    lastError ??
+    new Error('Overpass: nenhum espelho respondeu. Tente de novo em alguns minutos ou ajuste OVERPASS_URL.')
+  );
 }
 
 export async function ensureCuratedVenues(): Promise<void> {
@@ -50,7 +102,7 @@ export async function ensureCuratedVenues(): Promise<void> {
   }
 }
 
-function sleep(ms: number): Promise<void> {
+function sleepBetweenBatches(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
@@ -112,7 +164,7 @@ export async function importOsmVenues(
       upserted += 1;
     }
     if (i + batchSize < elements.length) {
-      await sleep(80);
+      await sleepBetweenBatches(80);
     }
   }
 
