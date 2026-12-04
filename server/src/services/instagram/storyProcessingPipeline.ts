@@ -4,6 +4,12 @@ import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../../models/event';
 import VenueModel from '../../models/venue';
 import { EventExtractorService } from '../eventExtractor/EventExtractorService';
+import { looksLikeMultiEventAgenda } from '../eventExtractor/agendaFlyerDetection';
+import {
+  extractAgendaEventsWithGemini,
+  type ParsedAgendaEvent,
+} from '../eventExtractor/geminiAgendaEventExtraction';
+import { formatYmdInBahia } from '../../utils/eventSchedule';
 import { OcrService } from '../../instagram/types';
 import { StoriesService } from './StoriesService';
 import { findLikelyDuplicateEvent } from './eventDuplicateDetection';
@@ -14,6 +20,11 @@ import { StoryProcessOutcome } from './collectionCycleTypes';
 import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
+
+function agendaMultiExtractEnabled(): boolean {
+  const flag = String(process.env.EVENT_AGENDA_MULTI_EXTRACT ?? 'true').trim().toLowerCase();
+  return flag !== 'false' && flag !== '0';
+}
 
 export type StoryPipelineInput = {
   instagramMediaId: string;
@@ -60,6 +71,188 @@ export class StoryProcessingPipeline {
     await Promise.all(mediaIds.map((id) => this.storiesService.updateStory(id, patch)));
   }
 
+  private async persistPendingEvent(
+    story: StoryPipelineInput,
+    groupMediaIds: string[],
+    textForExtraction: string,
+    permalink: string,
+    input: {
+      title: string;
+      description: string;
+      date: string;
+      startTime: string;
+      endTime?: string;
+      priceStr: string;
+      venueName: string;
+      address: string;
+      neighborhood: string;
+      coordinates: { lat: number; lng: number };
+      extractionConfidence: number;
+      incompleteFields: string[];
+      artist?: string | null;
+      artists?: string[];
+    }
+  ): Promise<
+    | { kind: 'created'; eventId: string }
+    | { kind: 'duplicate'; eventId: string }
+  > {
+    const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
+    const venue = venueRaw as Record<string, unknown> | null;
+
+    const dup = await findLikelyDuplicateEvent({
+      venueId: story.venueId,
+      title: input.title,
+      date: input.date,
+      startTime: input.startTime,
+      venueName: input.venueName,
+      neighborhood: input.neighborhood,
+    });
+
+    if (dup.isLikelyDuplicate && dup.existingEventId) {
+      // eslint-disable-next-line no-console
+      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId} (${input.title})`);
+      return { kind: 'duplicate', eventId: dup.existingEventId };
+    }
+
+    const nowIso = new Date().toISOString();
+    const eventId = uuidv4();
+    const schedule = {
+      date: isValidYmd(input.date) ? input.date : '',
+      dayLabel: isValidYmd(input.date)
+        ? dayLabelForEvent(input.date, new Date())
+        : 'Data a confirmar',
+      startTime: input.startTime ? normalizeHm(input.startTime) : '',
+      endTime: input.endTime ? normalizeHm(input.endTime) : undefined,
+    };
+
+    const doc: Record<string, unknown> = {
+      id: eventId,
+      status: 'pending',
+      title: input.title || 'Evento (revisar)',
+      description: input.description || textForExtraction.slice(0, 400),
+      category: 'shows',
+      venueId: story.venueId,
+      venueName: input.venueName,
+      address: input.address,
+      neighborhood: input.neighborhood,
+      coordinates: input.coordinates,
+      date: schedule.date,
+      dayLabel: schedule.dayLabel,
+      startTime: schedule.startTime || '',
+      endTime: schedule.endTime,
+      price: input.priceStr,
+      imageUrl: story.mediaUrl || '',
+      externalLink: permalink,
+      source: 'instagram',
+      extractionConfidence: input.extractionConfidence,
+      sourceInstagramUsername: story.username,
+      sourceMediaId: story.instagramMediaId,
+      detectedAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      artist: input.artist ?? undefined,
+      artists: input.artists,
+      incompleteFields: input.incompleteFields,
+    };
+
+    ensureMunicipalityOnRecord(doc, venue);
+    await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
+    return { kind: 'created', eventId };
+  }
+
+  private async runAgendaMultiExtraction(
+    story: StoryPipelineInput,
+    textForExtraction: string,
+    groupMediaIds: string[]
+  ): Promise<StoryProcessOutcome> {
+    const mediaId = story.instagramMediaId;
+    const permalink =
+      story.permalink ||
+      `https://instagram.com/stories/${story.username}/${mediaId}`;
+
+    const refDate = story.timestamp ? new Date(story.timestamp) : new Date();
+    const refYmd = formatYmdInBahia(refDate);
+
+    const items = await extractAgendaEventsWithGemini(textForExtraction, {
+      referenceIsoDate: refYmd,
+      sourceUsername: story.username,
+    });
+
+    const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
+    const venue = venueRaw as Record<string, unknown> | null;
+    const defaultCoords = (venue?.coordinates as { lat: number; lng: number }) || {
+      lat: -12.2575,
+      lng: -38.9668,
+    };
+
+  const createdIds: string[] = [];
+    for (const item of items) {
+      const saved = await this.persistPendingFromAgendaItem(
+        story,
+        textForExtraction,
+        permalink,
+        item,
+        defaultCoords,
+        venue
+      );
+      if (saved.kind === 'created') createdIds.push(saved.eventId);
+    }
+
+    if (createdIds.length === 0) {
+      throw new Error('Agenda multi: nenhum evento novo (duplicados ou vazio)');
+    }
+
+    const nowIso = new Date().toISOString();
+    await this.updateStoriesGroup(groupMediaIds, {
+      processingStatus: 'PROCESSED',
+      linkedEventId: createdIds[0],
+      extractionConfidence: 0.9,
+      processedAt: nowIso,
+    });
+
+    // eslint-disable-next-line no-console
+    console.log(`[Events] ${createdIds.length} evento(s) PENDING (agenda flyer)`);
+    return { status: 'pending_created', eventId: createdIds[0], eventIds: createdIds };
+  }
+
+  private async persistPendingFromAgendaItem(
+    story: StoryPipelineInput,
+    textForExtraction: string,
+    permalink: string,
+    item: ParsedAgendaEvent,
+    defaultCoords: { lat: number; lng: number },
+    venue: Record<string, unknown> | null
+  ): Promise<
+    | { kind: 'created'; eventId: string }
+    | { kind: 'duplicate'; eventId: string }
+  > {
+    const incompleteFields: string[] = ['coordinates_review'];
+    if (!item.date) incompleteFields.push('date');
+    if (!item.startTime) incompleteFields.push('startTime');
+
+    const venueName =
+      item.venueName ||
+      String(venue?.name || '') ||
+      'Local (revisar no flyer)';
+    const address = item.address || String(venue?.address || '');
+    const neighborhood = item.neighborhood || String(venue?.neighborhood || 'Centro');
+    const priceStr = item.price != null ? `R$ ${item.price}` : '';
+
+    return this.persistPendingEvent(story, [story.instagramMediaId], textForExtraction, permalink, {
+      title: item.title,
+      description: item.description || item.title,
+      date: item.date || '',
+      startTime: item.startTime || '',
+      priceStr,
+      venueName,
+      address,
+      neighborhood,
+      coordinates: defaultCoords,
+      extractionConfidence: 0.9,
+      incompleteFields,
+    });
+  }
+
   private async runExtractionAfterOcr(
     story: StoryPipelineInput,
     textForExtraction: string,
@@ -69,6 +262,18 @@ export class StoryProcessingPipeline {
     const permalink =
       story.permalink ||
       `https://instagram.com/stories/${story.username}/${mediaId}`;
+
+    if (agendaMultiExtractEnabled() && looksLikeMultiEventAgenda(textForExtraction)) {
+      try {
+        // eslint-disable-next-line no-console
+        console.log('[EventExtractor] Flyer agenda — extraindo vários eventos com Gemini JSON');
+        return await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        // eslint-disable-next-line no-console
+        console.warn(`[EventExtractor] Agenda multi falhou (${message}) — fallback evento único`);
+      }
+    }
 
     const extraction = this.extractor.extractFromText(
       textForExtraction,
@@ -107,90 +312,58 @@ export class StoryProcessingPipeline {
 
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
+    const defaultCoords = (venue?.coordinates as { lat: number; lng: number }) || {
+      lat: -12.2575,
+      lng: -38.9668,
+    };
 
-    const dup = await findLikelyDuplicateEvent({
-      venueId: story.venueId,
-      title: extraction.event.title,
-      date: extraction.event.date,
-      startTime: extraction.event.startTime,
-      venueName: String(venue?.name || extraction.event.venue || ''),
-      neighborhood: String(venue?.neighborhood || ''),
-    });
+    const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
+    const saved = await this.persistPendingEvent(
+      story,
+      groupMediaIds,
+      textForExtraction,
+      extraction.event.sourceUrl || permalink,
+      {
+        title: extraction.event.title || 'Evento (revisar)',
+        description: extraction.event.description || textForExtraction.slice(0, 400),
+        date: extraction.event.date || '',
+        startTime: extraction.event.startTime || '',
+        endTime: extraction.event.endTime || undefined,
+        priceStr,
+        venueName: String(venue?.name || extraction.event.venue || ''),
+        address: String(venue?.address || ''),
+        neighborhood: String(venue?.neighborhood || 'Centro'),
+        coordinates: defaultCoords,
+        extractionConfidence: extraction.confidence,
+        incompleteFields: extraction.incompleteFields,
+        artist: extraction.event.artist,
+        artists: extraction.event.artists,
+      }
+    );
 
-    if (dup.isLikelyDuplicate && dup.existingEventId) {
+    if (saved.kind === 'duplicate') {
       await this.updateStoriesGroup(groupMediaIds, {
         processingStatus: 'IGNORED',
-        linkedEventId: dup.existingEventId,
+        linkedEventId: saved.eventId,
         extractionConfidence: extraction.confidence,
         processedAt: new Date().toISOString(),
         lastError: '',
         lastErrorStage: 'DUPLICATE_EVENT',
       });
-      // eslint-disable-next-line no-console
-      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId}`);
-      return { status: 'duplicate_skipped', existingEventId: dup.existingEventId };
+      return { status: 'duplicate_skipped', existingEventId: saved.eventId };
     }
 
     const nowIso = new Date().toISOString();
-    const eventId = uuidv4();
-
-    const schedule = {
-      date: isValidYmd(extraction.event.date) ? extraction.event.date : '',
-      dayLabel: isValidYmd(extraction.event.date)
-        ? dayLabelForEvent(extraction.event.date!, new Date())
-        : 'Data a confirmar',
-      startTime: extraction.event.startTime ? normalizeHm(extraction.event.startTime) : '',
-      endTime: extraction.event.endTime ? normalizeHm(extraction.event.endTime) : undefined,
-    };
-
-    const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
-
-    const doc: Record<string, unknown> = {
-      id: eventId,
-      status: 'pending',
-      title: extraction.event.title || 'Evento (revisar)',
-      description: extraction.event.description || textForExtraction.slice(0, 400),
-      category: extraction.event.category || 'shows',
-      venueId: story.venueId,
-      venueName: String(venue?.name || extraction.event.venue || ''),
-      address: String(venue?.address || ''),
-      neighborhood: String(venue?.neighborhood || 'Centro'),
-      coordinates: (venue?.coordinates as { lat: number; lng: number }) || {
-        lat: -12.2575,
-        lng: -38.9668,
-      },
-      date: schedule.date,
-      dayLabel: schedule.dayLabel,
-      startTime: schedule.startTime || '',
-      endTime: schedule.endTime,
-      price: priceStr,
-      imageUrl: story.mediaUrl || '',
-      externalLink: extraction.event.sourceUrl || permalink,
-      source: 'instagram',
-      extractionConfidence: extraction.confidence,
-      sourceInstagramUsername: story.username,
-      sourceMediaId: mediaId,
-      detectedAt: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      artist: extraction.event.artist,
-      artists: extraction.event.artists,
-      incompleteFields: extraction.incompleteFields,
-    };
-
-    ensureMunicipalityOnRecord(doc, venue);
-    await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
-
     await this.updateStoriesGroup(groupMediaIds, {
       processingStatus: 'PROCESSED',
-      linkedEventId: eventId,
+      linkedEventId: saved.eventId,
       extractionConfidence: extraction.confidence,
       processedAt: nowIso,
     });
 
     // eslint-disable-next-line no-console
     console.log('[Events] Event created as PENDING');
-    return { status: 'pending_created', eventId };
+    return { status: 'pending_created', eventId: saved.eventId };
   }
 
   /** Carrossel Apify: N slides → 1 download batch + 1 chamada Gemini (ponto2). */

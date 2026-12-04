@@ -1,5 +1,5 @@
 export type StoryProcessOutcome =
-  | { status: 'pending_created'; eventId: string }
+  | { status: 'pending_created'; eventId: string; eventIds?: string[] }
   | { status: 'not_event' }
   | { status: 'low_confidence' }
   | { status: 'duplicate_skipped'; existingEventId: string }

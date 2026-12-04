@@ -1,0 +1,122 @@
+import { geminiGenerateContent, extractGeminiResponseText } from '../vision/geminiGenerateContent';
+import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
+
+export type ParsedAgendaEvent = {
+  title: string;
+  date: string | null;
+  startTime: string | null;
+  venueName: string | null;
+  address: string | null;
+  neighborhood: string | null;
+  price: number | null;
+  description: string | null;
+};
+
+const AGENDA_JSON_PROMPT = `Você estrutura programações de eventos no Brasil (Bahia — Feira de Santana, Salvador, Pelourinho, etc.) a partir de texto OCR de flyers do Instagram.
+
+O texto pode listar VÁRIAS atividades no mesmo dia (procissão, missa, show, cinema, etc.). Cada linha/bloco com horário + local + nome da atividade é UM evento separado.
+
+Responda APENAS com JSON válido (sem markdown, sem comentários), neste formato:
+{"events":[{"title":"string","date":"YYYY-MM-DD ou null","startTime":"HH:MM ou null","venueName":"string ou null","address":"string ou null","neighborhood":"string ou null","price":number ou null,"description":"string ou null"}]}
+
+Regras:
+- Um objeto em "events" por atividade distinta (não agrupe o dia inteiro em um evento só).
+- Converta horários: "9h30" -> "09:30", "6h" -> "06:00", "12h" -> "12:00".
+- Se o cabeçalho tiver data (ex. 04/12/2026, SEXTA 04/12), use YYYY-MM-DD para itens desse dia.
+- venueName = nome do local (igreja, largo, cinema, bar, praça).
+- Inclua trecho de endereço/bairro quando existir no texto.
+- price só se houver valor; senão null. "Gratuito" => price null.
+- Ignore ruído de OCR; não invente eventos que não estão no texto.
+- Máximo 25 eventos.`;
+
+function stripJsonFence(raw: string): string {
+  const t = raw.trim();
+  if (t.startsWith('```')) {
+    return t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  return t;
+}
+
+/** Testes e fallback — parse do JSON retornado pelo Gemini. */
+export function parseAgendaEventsFromJson(raw: string): ParsedAgendaEvent[] {
+  return parseAgendaPayload(raw);
+}
+
+function parseAgendaPayload(raw: string): ParsedAgendaEvent[] {
+  const jsonText = stripJsonFence(raw);
+  const data = JSON.parse(jsonText) as { events?: unknown };
+  if (!Array.isArray(data.events)) return [];
+
+  const out: ParsedAgendaEvent[] = [];
+  for (const row of data.events) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const title = String(r.title ?? '').trim();
+    if (title.length < 3) continue;
+
+    let date = r.date != null ? String(r.date).trim() : null;
+    if (date && !isValidYmd(date)) date = null;
+
+    let startTime = r.startTime != null ? normalizeHm(String(r.startTime)) : null;
+    if (startTime === '') startTime = null;
+
+    const venueName = r.venueName != null ? String(r.venueName).trim() : null;
+    const address = r.address != null ? String(r.address).trim() : null;
+    const neighborhood = r.neighborhood != null ? String(r.neighborhood).trim() : null;
+    const description = r.description != null ? String(r.description).trim() : null;
+
+    let price: number | null = null;
+    if (typeof r.price === 'number' && Number.isFinite(r.price)) price = r.price;
+
+    out.push({
+      title: title.slice(0, 200),
+      date,
+      startTime,
+      venueName: venueName || null,
+      address: address || null,
+      neighborhood: neighborhood || null,
+      price,
+      description: description ? description.slice(0, 400) : null,
+    });
+  }
+  return out;
+}
+
+export async function extractAgendaEventsWithGemini(
+  ocrText: string,
+  context?: { referenceIsoDate?: string; sourceUsername?: string }
+): Promise<ParsedAgendaEvent[]> {
+  const contextLines: string[] = [];
+  if (context?.referenceIsoDate) {
+    contextLines.push(`Data de referência do post: ${context.referenceIsoDate}`);
+  }
+  if (context?.sourceUsername) {
+    contextLines.push(`Perfil Instagram (fonte): @${context.sourceUsername}`);
+  }
+
+  const userBlock = [
+    contextLines.join('\n'),
+    '---',
+    'TEXTO OCR:',
+    ocrText.slice(0, 12_000),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const payload = await geminiGenerateContent([
+    { text: AGENDA_JSON_PROMPT },
+    { text: userBlock },
+  ]);
+
+  const raw = extractGeminiResponseText(payload);
+  if (!raw) {
+    throw new Error('Gemini agenda: resposta vazia');
+  }
+
+  const events = parseAgendaPayload(raw);
+  if (events.length === 0) {
+    throw new Error('Gemini agenda: JSON sem eventos válidos');
+  }
+
+  return events;
+}

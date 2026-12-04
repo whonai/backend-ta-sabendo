@@ -403,8 +403,11 @@ export class InstagramCollectorService {
                 : await this.pipeline.processStoryRecord(pipelineInputs[0]);
 
             if (outcome.status === 'pending_created') {
-              summary.pendingEventsCreated += 1;
-              summary.createdPendingEventIds.push(outcome.eventId);
+              const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
+              summary.pendingEventsCreated += ids.length;
+              for (const id of ids) {
+                summary.createdPendingEventIds.push(id);
+              }
             } else if (outcome.status === 'not_event') {
               summary.storiesIgnoredNotEvent += batch.length;
             } else if (outcome.status === 'low_confidence') {
