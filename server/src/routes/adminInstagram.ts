@@ -13,6 +13,7 @@ import { notifyOnPublishTransition } from '../services/eventPublish';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
+import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
 
 const router = Router();
 
@@ -37,6 +38,14 @@ router.get('/events/pending', async (req, res) => {
     total,
     totalPages: Math.max(1, Math.ceil(total / limit)),
   });
+});
+
+/** Status no Mongo dos eventos criados numa coleta Apify+Gemini (passos 4–6 do admin). */
+router.post('/events/collect-outcome', async (req, res) => {
+  const raw = req.body?.eventIds;
+  const eventIds = Array.isArray(raw) ? raw.map((id: unknown) => String(id)) : [];
+  const snapshot = await getCollectOutcomeForEventIds(eventIds);
+  res.json(snapshot);
 });
 
 router.get('/events/:id', async (req, res) => {

@@ -401,6 +401,7 @@ export class InstagramCollectorService {
 
             if (outcome.status === 'pending_created') {
               summary.pendingEventsCreated += 1;
+              summary.createdPendingEventIds.push(outcome.eventId);
             } else if (outcome.status === 'not_event') {
               summary.storiesIgnoredNotEvent += batch.length;
             } else if (outcome.status === 'low_confidence') {

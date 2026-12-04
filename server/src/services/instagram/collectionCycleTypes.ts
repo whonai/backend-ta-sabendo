@@ -37,6 +37,8 @@ export type CollectionCycleSummary = {
   storiesNew: number;
   storiesProcessed: number;
   pendingEventsCreated: number;
+  /** IDs de eventos `pending` criados nesta coleta (confirmação no banco). */
+  createdPendingEventIds: string[];
   storiesIgnoredNotEvent: number;
   storiesIgnoredLowConfidence: number;
   storiesSkippedDuplicate: number;
@@ -54,6 +56,7 @@ export function emptyCollectionSummary(): CollectionCycleSummary {
     storiesNew: 0,
     storiesProcessed: 0,
     pendingEventsCreated: 0,
+    createdPendingEventIds: [],
     storiesIgnoredNotEvent: 0,
     storiesIgnoredLowConfidence: 0,
     storiesSkippedDuplicate: 0,

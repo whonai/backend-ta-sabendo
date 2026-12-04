@@ -11,6 +11,15 @@ export function mergeCollectionSummaries(
   into.storiesNew += part.storiesNew;
   into.storiesProcessed += part.storiesProcessed;
   into.pendingEventsCreated += part.pendingEventsCreated;
+  if (part.createdPendingEventIds?.length) {
+    const seen = new Set(into.createdPendingEventIds);
+    for (const id of part.createdPendingEventIds) {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        into.createdPendingEventIds.push(id);
+      }
+    }
+  }
   into.storiesIgnoredNotEvent += part.storiesIgnoredNotEvent;
   into.storiesIgnoredLowConfidence += part.storiesIgnoredLowConfidence;
   into.storiesSkippedDuplicate += part.storiesSkippedDuplicate;
