@@ -119,6 +119,9 @@ app.use(
 function startSchedulers(): void {
   startInstagramCollectorScheduler();
   startEphemeralEventPurgeScheduler();
+  void import('./services/instagram/orphanInstagramCollectionJobs').then(({ failOrphanedInstagramCollectionJobs }) =>
+    failOrphanedInstagramCollectionJobs()
+  );
 }
 
 function startMunicipalityBackfillIfEnabled(): void {

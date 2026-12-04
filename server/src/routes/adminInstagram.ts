@@ -385,10 +385,12 @@ router.post('/instagram-profiles', async (req, res) => {
 });
 
 router.get('/instagram/collect-jobs/:jobId', async (req, res) => {
-  const { getInstagramCollectionJob } = await import(
+  const { getInstagramCollectionJobForPoll } = await import(
     '../services/instagram/instagramCollectionJobRunner'
   );
-  const job = await getInstagramCollectionJob(req.params.jobId);
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  const job = await getInstagramCollectionJobForPoll(req.params.jobId);
   if (!job) return res.status(404).json({ message: 'Job de coleta não encontrado' });
   const row = job as {
     id: string;

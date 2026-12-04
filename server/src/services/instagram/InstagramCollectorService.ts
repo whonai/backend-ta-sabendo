@@ -339,10 +339,13 @@ export class InstagramCollectorService {
               row.processingStatus === 'IGNORED' &&
               typeof row.extractionConfidence === 'number' &&
               row.extractionConfidence >= 0.45;
-            if (reprocessLowConfidence) {
+            const reprocessError = row.processingStatus === 'ERROR';
+            if (reprocessLowConfidence || reprocessError) {
               // eslint-disable-next-line no-console
               console.log(
-                `[Instagram] Reprocessando story ${item.mediaId} (antes descartado por confiança ${row.extractionConfidence})`
+                reprocessError
+                  ? `[Instagram] Reprocessando story ${item.mediaId} (status ERROR anterior — ex. Gemini)`
+                  : `[Instagram] Reprocessando story ${item.mediaId} (antes descartado por confiança ${row.extractionConfidence})`
               );
               newStories.push({ item, venueId: itemVenueId });
             }

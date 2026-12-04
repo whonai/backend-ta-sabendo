@@ -98,3 +98,28 @@ export function runInstagramCollectionJobInBackground(
 export async function getInstagramCollectionJob(jobId: string) {
   return InstagramCollectionJobModel.findOne({ id: jobId }).lean();
 }
+
+/** Evita poll eterno se o processo morreu sem atualizar o job. */
+const STALE_RUNNING_MS = 12 * 60 * 1000;
+
+export async function getInstagramCollectionJobForPoll(jobId: string) {
+  const job = await getInstagramCollectionJob(jobId);
+  if (!job) return null;
+  const row = job as { status?: string; updatedAt?: string; createdAt?: string };
+  if (row.status !== 'running' && row.status !== 'queued') {
+    return job;
+  }
+  const anchor = row.updatedAt || row.createdAt;
+  if (!anchor) return job;
+  if (Date.now() - new Date(anchor).getTime() < STALE_RUNNING_MS) {
+    return job;
+  }
+  const { ORPHAN_JOB_MESSAGE } = await import('./orphanInstagramCollectionJobs');
+  const now = new Date().toISOString();
+  await patchJob(jobId, {
+    status: 'failed',
+    error: ORPHAN_JOB_MESSAGE,
+    completedAt: now,
+  });
+  return getInstagramCollectionJob(jobId);
+}
