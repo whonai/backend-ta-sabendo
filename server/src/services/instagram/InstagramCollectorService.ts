@@ -188,7 +188,7 @@ export class InstagramCollectorService {
           ];
           // eslint-disable-next-line no-console
           console.log(
-            `[Instagram] @${targetUsername} tratado como fonte de posts (local = tag no post; @ não é estabelecimento)`
+            `[Instagram] @${targetUsername} fonte de posts — último post → Gemini (tag de local opcional)`
           );
         }
       }
@@ -262,10 +262,27 @@ export class InstagramCollectorService {
             : await this.adapter.getStories(username, options?.apifyResultsLimit);
         summary.storiesFromApi += stories.length;
         // eslint-disable-next-line no-console
+        let storiesForProfile = stories;
+        if (
+          this.apifyContentSourcePosts &&
+          this.mediaKind === 'posts' &&
+          this.isContentSourceProfile(profile) &&
+          stories.length > 1
+        ) {
+          storiesForProfile = (
+            await import('./filterStoriesToLatestPost')
+          ).filterStoriesToLatestPostOnly(stories);
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Instagram] Modo fonte: post mais recente → ${storiesForProfile.length} slide(s) (de ${stories.length} no Apify)`
+          );
+        }
+
+        // eslint-disable-next-line no-console
         console.log(
-          `[Instagram] API retornou ${stories.length} item(ns) (${mediaLabel}) para @${username}`
+          `[Instagram] API retornou ${storiesForProfile.length} item(ns) (${mediaLabel}) para @${username}`
         );
-        for (const s of stories) {
+        for (const s of storiesForProfile) {
           // eslint-disable-next-line no-console
           console.log(
             `[Instagram]   · id=${s.mediaId} type=${s.mediaType} at=${s.timestamp || '?'}`
@@ -276,7 +293,7 @@ export class InstagramCollectorService {
           this.postsBundleCache?.username === username ? this.postsBundleCache.posts : [];
 
         const newStories: { item: InstagramStoryItem; venueId: string }[] = [];
-        for (const item of stories) {
+        for (const item of storiesForProfile) {
           let itemVenueId = venueId;
           if (
             this.apifyContentSourcePosts &&
@@ -298,14 +315,17 @@ export class InstagramCollectorService {
                 summary.apifyGemini.postsResolvedVenueFromTag += 1;
               }
             } else if (!itemVenueId) {
+              const { ensureContentSourceFlyerVenue } = await import(
+                './ensureContentSourceFlyerVenue'
+              );
+              itemVenueId = await ensureContentSourceFlyerVenue(username);
               if (summary.apifyGemini) {
-                summary.apifyGemini.postsSkippedNoPostLocation += 1;
+                summary.apifyGemini.postsProcessedWithoutLocationTag += 1;
               }
               // eslint-disable-next-line no-console
               console.log(
-                `[Instagram] Post ${item.mediaId} sem local marcado — aguarda flyer/Gemini (pulado nesta versão)`
+                `[Instagram] Post ${item.mediaId} sem tag de local → Gemini (venue flyer ${itemVenueId})`
               );
-              continue;
             }
           }
 

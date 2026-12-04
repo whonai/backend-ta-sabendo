@@ -16,8 +16,11 @@ export type ApifyGeminiCollectMeta = {
   establishmentAutoRegistered: boolean;
   establishmentVenueId?: string;
   establishmentVenueName?: string;
+  /** @deprecated Mantido por compat; não incrementa mais (posts sem tag vão ao Gemini). */
   postsSkippedNoPostLocation: number;
   postsResolvedVenueFromTag: number;
+  /** Slides sem tag de local, enviados ao Gemini com venue “flyer”. */
+  postsProcessedWithoutLocationTag: number;
   /** IDs únicos de venues criados/atualizados a partir da tag no post. */
   venueIdsFromPostTags: string[];
 };
@@ -144,6 +147,7 @@ export function emptyApifyGeminiCollectMeta(sourceUsername: string): ApifyGemini
     establishmentAutoRegistered: false,
     postsSkippedNoPostLocation: 0,
     postsResolvedVenueFromTag: 0,
+    postsProcessedWithoutLocationTag: 0,
     venueIdsFromPostTags: [],
   };
 }
@@ -165,7 +169,7 @@ export function apifyGeminiCollectionResponseFromSummary(
       ? `@${meta.sourceUsername} reconhecido como estabelecimento e cadastrado como monitorado.`
       : meta.instagramRole === 'monitored_establishment'
         ? `@${meta.sourceUsername} já era monitorado.`
-        : `@${meta.sourceUsername} usado só como fonte dos posts (local = tag no post).`;
+        : `@${meta.sourceUsername} fonte de posts — último post enviado ao Gemini (tag opcional).`;
 
   const venueBits: string[] = [];
   if (meta.postsResolvedVenueFromTag > 0) {
@@ -173,12 +177,17 @@ export function apifyGeminiCollectionResponseFromSummary(
       `${meta.postsResolvedVenueFromTag} slide(s) com local da tag no post`
     );
   }
+  if (meta.postsProcessedWithoutLocationTag > 0) {
+    venueBits.push(
+      `${meta.postsProcessedWithoutLocationTag} slide(s) sem tag → OCR/Gemini no flyer`
+    );
+  }
   if (meta.venueIdsFromPostTags.length > 0) {
     venueBits.push(`${meta.venueIdsFromPostTags.length} estabelecimento(s) no mapa`);
   }
   if (meta.postsSkippedNoPostLocation > 0) {
     venueBits.push(
-      `${meta.postsSkippedNoPostLocation} slide(s) sem tag de local (ignorados por enquanto)`
+      `${meta.postsSkippedNoPostLocation} slide(s) sem tag de local (ignorados)`
     );
   }
   const venueDetail = venueBits.length ? ` ${venueBits.join('; ')}.` : '';
@@ -206,11 +215,16 @@ export function apifyGeminiCollectionResponseFromSummary(
     };
   }
 
-  if (meta.postsSkippedNoPostLocation > 0 && summary.storiesNew === 0 && summary.storiesFromApi > 0) {
+  if (
+    meta.postsSkippedNoPostLocation > 0 &&
+    meta.postsProcessedWithoutLocationTag === 0 &&
+    summary.storiesNew === 0 &&
+    summary.storiesFromApi > 0
+  ) {
     return {
       success: true,
       code: 'collection_apify_posts_no_location',
-      message: `${roleLabel} Apify trouxe ${summary.storiesFromApi} slide(s), mas nenhum tinha tag de local no post — nada foi enfileirado para o Gemini.${venueDetail}`,
+      message: `${roleLabel} Apify trouxe ${summary.storiesFromApi} slide(s), mas nenhum foi processado (sem tag e sem venue).${venueDetail}`,
       summary,
     };
   }

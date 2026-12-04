@@ -5,21 +5,23 @@ import {
 } from '../src/services/instagram/collectionCycleTypes';
 
 describe('apifyGeminiCollectionResponseFromSummary', () => {
-  it('mensagem quando slides sem tag de local', () => {
+  it('mensagem quando slides sem tag mas processados no Gemini', () => {
     const summary = emptyCollectionSummary();
     summary.targetUsername = 'divulgador';
     summary.apifyGemini = {
       ...emptyApifyGeminiCollectMeta('divulgador'),
-      postsSkippedNoPostLocation: 8,
+      postsProcessedWithoutLocationTag: 8,
     };
     summary.profilesActive = 1;
     summary.storiesFromApi = 8;
-    summary.storiesNew = 0;
+    summary.storiesNew = 8;
+    summary.storiesProcessed = 8;
+    summary.pendingEventsCreated = 2;
 
     const res = apifyGeminiCollectionResponseFromSummary(summary, 'posts');
-    expect(res.code).toBe('collection_apify_posts_no_location');
-    expect(res.message).toContain('fonte dos posts');
-    expect(res.message).toContain('tag de local');
+    expect(res.code).toBe('collection_apify_posts_events_created');
+    expect(res.message).toContain('Gemini');
+    expect(res.message).toContain('revisão');
   });
 
   it('mensagem quando pending criado', () => {

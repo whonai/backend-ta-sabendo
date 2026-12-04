@@ -30,7 +30,7 @@ const APIFY_POSTS_HINT_MONITORED =
   '@ já vinculado a um estabelecimento. Coleta: POST /api/admin/instagram/collect-apify-gemini-posts (local na tag do post).';
 
 const APIFY_POSTS_HINT_CONTENT_SOURCE =
-  '@ fonte (divulgador). Coleta: POST /api/admin/instagram/collect-apify-gemini-posts — sem collect-once-apify. Local = tag no post.';
+  '@ fonte (divulgador). Coleta o último post e manda o flyer pro Gemini — tag de local no IG é opcional.';
 
 function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();
