@@ -1,5 +1,9 @@
 import MonitoredInstagramProfileModel from '../../models/monitoredInstagramProfile';
-import { createInstagramAdapter } from '../../instagram/adapters/createInstagramAdapter';
+import {
+  createInstagramAdapter,
+  type InstagramAdapterProvider,
+} from '../../instagram/adapters/createInstagramAdapter';
+import { assertApifyReadyForCollect } from '../../instagram/apifyRuntimeStatus';
 import { InstagramAdapter } from '../../instagram/types';
 import { createEventExtractorService } from '../eventExtractor/EventExtractorService';
 import { createOcrService } from '../ocr/TesseractOcrService';
@@ -19,18 +23,29 @@ export class InstagramCollectorService {
   constructor(
     private readonly adapter: InstagramAdapter,
     private readonly storiesService: StoriesService,
-    private readonly pipeline: StoryProcessingPipeline
+    private readonly pipeline: StoryProcessingPipeline,
+    private readonly provider: InstagramAdapterProvider
   ) {}
 
   static createDefault(): InstagramCollectorService {
-    const adapter = createInstagramAdapter();
+    return InstagramCollectorService.createForProvider('instagrapi');
+  }
+
+  static createForProvider(provider: InstagramAdapterProvider): InstagramCollectorService {
     const storiesService = new StoriesService();
     const pipeline = new StoryProcessingPipeline(
       createOcrService(),
       createEventExtractorService(),
       storiesService
     );
-    return new InstagramCollectorService(adapter, storiesService, pipeline);
+    const safeProvider =
+      provider === 'apify' || provider === 'mock' ? provider : 'instagrapi';
+    return new InstagramCollectorService(
+      createInstagramAdapter(safeProvider),
+      storiesService,
+      pipeline,
+      safeProvider
+    );
   }
 
   async runCollectionCycle(options?: {
@@ -39,13 +54,17 @@ export class InstagramCollectorService {
     maxStoriesPerRun?: number;
   }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
-    await ensureInstagramRuntimeProbed();
-    const runtime = getInstagramRuntimeStatus();
-    if (!runtime.readyForCollect) {
-      const hint = runtime.blockers.join(' | ');
-      throw new Error(`Instagram não configurado no servidor: ${hint}`);
+    if (this.provider === 'apify') {
+      assertApifyReadyForCollect();
+    } else if (this.provider !== 'mock') {
+      await ensureInstagramRuntimeProbed();
+      const runtime = getInstagramRuntimeStatus();
+      if (!runtime.readyForCollect) {
+        const hint = runtime.blockers.join(' | ');
+        throw new Error(`Instagram não configurado no servidor: ${hint}`);
+      }
     }
-    const adapterName = process.env.INSTAGRAM_ADAPTER || 'instagrapi';
+    const adapterName = this.provider;
 
     const targetUsername = options?.username
       ? String(options.username).replace(/^@/, '').trim().toLowerCase()

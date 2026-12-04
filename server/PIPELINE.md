@@ -106,6 +106,8 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | GET | `/api/admin/instagram-profiles` | Lista perfis monitorados; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 50, máx 200) | Mongo |
 | POST | `/api/admin/instagram-profiles` | Vincula @ + `venueId` para **coleta** futura (não roda OCR) | Mongo |
 | POST | `/api/admin/instagram-profiles/register-single` | Cadastra **um** @: resolve ou cria venue (`venue_ig_*` se for @ novo) — não é sync em massa | Mongo |
+| POST | `/api/admin/instagram/register-and-collect` | **Mesmo fluxo do botão admin**: `register-single` + coleta sync (OCR → pending); body `{ username, provider?: instagrapi\|apify }` | Instagrapi ou Apify + Mongo |
+| POST | `/api/admin/instagram/collect-once-apify` | Igual `collect-once` com `sync=true`, mas stories via **Apify** (`APIFY_TOKEN`, `APIFY_INSTAGRAM_STORIES_ACTOR_ID`) | Apify, Mongo |
 | PATCH | `/api/admin/instagram-profiles/:id` | Ativa/desativa, troca venue ou @ | Mongo |
 
 ### Parte 3 — Coleta → eventos pendentes

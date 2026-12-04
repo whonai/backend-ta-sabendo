@@ -8,8 +8,6 @@ import { toAdminPendingEventListItem, toAppEvent } from '../mappers';
 import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
 import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
 import { buildVenueDocFromBody } from './adminVenues';
-import { writeInstagramError } from '../services/instagram/instagramApiErrors';
-import { collectionResponseFromSummary } from '../services/instagram/collectionCycleTypes';
 import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
@@ -368,60 +366,45 @@ router.get('/instagram/collect-jobs/:jobId', async (req, res) => {
 });
 
 router.post('/instagram/collect-once', async (req, res) => {
-  const usernameRaw = req.query.username ?? req.body?.username;
-  const username = usernameRaw ? normalizeUsername(String(usernameRaw)) : undefined;
-  const sync =
-    String(req.query.sync ?? req.body?.sync ?? '')
-      .trim()
-      .toLowerCase() === 'true';
-  // eslint-disable-next-line no-console
-  console.log(
-    `[Instagram] Coleta manual via POST /api/admin/instagram/collect-once${
-      username ? ` @${username}` : ''
-    }${sync ? ' (sync)' : ' (async job)'}`
+  const { handleAdminInstagramCollectOnce } = await import(
+    '../services/instagram/adminInstagramCollectRoute'
   );
+  await handleAdminInstagramCollectOnce(req, res, 'instagrapi');
+});
 
-  if (sync) {
-    const { InstagramCollectorService } = await import('../services/instagram/InstagramCollectorService');
-    const collector = InstagramCollectorService.createDefault();
-    const maxStories = Number(req.query.maxStories ?? req.body?.maxStories ?? 1);
-    try {
-      const summary = await collector.runCollectionCycle({
-        username,
-        maxStoriesPerRun: Number.isFinite(maxStories) ? Math.max(1, maxStories) : 1,
-      });
-      const payload = collectionResponseFromSummary(summary);
-      if (payload.code === 'collection_profile_not_found') {
-        return res.status(404).json(payload);
-      }
-      res.json(payload);
-    } catch (err: unknown) {
-      // eslint-disable-next-line no-console
-      console.error('[Instagram] Coleta manual falhou:', err);
-      writeInstagramError(res, err);
-    }
-    return;
-  }
+router.post('/instagram/collect-once-apify', async (req, res) => {
+  const { handleAdminInstagramCollectOnce } = await import(
+    '../services/instagram/adminInstagramCollectRoute'
+  );
+  await handleAdminInstagramCollectOnce(req, res, 'apify');
+});
 
+router.post('/instagram/register-and-collect', async (req, res) => {
   try {
-    const {
-      createInstagramCollectionJob,
-      runInstagramCollectionJobInBackground,
-    } = await import('../services/instagram/instagramCollectionJobRunner');
-    const jobId = await createInstagramCollectionJob(username);
-    runInstagramCollectionJobInBackground(jobId, username);
-    res.status(202).json({
-      accepted: true,
-      jobId,
-      status: 'queued',
-      message:
-        'Coleta em segundo plano (1 story por vez no banco). Consulte GET /api/admin/instagram/collect-jobs/:jobId',
-      pollPath: `/api/admin/instagram/collect-jobs/${jobId}`,
+    const username = normalizeUsername(String(req.body?.username || ''));
+    if (!username) {
+      return res.status(400).json({ message: 'username é obrigatório' });
+    }
+    const providerRaw = String(req.body?.provider || 'instagrapi').trim().toLowerCase();
+    const provider = providerRaw === 'apify' ? 'apify' : 'instagrapi';
+    const maxStories = Number(req.body?.maxStories ?? 1);
+    const { registerAndCollectInstagram } = await import(
+      '../services/instagram/registerAndCollectInstagram'
+    );
+    const result = await registerAndCollectInstagram({
+      username,
+      provider,
+      maxStoriesPerRun: Number.isFinite(maxStories) ? Math.max(1, maxStories) : 1,
     });
+    const { collection } = result;
+    if (collection.code === 'collection_profile_not_found') {
+      return res.status(404).json(result);
+    }
+    const httpStatus = collection.success ? 200 : 502;
+    res.status(httpStatus).json(result);
   } catch (err: unknown) {
-    // eslint-disable-next-line no-console
-    console.error('[Instagram] Falha ao enfileirar coleta:', err);
-    writeInstagramError(res, err);
+    const message = err instanceof Error ? err.message : String(err);
+    return res.status(400).json({ message, code: 'register_and_collect_failed' });
   }
 });
 
