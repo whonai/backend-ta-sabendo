@@ -20,6 +20,9 @@ export type InstagramStoryItem = {
   permalink?: string;
   /** Legenda do post (Apify); usada como hint na extração de evento. */
   caption?: string;
+  /** @ que publicou (fonte); pode ≠ estabelecimento do evento. */
+  sourceUsername?: string;
+  apifyParentPostId?: string;
 };
 
 export type InstagramPostItem = {
@@ -31,6 +34,8 @@ export type InstagramPostItem = {
   caption?: string;
   timestamp: string;
   permalink?: string;
+  sourceUsername?: string;
+  apifyParentPostId?: string;
 };
 
 export type InstagramSearchUserItem = {

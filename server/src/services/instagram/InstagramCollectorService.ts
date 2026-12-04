@@ -1,4 +1,5 @@
 import MonitoredInstagramProfileModel from '../../models/monitoredInstagramProfile';
+import VenueModel from '../../models/venue';
 import {
   createInstagramAdapter,
   type InstagramAdapterProvider,
@@ -14,8 +15,10 @@ import { hashString } from '../../utils/mediaDownload';
 import { createGeminiVisionOcrService } from '../vision/GeminiVisionOcrService';
 import { assertGeminiReadyForVision } from '../vision/geminiRuntimeStatus';
 import { ApifyInstagramAdapter } from '../../instagram/adapters/ApifyInstagramAdapter';
+import type { InstagramPostItem, InstagramStoryItem } from '../../instagram/types';
 import {
   CollectionCycleSummary,
+  emptyApifyGeminiCollectMeta,
   emptyCollectionSummary,
 } from './collectionCycleTypes';
 import {
@@ -26,12 +29,20 @@ import {
 export type InstagramCollectionMediaKind = 'stories' | 'posts';
 
 export class InstagramCollectorService {
+  private postsBundleCache: {
+    username: string;
+    posts: InstagramPostItem[];
+    rawRows: Record<string, unknown>[];
+  } | null = null;
+
   constructor(
     private readonly adapter: InstagramAdapter,
     private readonly storiesService: StoriesService,
     private readonly pipeline: StoryProcessingPipeline,
     private readonly provider: InstagramAdapterProvider,
-    private readonly mediaKind: InstagramCollectionMediaKind = 'stories'
+    private readonly mediaKind: InstagramCollectionMediaKind = 'stories',
+    /** @ = fonte de posts; venue vem do local no post (não exige monitorado). */
+    private readonly apifyContentSourcePosts = false
   ) {}
 
   static createDefault(): InstagramCollectorService {
@@ -73,8 +84,13 @@ export class InstagramCollectorService {
       storiesService,
       pipeline,
       'apify',
-      mediaKind
+      mediaKind,
+      mediaKind === 'posts'
     );
+  }
+
+  private isContentSourceProfile(profile: Record<string, unknown>): boolean {
+    return String(profile.id || '') === 'content_source';
   }
 
   async runCollectionCycle(options?: {
@@ -104,10 +120,78 @@ export class InstagramCollectorService {
       summary.targetUsername = targetUsername;
     }
 
+    if (targetUsername && this.provider === 'apify') {
+      summary.apifyGemini = emptyApifyGeminiCollectMeta(targetUsername);
+    }
+
+    const venueIdsFromPosts = new Set<string>();
+
     let profiles: Record<string, unknown>[];
     if (targetUsername) {
       const one = await MonitoredInstagramProfileModel.findOne({ username: targetUsername }).lean();
       profiles = one ? [one as Record<string, unknown>] : [];
+
+      if (summary.apifyGemini && one) {
+        summary.apifyGemini.instagramRole = 'monitored_establishment';
+        summary.apifyGemini.establishmentVenueId = String(
+          (one as Record<string, unknown>).venueId || ''
+        );
+      }
+
+      if (
+        profiles.length === 0 &&
+        this.apifyContentSourcePosts &&
+        this.mediaKind === 'posts' &&
+        this.adapter instanceof ApifyInstagramAdapter
+      ) {
+        const bundle = await this.adapter.fetchPostsBundle(
+          targetUsername,
+          options?.apifyResultsLimit
+        );
+        this.postsBundleCache = {
+          username: targetUsername,
+          posts: bundle.posts,
+          rawRows: bundle.rawRows,
+        };
+        const { registerMonitoredEstablishmentFromApifyDataset } = await import(
+          './registerMonitoredFromApifyDataset'
+        );
+        const establishment = await registerMonitoredEstablishmentFromApifyDataset({
+          username: targetUsername,
+          rawRows: bundle.rawRows,
+        });
+        if (establishment) {
+          profiles = [establishment.profile as unknown as Record<string, unknown>];
+          if (summary.apifyGemini) {
+            summary.apifyGemini.instagramRole = 'establishment_auto_registered';
+            summary.apifyGemini.establishmentAutoRegistered = true;
+            summary.apifyGemini.establishmentVenueId = String(
+              establishment.profile.venueId || ''
+            );
+            const venueDoc = await VenueModel.findOne({
+              id: String(establishment.profile.venueId),
+            }).lean();
+            const venueName = (venueDoc as { name?: string } | null)?.name;
+            if (venueName) {
+              summary.apifyGemini.establishmentVenueName = String(venueName);
+            }
+          }
+        } else {
+          profiles = [
+            {
+              id: 'content_source',
+              username: targetUsername,
+              venueId: '',
+              active: true,
+            },
+          ];
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Instagram] @${targetUsername} tratado como fonte de posts (local = tag no post; @ não é estabelecimento)`
+          );
+        }
+      }
+
       if (one && !(one as Record<string, unknown>).active) {
         // eslint-disable-next-line no-console
         console.log(
@@ -141,8 +225,14 @@ export class InstagramCollectorService {
     if (profiles.length === 0) {
       // eslint-disable-next-line no-console
       console.log(
-        '[Instagram] Nenhum perfil ativo. Cadastre via POST /api/admin/instagram-profiles'
+        targetUsername
+          ? `[Instagram] @${targetUsername} não monitorado e auto-cadastro Apify não aplicável`
+          : '[Instagram] Nenhum perfil ativo. Cadastre via POST /api/admin/instagram-profiles'
       );
+      if (targetUsername) {
+        summary.targetUsername = targetUsername;
+        summary.lastProfileError = 'profile_not_monitored';
+      }
       return summary;
     }
 
@@ -164,7 +254,9 @@ export class InstagramCollectorService {
         const stories =
           this.mediaKind === 'posts'
             ? postItemsToStoryItems(
-                await this.adapter.getPosts(username, options?.apifyResultsLimit)
+                this.postsBundleCache?.username === username
+                  ? this.postsBundleCache.posts
+                  : await this.adapter.getPosts(username, options?.apifyResultsLimit)
               )
             : await this.adapter.getStories(username, options?.apifyResultsLimit);
         summary.storiesFromApi += stories.length;
@@ -179,8 +271,43 @@ export class InstagramCollectorService {
           );
         }
 
-        const newStories = [];
+        const postItemsForVenue =
+          this.postsBundleCache?.username === username ? this.postsBundleCache.posts : [];
+
+        const newStories: { item: InstagramStoryItem; venueId: string }[] = [];
         for (const item of stories) {
+          let itemVenueId = venueId;
+          if (
+            this.apifyContentSourcePosts &&
+            this.postsBundleCache?.rawRows &&
+            (this.isContentSourceProfile(profile) || !itemVenueId)
+          ) {
+            const { resolveVenueIdForApifyPostItem } = await import('./resolveVenueIdForApifyPost');
+            const postItem =
+              postItemsForVenue.find((p) => p.mediaId === item.mediaId) ??
+              (item as InstagramPostItem);
+            const fromPost = await resolveVenueIdForApifyPostItem(
+              postItem,
+              this.postsBundleCache.rawRows
+            );
+            if (fromPost) {
+              itemVenueId = fromPost;
+              venueIdsFromPosts.add(fromPost);
+              if (summary.apifyGemini) {
+                summary.apifyGemini.postsResolvedVenueFromTag += 1;
+              }
+            } else if (!itemVenueId) {
+              if (summary.apifyGemini) {
+                summary.apifyGemini.postsSkippedNoPostLocation += 1;
+              }
+              // eslint-disable-next-line no-console
+              console.log(
+                `[Instagram] Post ${item.mediaId} sem local marcado — aguarda flyer/Gemini (pulado nesta versão)`
+              );
+              continue;
+            }
+          }
+
           const existing = await this.storiesService.findByMediaId(item.mediaId);
           if (existing) {
             const row = existing as {
@@ -196,13 +323,13 @@ export class InstagramCollectorService {
               console.log(
                 `[Instagram] Reprocessando story ${item.mediaId} (antes descartado por confiança ${row.extractionConfidence})`
               );
-              newStories.push(item);
+              newStories.push({ item, venueId: itemVenueId });
             }
             continue;
           }
           const contentHash = hashString(`${item.mediaId}:${item.mediaUrl}`);
-          await this.storiesService.registerNewStory({ item, venueId, contentHash });
-          newStories.push(item);
+          await this.storiesService.registerNewStory({ item, venueId: itemVenueId, contentHash });
+          newStories.push({ item, venueId: itemVenueId });
         }
 
         // eslint-disable-next-line no-console
@@ -214,13 +341,20 @@ export class InstagramCollectorService {
           maxStories != null && maxStories > 0 ? newStories.slice(0, maxStories) : newStories;
         summary.storiesNew += toProcess.length;
 
-        for (const item of toProcess) {
+        for (const entry of toProcess) {
+          const item = entry.item ?? entry;
+          const itemVenueId = String((entry as { venueId?: string }).venueId ?? venueId);
           try {
+            if (!itemVenueId) {
+              summary.storyProcessingErrors += 1;
+              continue;
+            }
+
             summary.storiesProcessed += 1;
             const outcome = await this.pipeline.processStoryRecord({
               instagramMediaId: item.mediaId,
               username: item.username,
-              venueId,
+              venueId: itemVenueId,
               mediaType: item.mediaType,
               mediaUrl: item.mediaUrl,
               thumbnailUrl: item.thumbnailUrl,
@@ -249,33 +383,41 @@ export class InstagramCollectorService {
         // eslint-disable-next-line no-console
         console.log(`[Instagram] OK @${username}`);
 
-        await MonitoredInstagramProfileModel.findOneAndUpdate(
-          { id: profileId },
-          {
-            lastCheckedAt: now,
-            lastSuccessfulCheckAt: now,
-            lastError: '',
-            lastErrorStage: '',
-            updatedAt: now,
-          }
-        );
+        if (!this.isContentSourceProfile(profile)) {
+          await MonitoredInstagramProfileModel.findOneAndUpdate(
+            { id: profileId },
+            {
+              lastCheckedAt: now,
+              lastSuccessfulCheckAt: now,
+              lastError: '',
+              lastErrorStage: '',
+              updatedAt: now,
+            }
+          );
+        }
       } catch (err: unknown) {
         summary.profilesFailed += 1;
         const message = err instanceof Error ? err.message : String(err);
         summary.lastProfileError = message;
         // eslint-disable-next-line no-console
         console.error(`[Instagram] ERRO @${username}: ${message}`);
-        await MonitoredInstagramProfileModel.findOneAndUpdate(
-          { id: profileId },
-          {
-            lastCheckedAt: now,
-            lastError: message,
-            lastErrorStage: 'COLLECTION_ERROR',
-            lastErrorAt: now,
-            updatedAt: now,
-          }
-        );
+        if (!this.isContentSourceProfile(profile)) {
+          await MonitoredInstagramProfileModel.findOneAndUpdate(
+            { id: profileId },
+            {
+              lastCheckedAt: now,
+              lastError: message,
+              lastErrorStage: 'COLLECTION_ERROR',
+              lastErrorAt: now,
+              updatedAt: now,
+            }
+          );
+        }
       }
+    }
+
+    if (summary.apifyGemini) {
+      summary.apifyGemini.venueIdsFromPostTags = [...venueIdsFromPosts];
     }
 
     // eslint-disable-next-line no-console

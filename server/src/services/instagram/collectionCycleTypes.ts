@@ -6,9 +6,27 @@ export type StoryProcessOutcome =
   | { status: 'no_media' }
   | { status: 'error'; message: string };
 
+/** Resumo específico da coleta Apify + Gemini (posts com @ = fonte). */
+export type ApifyGeminiCollectMeta = {
+  sourceUsername: string;
+  instagramRole:
+    | 'monitored_establishment'
+    | 'content_source_only'
+    | 'establishment_auto_registered';
+  establishmentAutoRegistered: boolean;
+  establishmentVenueId?: string;
+  establishmentVenueName?: string;
+  postsSkippedNoPostLocation: number;
+  postsResolvedVenueFromTag: number;
+  /** IDs únicos de venues criados/atualizados a partir da tag no post. */
+  venueIdsFromPostTags: string[];
+};
+
 export type CollectionCycleSummary = {
   /** Preenchido quando a coleta foi limitada a um @ via `collect-once?username=` */
   targetUsername?: string;
+  /** Preenchido em coleta Apify+Gemini com @ explícito. */
+  apifyGemini?: ApifyGeminiCollectMeta;
   profilesActive: number;
   profilesChecked: number;
   profilesFailed: number;
@@ -116,5 +134,118 @@ export function collectionResponseFromSummary(summary: CollectionCycleSummary): 
     code: 'collection_events_created',
     message: `${summary.pendingEventsCreated} evento(s) novo(s) em revisão (pending).`,
     summary,
+  };
+}
+
+export function emptyApifyGeminiCollectMeta(sourceUsername: string): ApifyGeminiCollectMeta {
+  return {
+    sourceUsername,
+    instagramRole: 'content_source_only',
+    establishmentAutoRegistered: false,
+    postsSkippedNoPostLocation: 0,
+    postsResolvedVenueFromTag: 0,
+    venueIdsFromPostTags: [],
+  };
+}
+
+/** Mensagens alinhadas ao modelo @ fonte + local na tag (coleta Apify posts). */
+export function apifyGeminiCollectionResponseFromSummary(
+  summary: CollectionCycleSummary,
+  mediaKind: 'stories' | 'posts'
+): ReturnType<typeof collectionResponseFromSummary> {
+  const base = collectionResponseFromSummary(summary);
+  const meta = summary.apifyGemini;
+
+  if (mediaKind !== 'posts' || !meta) {
+    return base;
+  }
+
+  const roleLabel =
+    meta.instagramRole === 'establishment_auto_registered'
+      ? `@${meta.sourceUsername} reconhecido como estabelecimento e cadastrado como monitorado.`
+      : meta.instagramRole === 'monitored_establishment'
+        ? `@${meta.sourceUsername} já era monitorado.`
+        : `@${meta.sourceUsername} usado só como fonte dos posts (local = tag no post).`;
+
+  const venueBits: string[] = [];
+  if (meta.postsResolvedVenueFromTag > 0) {
+    venueBits.push(
+      `${meta.postsResolvedVenueFromTag} slide(s) com local da tag no post`
+    );
+  }
+  if (meta.venueIdsFromPostTags.length > 0) {
+    venueBits.push(`${meta.venueIdsFromPostTags.length} estabelecimento(s) no mapa`);
+  }
+  if (meta.postsSkippedNoPostLocation > 0) {
+    venueBits.push(
+      `${meta.postsSkippedNoPostLocation} slide(s) sem tag de local (ignorados por enquanto)`
+    );
+  }
+  const venueDetail = venueBits.length ? ` ${venueBits.join('; ')}.` : '';
+
+  if (base.code === 'collection_profile_not_found') {
+    return {
+      success: false,
+      code: 'collection_profile_not_found',
+      message:
+        `Perfil @${meta.sourceUsername} não encontrado para coleta Apify. Verifique o @ e tente de novo.`,
+      summary,
+    };
+  }
+
+  if (base.code === 'collection_fetch_failed') {
+    return base;
+  }
+
+  if (summary.pendingEventsCreated > 0) {
+    return {
+      success: true,
+      code: 'collection_apify_posts_events_created',
+      message: `${roleLabel} ${summary.pendingEventsCreated} evento(s) em revisão (pending).${venueDetail}`,
+      summary,
+    };
+  }
+
+  if (meta.postsSkippedNoPostLocation > 0 && summary.storiesNew === 0 && summary.storiesFromApi > 0) {
+    return {
+      success: true,
+      code: 'collection_apify_posts_no_location',
+      message: `${roleLabel} Apify trouxe ${summary.storiesFromApi} slide(s), mas nenhum tinha tag de local no post — nada foi enfileirado para o Gemini.${venueDetail}`,
+      summary,
+    };
+  }
+
+  if (base.code === 'collection_stories_filtered' || base.code === 'collection_stories_already_known') {
+    return {
+      ...base,
+      code:
+        base.code === 'collection_stories_already_known'
+          ? 'collection_apify_posts_already_known'
+          : 'collection_apify_posts_filtered',
+      message: `${roleLabel} ${base.message}${venueDetail}`,
+    };
+  }
+
+  if (base.code === 'collection_no_stories') {
+    return {
+      success: true,
+      code: 'collection_apify_posts_empty',
+      message: `${roleLabel} Nenhum post/slide retornado pela Apify nesta chamada.`,
+      summary,
+    };
+  }
+
+  if (meta.establishmentAutoRegistered && summary.pendingEventsCreated === 0) {
+    return {
+      success: true,
+      code: 'collection_apify_establishment_registered',
+      message: `${roleLabel}${venueDetail} Nenhum evento novo em revisão nesta rodada.`,
+      summary,
+    };
+  }
+
+  return {
+    ...base,
+    message: `${roleLabel} ${base.message}${venueDetail}`,
   };
 }

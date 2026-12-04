@@ -8,12 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { connectDb } from '../db';
 import MonitoredInstagramProfileModel from '../models/monitoredInstagramProfile';
 import VenueModel from '../models/venue';
-import { seedVenues } from '../seedData';
-import {
-  CURATED_INSTAGRAM_VENUES,
-  curatedVenueDisplayName,
-  resolveCuratedVenueId,
-} from '../data/curatedInstagramVenues';
+import { venueEligibleForInstagramMonitoring } from '../services/geo/venueMapLocationPolicy';
 
 dotenv.config();
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
@@ -24,37 +19,16 @@ function normalizeUsername(raw: string): string {
 
 async function ensureVenue(venueId: string): Promise<void> {
   const existing = await VenueModel.findOne({ id: venueId }).lean();
-  if (existing) return;
-
-  const fromSeed = seedVenues.find(v => v.id === venueId);
-  if (fromSeed) {
-    await VenueModel.create({ ...fromSeed, source: 'curated' });
-  } else {
-    const curated = CURATED_INSTAGRAM_VENUES.find(r => resolveCuratedVenueId(r) === venueId);
-    if (!curated) {
-      throw new Error(`Venue "${venueId}" não existe no banco, seed ou catálogo curado IG.`);
+  if (existing) {
+    if (!venueEligibleForInstagramMonitoring(existing as Record<string, unknown>)) {
+      throw new Error(`Venue "${venueId}" sem cadastro admin completo (CEP + mapa).`);
     }
-    const username = curated.username.replace(/^@/, '').toLowerCase();
-    await VenueModel.create({
-      id: venueId,
-      source: 'curated',
-      name: curatedVenueDisplayName(curated),
-      category: 'Estabelecimento (curado IG)',
-      isVerified: false,
-      address: 'Feira de Santana, BA',
-      neighborhood: 'Feira de Santana',
-      coordinates: { lat: -12.2664, lng: -38.9663 },
-      photoUrl:
-        'https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=600&q=80',
-      description: `Catálogo curado Instagram @${username}`,
-      openingHours: '',
-      activeEventsCount: 0,
-      instagramUsername: username,
-      instagramSource: 'curated',
-    });
+    return;
   }
-  // eslint-disable-next-line no-console
-  console.log(`Venue criado: ${venueId}`);
+
+  throw new Error(
+    `Venue "${venueId}" não encontrado. Use Curadoria → Cadastrar estabelecimento (CEP + lat/lng).`
+  );
 }
 
 async function main(): Promise<void> {

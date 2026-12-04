@@ -110,7 +110,10 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return { username: username.replace(/^@/, '').toLowerCase() };
   }
 
-  async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
+  async fetchPostsBundle(
+    username: string,
+    limit?: number
+  ): Promise<{ rawRows: Record<string, unknown>[]; posts: InstagramPostItem[] }> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
     const items = await this.runActor(this.actorInputForPosts(clean, limit));
     const posts = mapApifyRowsToPosts(items, clean);
@@ -118,7 +121,12 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     console.log(
       `[Instagram][Apify] ${posts.length} imagem(ns) de post(s) mapeadas para @${clean} (carrosséis expandidos)`
     );
-    return posts;
+    return { rawRows: items, posts };
+  }
+
+  async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
+    const bundle = await this.fetchPostsBundle(username, limit);
+    return bundle.posts;
   }
 
   async searchUsers(_query: string, _limit?: number): Promise<InstagramSearchUserItem[]> {

@@ -24,16 +24,19 @@ export function usesInstagramScraperInputStyle(): boolean {
 export function buildInstagramScraperActorInput(
   username: string,
   resultsType: ApifyInstagramScraperResultsType,
-  resultsLimit: number
+  resultsLimit: number,
+  options?: { addParentData?: boolean }
 ): Record<string, unknown> {
   const safeLimit = Number.isFinite(resultsLimit)
     ? Math.min(50, Math.max(1, Math.floor(resultsLimit)))
     : 1;
+  const addParentData =
+    options?.addParentData ?? (resultsType === 'posts' && process.env.APIFY_POSTS_ADD_PARENT_DATA !== 'false');
   return {
     directUrls: [profileDirectUrl(username)],
     resultsType,
     resultsLimit: safeLimit,
-    addParentData: false,
+    addParentData,
   };
 }
 

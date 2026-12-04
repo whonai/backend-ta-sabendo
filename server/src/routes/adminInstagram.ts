@@ -7,7 +7,6 @@ import VenueModel from '../models/venue';
 import { toAdminPendingEventListItem, toAppEvent } from '../mappers';
 import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
 import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
-import { buildVenueDocFromBody } from './adminVenues';
 import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
@@ -248,6 +247,26 @@ router.get('/instagram-profiles', async (req, res) => {
   });
 });
 
+router.get('/instagram-profiles/lookup', async (req, res) => {
+  try {
+    const { lookupMonitoredInstagramProfile } = await import(
+      '../services/instagram/lookupMonitoredInstagramProfile'
+    );
+    const username = normalizeUsername(String(req.query.username || ''));
+    if (!username) {
+      return res.status(400).json({ message: 'username é obrigatório', code: 'username_required' });
+    }
+    const result = await lookupMonitoredInstagramProfile(username);
+    if (!result) {
+      return res.status(400).json({ message: 'username inválido', code: 'username_required' });
+    }
+    res.json(result);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return res.status(500).json({ message, code: 'profile_lookup_failed' });
+  }
+});
+
 router.post('/instagram-profiles/register-single', async (req, res) => {
   try {
     const { registerSingleMonitoredInstagramProfile } = await import(
@@ -257,7 +276,13 @@ router.post('/instagram-profiles/register-single', async (req, res) => {
     if (!username) {
       return res.status(400).json({ message: 'username é obrigatório' });
     }
-    const venueId = req.body?.venueId != null ? String(req.body.venueId).trim() : undefined;
+    const venueId = req.body?.venueId != null ? String(req.body.venueId).trim() : '';
+    if (!venueId) {
+      return res.status(400).json({
+        message: 'venueId é obrigatório (cadastre o estabelecimento com CEP antes)',
+        code: 'venue_id_required',
+      });
+    }
     const active = req.body?.active !== false;
     const result = await registerSingleMonitoredInstagramProfile({ username, venueId, active });
     if (result.status === 'already_monitored') {
@@ -275,7 +300,11 @@ router.post('/instagram-profiles/register-single', async (req, res) => {
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    return res.status(400).json({ message, code: 'profile_register_failed' });
+    const code =
+      err && typeof err === 'object' && 'code' in err && err.code === 'venue_location_required'
+        ? 'venue_location_required'
+        : 'profile_register_failed';
+    return res.status(400).json({ message, code });
   }
 });
 
@@ -287,20 +316,25 @@ router.post('/instagram-profiles', async (req, res) => {
       return res.status(400).json({ message: 'username e venueId são obrigatórios' });
     }
 
+    const { assertVenueEligibleForInstagramMonitoring } = await import(
+      '../services/geo/venueMapLocationPolicy'
+    );
     const venueExists = await VenueModel.findOne({ id: venueId }).lean();
-    if (!venueExists) {
-      const inlineVenue = buildVenueDocFromBody(
-        (req.body?.venue || {}) as Parameters<typeof buildVenueDocFromBody>[0],
-        venueId
+    try {
+      assertVenueEligibleForInstagramMonitoring(
+        venueExists as Record<string, unknown> | null,
+        `@${username}`
       );
-      if (!inlineVenue) {
-        return res.status(400).json({
-          message:
-            'Estabelecimento não encontrado. Grave antes com POST /api/admin/venues ou envie venue { id, name, coordinates } no mesmo body.',
-          venueId,
-        });
-      }
-      await VenueModel.findOneAndUpdate({ id: venueId }, inlineVenue, { upsert: true, new: true });
+    } catch (venueErr: unknown) {
+      const message = venueErr instanceof Error ? venueErr.message : String(venueErr);
+      const code =
+        venueErr &&
+        typeof venueErr === 'object' &&
+        'code' in venueErr &&
+        venueErr.code === 'venue_location_required'
+          ? 'venue_location_required'
+          : 'venue_not_eligible';
+      return res.status(400).json({ message, code, venueId });
     }
 
     const existing = await MonitoredInstagramProfileModel.findOne({ username }).lean();
@@ -320,6 +354,14 @@ router.post('/instagram-profiles', async (req, res) => {
     };
 
     await MonitoredInstagramProfileModel.create(profile);
+    await VenueModel.findOneAndUpdate(
+      { id: venueId },
+      {
+        instagramUsername: username,
+        instagramSource: 'admin_profile_link',
+        updatedAt: now,
+      }
+    );
     res.status(201).json(profile);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
@@ -405,8 +447,11 @@ router.post('/instagram/register-and-collect', async (req, res) => {
     const { registerAndCollectInstagram } = await import(
       '../services/instagram/registerAndCollectInstagram'
     );
+    const venueId =
+      req.body?.venueId != null ? String(req.body.venueId).trim() : undefined;
     const result = await registerAndCollectInstagram({
       username,
+      venueId,
       provider,
       maxStoriesPerRun: Number.isFinite(maxStories) ? Math.max(1, maxStories) : 1,
     });
@@ -418,7 +463,11 @@ router.post('/instagram/register-and-collect', async (req, res) => {
     res.status(httpStatus).json(result);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
-    return res.status(400).json({ message, code: 'register_and_collect_failed' });
+    const code =
+      err && typeof err === 'object' && 'code' in err && err.code === 'venue_location_required'
+        ? 'venue_location_required'
+        : 'register_and_collect_failed';
+    return res.status(400).json({ message, code });
   }
 });
 

@@ -7,6 +7,7 @@ import type { MonitoredInstagramProfile } from '../../types';
 
 export type RegisterAndCollectInput = {
   username: string;
+  venueId?: string;
   provider?: InstagramCollectProvider;
   maxStoriesPerRun?: number;
 };
@@ -32,7 +33,11 @@ export async function registerAndCollectInstagram(
   }
   const provider: InstagramCollectProvider = input.provider === 'apify' ? 'apify' : 'instagrapi';
 
-  const reg = await registerSingleMonitoredInstagramProfile({ username, active: true });
+  const reg = await registerSingleMonitoredInstagramProfile({
+    username,
+    venueId: input.venueId,
+    active: true,
+  });
   const registerPart =
     reg.status === 'created'
       ? {

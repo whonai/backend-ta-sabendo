@@ -14,6 +14,7 @@ type VenueUpsertBody = {
   isVerified?: boolean;
   address?: string;
   neighborhood?: string;
+  postalCode?: string;
   coordinates?: { lat?: number; lng?: number };
   photoUrl?: string;
   description?: string;
@@ -52,6 +53,10 @@ export function buildVenueDocFromBody(body: VenueUpsertBody, fallbackId?: string
     claimedByOwner: body.claimedByOwner === true,
     source: String(body.source || 'admin'),
   };
+  const postalCode = String(body.postalCode || '')
+    .replace(/\D/g, '')
+    .slice(0, 8);
+  if (postalCode) doc.postalCode = postalCode;
   if (body.municipalityIbgeId) doc.municipalityIbgeId = body.municipalityIbgeId;
   if (body.municipalityName) doc.municipalityName = body.municipalityName;
   if (body.municipalityUf) doc.municipalityUf = body.municipalityUf;

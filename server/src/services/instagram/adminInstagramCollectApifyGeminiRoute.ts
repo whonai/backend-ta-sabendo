@@ -3,7 +3,7 @@ import {
   InstagramCollectorService,
   type InstagramCollectionMediaKind,
 } from './InstagramCollectorService';
-import { collectionResponseFromSummary } from './collectionCycleTypes';
+import { apifyGeminiCollectionResponseFromSummary } from './collectionCycleTypes';
 import { writeInstagramError } from './instagramApiErrors';
 
 function normalizeCollectUsername(raw: unknown): string | undefined {
@@ -61,7 +61,7 @@ export async function handleAdminInstagramCollectApifyGemini(
       maxStoriesPerRun: maxItems,
       apifyResultsLimit: maxItems,
     });
-    const payload = collectionResponseFromSummary(summary);
+    const payload = apifyGeminiCollectionResponseFromSummary(summary, mediaKind);
     if (payload.code === 'collection_profile_not_found') {
       res.status(404).json({
         ...payload,

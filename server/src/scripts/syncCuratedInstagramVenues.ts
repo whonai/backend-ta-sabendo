@@ -27,25 +27,6 @@ function assertProductionMongo(): void {
 
 assertProductionMongo();
 
-const DEFAULT_COORDS = { lat: -12.2664, lng: -38.9663 };
-const PLACEHOLDER_PHOTO =
-  'https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=600&q=80';
-
-function categoryForSegment(
-  segment: import('../data/curatedInstagramVenues').CuratedInstagramVenueSegment
-): string {
-  switch (segment) {
-    case 'bares_botecos_gastropub':
-      return 'Bares & Gastropubs (curado IG)';
-    case 'restaurantes_noturnos':
-      return 'Restaurantes noturnos (curado IG)';
-    case 'casas_de_shows':
-      return 'Casas de shows (curado IG)';
-    default:
-      return 'Estabelecimento (curado IG)';
-  }
-}
-
 function normalizeUsername(raw: string): string {
   return raw.replace(/^@/, '').trim().toLowerCase();
 }
@@ -56,11 +37,12 @@ async function main(): Promise<void> {
   const VenueModel = (await import('../models/venue')).default;
   const MonitoredInstagramProfileModel = (await import('../models/monitoredInstagramProfile'))
     .default;
-  const {
-    CURATED_INSTAGRAM_VENUES,
-    curatedVenueDisplayName,
-    resolveCuratedVenueId,
-  } = await import('../data/curatedInstagramVenues');
+  const { CURATED_INSTAGRAM_VENUES, resolveCuratedVenueId } = await import(
+    '../data/curatedInstagramVenues'
+  );
+  const { venueEligibleForInstagramMonitoring } = await import(
+    '../services/geo/venueMapLocationPolicy'
+  );
 
   await connectDb();
   const now = new Date().toISOString();
@@ -84,57 +66,48 @@ async function main(): Promise<void> {
         `Venue já existe — pulando @${username} (${venueById ? `id=${venueId}` : `ig em ${venueByIg?.id}`})`
       );
     } else {
-      const name = curatedVenueDisplayName(ref);
-      await VenueModel.create({
-        id: venueId,
-        source: 'curated',
-        name,
-        category: categoryForSegment(ref.segment),
-        isVerified: false,
-        address: 'Feira de Santana, BA',
-        neighborhood: 'Feira de Santana',
-        coordinates: DEFAULT_COORDS,
-        photoUrl: PLACEHOLDER_PHOTO,
-        description: `Catálogo curado Instagram @${username}`,
-        openingHours: '',
-        activeEventsCount: 0,
-        claimedByOwner: false,
-        instagramUsername: username,
-        instagramSource: 'curated',
-        createdAt: now,
-        updatedAt: now,
-      });
-      venuesCreated += 1;
+      venuesSkipped += 1;
       // eslint-disable-next-line no-console
-      console.log(`Venue criado ${venueId} (@${username})`);
+      console.warn(
+        `Venue NÃO criado para @${username} (${venueId}): importe/cadastre endereço real no mapa antes (sem coords genéricas).`
+      );
     }
 
+    const resolvedVenue = venueById ?? venueByIg;
+    const mapReady =
+      resolvedVenue &&
+      venueEligibleForInstagramMonitoring(resolvedVenue as Record<string, unknown>);
+
+    if (!mapReady) {
+      monitoredSkipped += 1;
+      // eslint-disable-next-line no-console
+      console.warn(`Monitorado NÃO criado @${username}: venue sem localização precisa no mapa.`);
+      continue;
+    }
+
+    const effectiveVenueId = String(resolvedVenue!.id);
     const monitoredByUser = await MonitoredInstagramProfileModel.findOne({ username }).lean();
-    const monitoredByVenue = await MonitoredInstagramProfileModel.findOne({ venueId }).lean();
+    const monitoredByVenue = await MonitoredInstagramProfileModel.findOne({
+      venueId: effectiveVenueId,
+    }).lean();
 
     if (monitoredByUser || monitoredByVenue) {
       monitoredSkipped += 1;
       // eslint-disable-next-line no-console
-      console.log(
-        `Monitorado já existe — pulando @${username}${
-          monitoredByUser && monitoredByVenue && monitoredByUser.username !== username
-            ? ` (venueId ${venueId} em uso)`
-            : ''
-        }`
-      );
+      console.log(`Monitorado já existe — pulando @${username}`);
     } else {
       await MonitoredInstagramProfileModel.create({
         id: uuidv4(),
         username,
         instagramUrl,
-        venueId,
+        venueId: effectiveVenueId,
         active: true,
         createdAt: now,
         updatedAt: now,
       });
       monitoredCreated += 1;
       // eslint-disable-next-line no-console
-      console.log(`Monitorado criado @${username} → ${venueId}`);
+      console.log(`Monitorado criado @${username} → ${effectiveVenueId}`);
     }
   }
 

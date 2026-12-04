@@ -123,6 +123,8 @@ export function mapApifyRowsToPosts(
       posts.push({
         mediaId,
         username,
+        sourceUsername: username,
+        apifyParentPostId: parentId || undefined,
         mediaType: target.mediaType,
         mediaUrl: target.url,
         thumbnailUrl: row.thumbnailUrl ? String(row.thumbnailUrl) : undefined,
@@ -140,6 +142,8 @@ export function postItemsToStoryItems(items: InstagramPostItem[]): InstagramStor
   return items.map((p) => ({
     mediaId: p.mediaId,
     username: p.username,
+    sourceUsername: p.sourceUsername,
+    apifyParentPostId: p.apifyParentPostId,
     mediaType: p.mediaType,
     mediaUrl: p.mediaUrl,
     thumbnailUrl: p.thumbnailUrl,

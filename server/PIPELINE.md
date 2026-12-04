@@ -105,7 +105,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | POST | `/api/admin/venues/:id/discover-instagram` | Busca/sugere @ para **um** venue (OSM já com IG não chama busca) | **`INSTAGRAM_SESSIONID`** (ou user/senha), Instagrapi/Python no servidor, Mongo |
 | GET | `/api/admin/instagram-profiles` | Lista perfis monitorados; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 50, máx 200) | Mongo |
 | POST | `/api/admin/instagram-profiles` | Vincula @ + `venueId` para **coleta** futura (não roda OCR) | Mongo |
-| POST | `/api/admin/instagram-profiles/register-single` | Cadastra **um** @: resolve ou cria venue (`venue_ig_*` se for @ novo) — não é sync em massa | Mongo |
+| POST | `/api/admin/instagram-profiles/register-single` | `{ username, venueId }` — venue deve ser `POST /admin/venues` com **CEP**, município IBGE e coords reais | Mongo |
 | POST | `/api/admin/instagram/register-and-collect` | **Mesmo fluxo do botão admin**: `register-single` + coleta sync (OCR → pending); body `{ username, provider?: instagrapi\|apify }` | Instagrapi ou Apify + Mongo |
 | POST | `/api/admin/instagram/collect-once-apify` | Igual `collect-once` com `sync=true`, mas stories via **Apify** (`APIFY_TOKEN`, `APIFY_INSTAGRAM_STORIES_ACTOR_ID`) | Apify, Mongo |
 | POST | `/api/admin/instagram/collect-apify-gemini-stories` | `?username=` obrigatório: Apify stories → download → **Gemini Vision** → pending (`APIFY_*`, `GEMINI_API_KEY`) | Apify, Gemini, Mongo |
