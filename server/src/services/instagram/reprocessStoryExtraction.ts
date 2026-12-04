@@ -1,0 +1,123 @@
+import EventModel from '../../models/event';
+import InstagramStoryModel from '../../models/instagramStory';
+import { createEventExtractorService } from '../eventExtractor/EventExtractorService';
+import { createGeminiVisionOcrService } from '../vision/GeminiVisionOcrService';
+import { StoriesService } from './StoriesService';
+import {
+  StoryProcessingPipeline,
+  type StoryPipelineInput,
+} from './storyProcessingPipeline';
+
+export type ReprocessExtractionResult = {
+  username: string;
+  slidesInGroup: number;
+  rejectedPendingEventIds: string[];
+  outcome: Awaited<ReturnType<StoryProcessingPipeline['reprocessExtractionFromOcr']>>;
+};
+
+function parentPostKey(mediaId: string): string {
+  const m = mediaId.match(/^(\d+)__slide_/);
+  return m ? `post:${m[1]}` : `solo:${mediaId}`;
+}
+
+function rowToPipelineInput(row: Record<string, unknown>): StoryPipelineInput {
+  return {
+    instagramMediaId: String(row.instagramMediaId),
+    username: String(row.username),
+    venueId: String(row.venueId),
+    mediaType: row.mediaType ? String(row.mediaType) : undefined,
+    mediaUrl: row.mediaUrl ? String(row.mediaUrl) : undefined,
+    thumbnailUrl: row.thumbnailUrl ? String(row.thumbnailUrl) : undefined,
+    timestamp: row.timestamp ? String(row.timestamp) : undefined,
+    captionHint: undefined,
+    permalink: undefined,
+  };
+}
+
+/** Rejeita pending antigo(s) ligado(s) ao carrossel antes de extrair de novo. */
+async function rejectLinkedPendingEvents(linkedEventIds: string[]): Promise<string[]> {
+  const rejected: string[] = [];
+  for (const id of [...new Set(linkedEventIds)].filter(Boolean)) {
+    const res = await EventModel.findOneAndUpdate(
+      { id, status: 'pending' },
+      { status: 'rejected', updatedAt: new Date().toISOString() },
+      { new: true }
+    ).lean();
+    if (res) rejected.push(id);
+  }
+  return rejected;
+}
+
+/**
+ * Re-roda só a extração (modo agenda ou evento único) usando OCR já salvo — sem Apify.
+ */
+export async function reprocessLatestPostExtractionForUsername(
+  username: string,
+  options?: { rejectLinkedPending?: boolean }
+): Promise<ReprocessExtractionResult> {
+  const clean = username.trim().replace(/^@+/, '').toLowerCase();
+  const rows = (await InstagramStoryModel.find({
+    username: clean,
+    ocrText: { $exists: true, $nin: [null, ''] },
+    processingStatus: { $in: ['PROCESSED', 'ERROR'] },
+  })
+    .sort({ timestamp: -1, updatedAt: -1 })
+    .limit(80)
+    .lean()) as Record<string, unknown>[];
+
+  if (rows.length === 0) {
+    throw new Error(
+      `Nenhum story com OCR salvo para @${clean}. Rode a coleta Apify+Gemini primeiro.`
+    );
+  }
+
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const key = parentPostKey(String(row.instagramMediaId));
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+
+  let bestKey = '';
+  let bestTs = '';
+  for (const [key, list] of groups) {
+    const ts = String(list[0]?.timestamp ?? list[0]?.updatedAt ?? '');
+    if (!bestKey || ts > bestTs) {
+      bestKey = key;
+      bestTs = ts;
+    }
+  }
+
+  const groupRows = (groups.get(bestKey) ?? []).sort((a, b) =>
+    String(a.instagramMediaId).localeCompare(String(b.instagramMediaId))
+  );
+
+  const linkedIds = groupRows
+    .map((r) => String(r.linkedEventId ?? ''))
+    .filter(Boolean);
+
+  const rejectLinked = options?.rejectLinkedPending !== false;
+  const rejectedPendingEventIds = rejectLinked ? await rejectLinkedPendingEvents(linkedIds) : [];
+
+  const ocrText = String(groupRows[0]?.ocrText ?? '').trim();
+  if (!ocrText) {
+    throw new Error('OCR vazio no banco para este post — colete de novo.');
+  }
+
+  const pipeline = new StoryProcessingPipeline(
+    createGeminiVisionOcrService(),
+    createEventExtractorService(),
+    new StoriesService()
+  );
+
+  const inputs = groupRows.map(rowToPipelineInput);
+  const outcome = await pipeline.reprocessExtractionFromOcr(inputs, ocrText);
+
+  return {
+    username: clean,
+    slidesInGroup: inputs.length,
+    rejectedPendingEventIds,
+    outcome,
+  };
+}

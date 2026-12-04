@@ -48,6 +48,49 @@ router.post('/events/collect-outcome', async (req, res) => {
   res.json(snapshot);
 });
 
+/** Reextrai eventos do OCR já salvo (sem nova coleta Apify). */
+router.post('/instagram/reprocess-extraction', async (req, res) => {
+  const raw = req.body?.username ?? req.query?.username;
+  if (raw == null || String(raw).trim() === '') {
+    res.status(400).json({ message: 'username é obrigatório', code: 'username_required' });
+    return;
+  }
+  const username = normalizeUsername(String(raw));
+  const rejectLinkedPending = req.body?.rejectLinkedPending !== false;
+  try {
+    const { reprocessLatestPostExtractionForUsername } = await import(
+      '../services/instagram/reprocessStoryExtraction'
+    );
+    const result = await reprocessLatestPostExtractionForUsername(username, {
+      rejectLinkedPending,
+    });
+    const outcome = result.outcome;
+    const createdEventIds =
+      outcome.status === 'pending_created'
+        ? outcome.eventIds?.length
+          ? outcome.eventIds
+          : [outcome.eventId]
+        : [];
+    res.json({
+      ok: true,
+      username: result.username,
+      slidesInGroup: result.slidesInGroup,
+      rejectedPendingEventIds: result.rejectedPendingEventIds,
+      outcomeStatus: outcome.status,
+      createdEventIds,
+      message:
+        createdEventIds.length > 0
+          ? `${createdEventIds.length} evento(s) pending criado(s) a partir do OCR salvo.`
+          : 'Reprocessamento concluído sem novos pending (veja outcomeStatus).',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    // eslint-disable-next-line no-console
+    console.error('[admin] reprocess-extraction', message);
+    res.status(502).json({ message, code: 'reprocess_extraction_failed' });
+  }
+});
+
 router.get('/events/:id', async (req, res) => {
   const raw = await EventModel.findOne({ id: req.params.id }).lean();
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });

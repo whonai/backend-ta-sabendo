@@ -398,6 +398,23 @@ export class StoryProcessingPipeline {
     return { status: 'pending_created', eventId: saved.eventId };
   }
 
+  /** Sem Apify/OCR: usa texto já salvo no Mongo (admin reprocessar extração). */
+  async reprocessExtractionFromOcr(
+    stories: StoryPipelineInput[],
+    ocrText: string
+  ): Promise<StoryProcessOutcome> {
+    if (stories.length === 0) {
+      return { status: 'no_media' };
+    }
+    const groupMediaIds = stories.map((s) => s.instagramMediaId);
+    const primary = stories[0];
+    // eslint-disable-next-line no-console
+    console.log(
+      `[EventExtractor] Reprocessamento OCR @${primary.username} (${groupMediaIds.length} slide(s), ${ocrText.length} chars)`
+    );
+    return this.runExtractionAfterOcr(primary, ocrText, groupMediaIds);
+  }
+
   /** Carrossel Apify: N slides → 1 download batch + 1 chamada Gemini (ponto2). */
   async processStoryGroupRecord(stories: StoryPipelineInput[]): Promise<StoryProcessOutcome> {
     if (stories.length === 0) {
