@@ -27,10 +27,10 @@ export type InstagramProfileLookupResult = {
 };
 
 const APIFY_POSTS_HINT_MONITORED =
-  '@ já vinculado a um estabelecimento. Posts + carrossel: local do evento vem da tag no post (quando houver).';
+  '@ já vinculado a um estabelecimento. Coleta: POST /api/admin/instagram/collect-apify-gemini-posts (local na tag do post).';
 
 const APIFY_POSTS_HINT_CONTENT_SOURCE =
-  '@ tratado como fonte dos posts (divulgador). Não precisa cadastrar aqui para coletar. Local do evento = tag no post; se o @ for o próprio bar (conta business), a coleta pode cadastrá-lo como monitorado.';
+  '@ fonte (divulgador). Coleta: POST /api/admin/instagram/collect-apify-gemini-posts — sem collect-once-apify. Local = tag no post.';
 
 function normalizeUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();
