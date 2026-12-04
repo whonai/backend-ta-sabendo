@@ -1,6 +1,7 @@
 import path from 'path';
 import { OcrResult, OcrService } from '../../instagram/types';
 import { assertGeminiReadyForVision, getGeminiApiKey, getGeminiVisionModel } from './geminiRuntimeStatus';
+import { ensureGeminiVisionModelReady } from './geminiVisionModelResolve';
 import { readImageAsGeminiInlinePart } from './geminiImagePrepare';
 import { waitGeminiVisionSlot } from './geminiVisionThrottle';
 
@@ -41,7 +42,7 @@ function extractGeminiText(payload: unknown): string {
 async function callGeminiGenerateContent(parts: object[]): Promise<unknown> {
   assertGeminiReadyForVision();
   const apiKey = getGeminiApiKey()!;
-  const model = getGeminiVisionModel();
+  const model = await ensureGeminiVisionModelReady();
   const url = `${GEMINI_GENERATE_CONTENT_HOST}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const body = JSON.stringify({

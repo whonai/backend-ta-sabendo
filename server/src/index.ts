@@ -23,6 +23,8 @@ import {
   logInstagramRuntimeStatusAtBoot,
 } from './instagram/instagramRuntimeStatus';
 import { getApifyRuntimeStatus } from './instagram/apifyRuntimeStatus';
+import { getGeminiRuntimeStatus } from './services/vision/geminiRuntimeStatus';
+import { initializeGeminiVisionModel } from './services/vision/geminiVisionModelResolve';
 import { configureWebPush, isWebPushConfigured } from './services/push/webPushService';
 
 configureWebPush();
@@ -94,6 +96,7 @@ app.get('/api/health', (_req, res) => {
       blockers: ig.blockers,
     },
     apify: getApifyRuntimeStatus(),
+    gemini: getGeminiRuntimeStatus(),
     push: {
       enabled: isWebPushConfigured(),
     },
@@ -122,6 +125,7 @@ function startSchedulers(): void {
   void import('./services/instagram/orphanInstagramCollectionJobs').then(({ failOrphanedInstagramCollectionJobs }) =>
     failOrphanedInstagramCollectionJobs()
   );
+  void initializeGeminiVisionModel();
 }
 
 function startMunicipalityBackfillIfEnabled(): void {

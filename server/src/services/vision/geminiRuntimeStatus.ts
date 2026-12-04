@@ -1,43 +1,27 @@
+import { GEMINI_VISION_MODEL_DOCS_URL } from './geminiVisionModelCatalog';
+import { getGeminiApiKey, resolveGeminiVisionModel } from './geminiEnv';
+import {
+  getGeminiVisionModelInitSnapshot,
+  getResolvedGeminiVisionModelSync,
+} from './geminiVisionModelResolve';
+
 export type GeminiRuntimeStatus = {
   configured: boolean;
   blockers: string[];
   visionModel: string;
+  visionModelVerified: boolean;
+  visionModelSource?: string;
+  visionModelDocs: string;
 };
 
-export function getGeminiApiKey(): string | null {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  return key || null;
-}
-
-/**
- * Modelo padrão para OCR de flyers (AI Studio, dez/2026).
- * Projetos novos recebem 404 em gemini-2.5-flash — API sugere 3.5-flash-lite.
- */
-export const DEFAULT_GEMINI_VISION_MODEL = 'gemini-3.5-flash-lite';
-
-/** Remapeados automaticamente para DEFAULT (evita 404 no Render). */
-const LEGACY_GEMINI_VISION_MODELS = new Set([
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-1.5-flash',
-  'gemini-1.5-flash-latest',
-  'gemini-1.5-flash-8b',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-pro',
-]);
-
-export function resolveGeminiVisionModel(configuredRaw?: string): string {
-  const configured = String(configuredRaw ?? process.env.GEMINI_VISION_MODEL ?? '').trim();
-  if (!configured) return DEFAULT_GEMINI_VISION_MODEL;
-  if (LEGACY_GEMINI_VISION_MODELS.has(configured)) {
-    return DEFAULT_GEMINI_VISION_MODEL;
-  }
-  return configured;
-}
+export {
+  DEFAULT_GEMINI_VISION_MODEL,
+  getGeminiApiKey,
+  resolveGeminiVisionModel,
+} from './geminiEnv';
 
 export function getGeminiVisionModel(): string {
-  return resolveGeminiVisionModel();
+  return getResolvedGeminiVisionModelSync();
 }
 
 export function getGeminiRuntimeStatus(): GeminiRuntimeStatus {
@@ -45,10 +29,14 @@ export function getGeminiRuntimeStatus(): GeminiRuntimeStatus {
   if (!getGeminiApiKey()) {
     blockers.push('GEMINI_API_KEY ausente (Google AI Studio → API key)');
   }
+  const init = getGeminiVisionModelInitSnapshot();
   return {
     configured: blockers.length === 0,
     blockers,
     visionModel: getGeminiVisionModel(),
+    visionModelVerified: init?.verified ?? false,
+    visionModelSource: init?.source,
+    visionModelDocs: GEMINI_VISION_MODEL_DOCS_URL,
   };
 }
 

@@ -1,7 +1,4 @@
-import {
-  DEFAULT_GEMINI_VISION_MODEL,
-  resolveGeminiVisionModel,
-} from '../src/services/vision/geminiRuntimeStatus';
+import { DEFAULT_GEMINI_VISION_MODEL, resolveGeminiVisionModel } from '../src/services/vision/geminiEnv';
 
 describe('resolveGeminiVisionModel', () => {
   const prev = process.env.GEMINI_VISION_MODEL;
