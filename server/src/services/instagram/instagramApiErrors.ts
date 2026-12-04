@@ -83,6 +83,19 @@ export function formatInstagramHttpError(err: unknown): {
   }
 
   if (
+    raw.includes('is no longer available') ||
+    (raw.includes('Gemini HTTP 404') && raw.includes('models/'))
+  ) {
+    return {
+      status: 503,
+      code: 'gemini_model_unavailable',
+      message:
+        'Modelo Gemini descontinuado. No Render, defina GEMINI_VISION_MODEL=gemini-2.5-flash (ou remova a variável) e redeploy.',
+      detail: showDetail ? raw : undefined,
+    };
+  }
+
+  if (
     raw.includes('GEMINI_API_KEY') ||
     raw.includes('Gemini não') ||
     raw.toLowerCase().includes('generative')

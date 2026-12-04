@@ -8,8 +8,23 @@ export function getGeminiApiKey(): string | null {
   return key || null;
 }
 
+/** Modelo com cota generosa no AI Studio; 2.0-flash foi descontinuado na API. */
+export const DEFAULT_GEMINI_VISION_MODEL = 'gemini-2.5-flash';
+
+const DEPRECATED_GEMINI_VISION_MODELS = new Set([
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-1.5-flash',
+  'gemini-1.5-flash-latest',
+]);
+
 export function getGeminiVisionModel(): string {
-  return String(process.env.GEMINI_VISION_MODEL || 'gemini-2.0-flash').trim();
+  const configured = String(process.env.GEMINI_VISION_MODEL || '').trim();
+  if (!configured) return DEFAULT_GEMINI_VISION_MODEL;
+  if (DEPRECATED_GEMINI_VISION_MODELS.has(configured)) {
+    return DEFAULT_GEMINI_VISION_MODEL;
+  }
+  return configured;
 }
 
 export function getGeminiRuntimeStatus(): GeminiRuntimeStatus {
