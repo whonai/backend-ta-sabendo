@@ -1,7 +1,8 @@
-import fs from 'fs/promises';
 import path from 'path';
 import { OcrResult, OcrService } from '../../instagram/types';
 import { assertGeminiReadyForVision, getGeminiApiKey, getGeminiVisionModel } from './geminiRuntimeStatus';
+import { readImageAsGeminiInlinePart } from './geminiImagePrepare';
+import { waitGeminiVisionSlot } from './geminiVisionThrottle';
 
 const GEMINI_GENERATE_CONTENT_HOST = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -11,12 +12,14 @@ const VISION_TRANSCRIPTION_PROMPT = [
   'Responda apenas com o texto extraído, em português, sem markdown nem comentários.',
 ].join(' ');
 
-function mimeTypeForPath(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === '.png') return 'image/png';
-  if (ext === '.webp') return 'image/webp';
-  if (ext === '.gif') return 'image/gif';
-  return 'image/jpeg';
+const VISION_CAROUSEL_PROMPT = [
+  VISION_TRANSCRIPTION_PROMPT,
+  'As imagens seguintes são slides do MESMO post (carrossel do Instagram).',
+  'Leia todas na ordem e una o texto em uma única transcrição coerente.',
+].join(' ');
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function extractGeminiText(payload: unknown): string {
@@ -35,59 +38,96 @@ function extractGeminiText(payload: unknown): string {
     .trim();
 }
 
+async function callGeminiGenerateContent(parts: object[]): Promise<unknown> {
+  assertGeminiReadyForVision();
+  const apiKey = getGeminiApiKey()!;
+  const model = getGeminiVisionModel();
+  const url = `${GEMINI_GENERATE_CONTENT_HOST}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const body = JSON.stringify({
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 4096,
+    },
+  });
+
+  const attempt = async (): Promise<Response> => {
+    await waitGeminiVisionSlot();
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+  };
+
+  let res = await attempt();
+  if (res.status === 429) {
+    // eslint-disable-next-line no-console
+    console.warn('[Gemini] HTTP 429 — aguardando 15s e tentando de novo (RPM free tier)');
+    await sleep(15_000);
+    res = await attempt();
+  }
+
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Gemini HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`);
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Gemini retornou JSON inválido: ${text.slice(0, 200)}`);
+  }
+}
+
+async function buildInlineParts(
+  imagePaths: string[],
+  captionHint?: string
+): Promise<object[]> {
+  const prompt = imagePaths.length > 1 ? VISION_CAROUSEL_PROMPT : VISION_TRANSCRIPTION_PROMPT;
+  const parts: object[] = [{ text: prompt }];
+  if (captionHint?.trim()) {
+    parts.push({
+      text: `Legenda do post no Instagram:\n${captionHint.trim()}`,
+    });
+  }
+  for (const imagePath of imagePaths) {
+    const { mimeType, base64 } = await readImageAsGeminiInlinePart(imagePath);
+    parts.push({ inline_data: { mime_type: mimeType, data: base64 } });
+  }
+  return parts;
+}
+
 /** Leitura visual via Gemini (substitui Tesseract no fluxo Apify). */
 export class GeminiVisionOcrService implements OcrService {
   async extractTextFromImage(imagePath: string): Promise<OcrResult> {
-    assertGeminiReadyForVision();
-    const apiKey = getGeminiApiKey()!;
-    const model = getGeminiVisionModel();
-    const abs = path.isAbsolute(imagePath) ? imagePath : path.resolve(imagePath);
-    const buf = await fs.readFile(abs);
-    const base64 = buf.toString('base64');
-    const mimeType = mimeTypeForPath(abs);
+    return this.extractTextFromImages([imagePath]);
+  }
 
-    const url = `${GEMINI_GENERATE_CONTENT_HOST}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: VISION_TRANSCRIPTION_PROMPT },
-              { inline_data: { mime_type: mimeType, data: base64 } },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 2048,
-        },
-      }),
-    });
-
-    const text = await res.text();
-    if (!res.ok) {
-      throw new Error(`Gemini HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`);
+  async extractTextFromImages(
+    imagePaths: string[],
+    options?: { captionHint?: string }
+  ): Promise<OcrResult> {
+    if (imagePaths.length === 0) {
+      throw new Error('extractTextFromImages: nenhuma imagem');
     }
 
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      throw new Error(`Gemini retornou JSON inválido: ${text.slice(0, 200)}`);
-    }
-
+    const normalized = imagePaths.map((p) =>
+      path.isAbsolute(p) ? p : path.resolve(p)
+    );
+    const parts = await buildInlineParts(normalized, options?.captionHint);
+    const data = await callGeminiGenerateContent(parts);
     const extracted = extractGeminiText(data);
     if (!extracted) {
-      throw new Error('Gemini não retornou texto para a imagem');
+      throw new Error('Gemini não retornou texto para a(s) imagem(ns)');
     }
 
+    const model = getGeminiVisionModel();
     return {
       text: extracted,
       confidence: 85,
-      engine: `gemini:${model}`,
+      engine: `gemini:${model}${normalized.length > 1 ? `:carousel_${normalized.length}` : ''}`,
     };
   }
 }

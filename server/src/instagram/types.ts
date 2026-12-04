@@ -101,4 +101,9 @@ export type OcrResult = {
 
 export interface OcrService {
   extractTextFromImage(imagePath: string): Promise<OcrResult>;
+  /** Carrossel Apify: várias fotos do mesmo post em 1 requisição Gemini (ponto2). */
+  extractTextFromImages?(
+    imagePaths: string[],
+    options?: { captionHint?: string }
+  ): Promise<OcrResult>;
 }

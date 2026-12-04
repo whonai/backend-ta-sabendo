@@ -15,6 +15,18 @@ import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
+export type StoryPipelineInput = {
+  instagramMediaId: string;
+  username: string;
+  venueId: string;
+  mediaType?: string;
+  mediaUrl?: string;
+  thumbnailUrl?: string;
+  timestamp?: string;
+  captionHint?: string;
+  permalink?: string;
+};
+
 export class StoryProcessingPipeline {
   constructor(
     private readonly ocr: OcrService,
@@ -35,27 +47,255 @@ export class StoryProcessingPipeline {
     return `${caption}\n\n---\n\n${ocr}`;
   }
 
-  async processStoryRecord(story: {
-    instagramMediaId: string;
-    username: string;
-    venueId: string;
-    mediaType?: string;
-    mediaUrl?: string;
-    thumbnailUrl?: string;
-    timestamp?: string;
-    captionHint?: string;
-    permalink?: string;
-  }): Promise<StoryProcessOutcome> {
+  private storyImageUrl(story: StoryPipelineInput): string | undefined {
+    return story.mediaType === 'video'
+      ? story.thumbnailUrl || story.mediaUrl
+      : story.mediaUrl || story.thumbnailUrl;
+  }
+
+  private async updateStoriesGroup(
+    mediaIds: string[],
+    patch: Record<string, unknown>
+  ): Promise<void> {
+    await Promise.all(mediaIds.map((id) => this.storiesService.updateStory(id, patch)));
+  }
+
+  private async runExtractionAfterOcr(
+    story: StoryPipelineInput,
+    textForExtraction: string,
+    groupMediaIds: string[]
+  ): Promise<StoryProcessOutcome> {
+    const mediaId = story.instagramMediaId;
+    const permalink =
+      story.permalink ||
+      `https://instagram.com/stories/${story.username}/${mediaId}`;
+
+    const extraction = this.extractor.extractFromText(
+      textForExtraction,
+      story.venueId,
+      permalink,
+      story.timestamp ? new Date(story.timestamp) : new Date()
+    );
+
+    if (!extraction.isEvent) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[EventExtractor] Not an event (confidence ${extraction.confidence.toFixed(2)})`
+      );
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'IGNORED',
+        extractionConfidence: extraction.confidence,
+        processedAt: new Date().toISOString(),
+      });
+      return { status: 'not_event' };
+    }
+
+    // eslint-disable-next-line no-console
+    console.log('[EventExtractor] Event detected');
+    // eslint-disable-next-line no-console
+    console.log(`[EventExtractor] Confidence: ${extraction.confidence.toFixed(2)}`);
+
+    if (extraction.confidence < MIN_CONFIDENCE_TO_CREATE) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[EventExtractor] Baixa confiança (${extraction.confidence.toFixed(2)} < ${MIN_CONFIDENCE_TO_CREATE}) — criando pending para revisão humana`
+      );
+      if (!extraction.incompleteFields.includes('low_confidence_review')) {
+        extraction.incompleteFields.push('low_confidence_review');
+      }
+    }
+
+    const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
+    const venue = venueRaw as Record<string, unknown> | null;
+
+    const dup = await findLikelyDuplicateEvent({
+      venueId: story.venueId,
+      title: extraction.event.title,
+      date: extraction.event.date,
+      startTime: extraction.event.startTime,
+      venueName: String(venue?.name || extraction.event.venue || ''),
+      neighborhood: String(venue?.neighborhood || ''),
+    });
+
+    if (dup.isLikelyDuplicate && dup.existingEventId) {
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'IGNORED',
+        linkedEventId: dup.existingEventId,
+        extractionConfidence: extraction.confidence,
+        processedAt: new Date().toISOString(),
+        lastError: '',
+        lastErrorStage: 'DUPLICATE_EVENT',
+      });
+      // eslint-disable-next-line no-console
+      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId}`);
+      return { status: 'duplicate_skipped', existingEventId: dup.existingEventId };
+    }
+
+    const nowIso = new Date().toISOString();
+    const eventId = uuidv4();
+
+    const schedule = {
+      date: isValidYmd(extraction.event.date) ? extraction.event.date : '',
+      dayLabel: isValidYmd(extraction.event.date)
+        ? dayLabelForEvent(extraction.event.date!, new Date())
+        : 'Data a confirmar',
+      startTime: extraction.event.startTime ? normalizeHm(extraction.event.startTime) : '',
+      endTime: extraction.event.endTime ? normalizeHm(extraction.event.endTime) : undefined,
+    };
+
+    const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
+
+    const doc: Record<string, unknown> = {
+      id: eventId,
+      status: 'pending',
+      title: extraction.event.title || 'Evento (revisar)',
+      description: extraction.event.description || textForExtraction.slice(0, 400),
+      category: extraction.event.category || 'shows',
+      venueId: story.venueId,
+      venueName: String(venue?.name || extraction.event.venue || ''),
+      address: String(venue?.address || ''),
+      neighborhood: String(venue?.neighborhood || 'Centro'),
+      coordinates: (venue?.coordinates as { lat: number; lng: number }) || {
+        lat: -12.2575,
+        lng: -38.9668,
+      },
+      date: schedule.date,
+      dayLabel: schedule.dayLabel,
+      startTime: schedule.startTime || '',
+      endTime: schedule.endTime,
+      price: priceStr,
+      imageUrl: story.mediaUrl || '',
+      externalLink: extraction.event.sourceUrl || permalink,
+      source: 'instagram',
+      extractionConfidence: extraction.confidence,
+      sourceInstagramUsername: story.username,
+      sourceMediaId: mediaId,
+      detectedAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      artist: extraction.event.artist,
+      artists: extraction.event.artists,
+      incompleteFields: extraction.incompleteFields,
+    };
+
+    ensureMunicipalityOnRecord(doc, venue);
+    await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
+
+    await this.updateStoriesGroup(groupMediaIds, {
+      processingStatus: 'PROCESSED',
+      linkedEventId: eventId,
+      extractionConfidence: extraction.confidence,
+      processedAt: nowIso,
+    });
+
+    // eslint-disable-next-line no-console
+    console.log('[Events] Event created as PENDING');
+    return { status: 'pending_created', eventId };
+  }
+
+  /** Carrossel Apify: N slides → 1 download batch + 1 chamada Gemini (ponto2). */
+  async processStoryGroupRecord(stories: StoryPipelineInput[]): Promise<StoryProcessOutcome> {
+    if (stories.length === 0) {
+      return { status: 'no_media' };
+    }
+    if (stories.length === 1) {
+      return this.processStoryRecord(stories[0]);
+    }
+
+    const sorted = [...stories].sort((a, b) =>
+      a.instagramMediaId.localeCompare(b.instagramMediaId)
+    );
+    const primary = sorted[0];
+    const groupMediaIds = sorted.map((s) => s.instagramMediaId);
+    const parentKey = primary.instagramMediaId.includes('__')
+      ? primary.instagramMediaId.split('__')[0]
+      : primary.instagramMediaId;
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[OCR] Carrossel ${parentKey}: ${sorted.length} slide(s) → 1 requisição Gemini`
+    );
+
+    await this.updateStoriesGroup(groupMediaIds, { processingStatus: 'PROCESSING' });
+
+    const localPaths: string[] = [];
+
+    try {
+      for (const story of sorted) {
+        const imageUrl = this.storyImageUrl(story);
+        const mediaId = story.instagramMediaId;
+        if (!imageUrl) {
+          await this.updateStoriesGroup(groupMediaIds, {
+            processingStatus: 'ERROR',
+            lastError: 'No media URL for OCR',
+            lastErrorStage: 'OCR_ERROR',
+            processedAt: new Date().toISOString(),
+          });
+          return { status: 'no_media' };
+        }
+        const localPath = path.join(this.mediaDir(), story.username, `${mediaId}.jpg`);
+        await ensureDir(path.dirname(localPath));
+        await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
+        const contentHash = await hashFile(localPath);
+        await this.storiesService.updateStory(mediaId, { localMediaPath: localPath, contentHash });
+        localPaths.push(localPath);
+      }
+
+      const runOcr = () => {
+        if (this.ocr.extractTextFromImages) {
+          return this.ocr.extractTextFromImages(localPaths, {
+            captionHint: primary.captionHint,
+          });
+        }
+        return this.ocr.extractTextFromImage(localPaths[0]);
+      };
+
+      const ocrResult = await withRetry(runOcr, { maxAttempts: 2 });
+      const preview = ocrResult.text.replace(/\s+/g, ' ').trim().slice(0, 120);
+      // eslint-disable-next-line no-console
+      console.log(
+        `[OCR] Texto carrossel ${parentKey}: ${ocrResult.text.length} chars · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
+      );
+
+      const textForExtraction = this.mergeCaptionWithOcrText(ocrResult.text, primary.captionHint);
+      await this.updateStoriesGroup(groupMediaIds, { ocrText: textForExtraction });
+
+      return await this.runExtractionAfterOcr(primary, textForExtraction, groupMediaIds);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      const stage = message.toLowerCase().includes('gemini') || message.toLowerCase().includes('ocr')
+        ? 'OCR_ERROR'
+        : 'EVENT_EXTRACTION_ERROR';
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'ERROR',
+        lastError: message,
+        lastErrorStage: stage,
+        processedAt: new Date().toISOString(),
+      });
+      // eslint-disable-next-line no-console
+      console.log(`[OCR] Failed for carrossel ${parentKey}`);
+      throw err;
+    } finally {
+      if (process.env.INSTAGRAM_DELETE_MEDIA_AFTER_OCR === 'true') {
+        for (const localPath of localPaths) {
+          try {
+            await fs.unlink(localPath);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+  }
+
+  async processStoryRecord(story: StoryPipelineInput): Promise<StoryProcessOutcome> {
     const mediaId = story.instagramMediaId;
     // eslint-disable-next-line no-console
     console.log(`[OCR] Processing story ${mediaId}`);
 
     await this.storiesService.updateStory(mediaId, { processingStatus: 'PROCESSING' });
 
-    const imageUrl =
-      story.mediaType === 'video'
-        ? story.thumbnailUrl || story.mediaUrl
-        : story.mediaUrl || story.thumbnailUrl;
+    const imageUrl = this.storyImageUrl(story);
 
     if (!imageUrl) {
       await this.storiesService.updateStory(mediaId, {
@@ -95,132 +335,7 @@ export class StoryProcessingPipeline {
       const textForExtraction = this.mergeCaptionWithOcrText(ocrResult.text, story.captionHint);
       await this.storiesService.updateStory(mediaId, { ocrText: textForExtraction });
 
-      const permalink =
-        story.permalink ||
-        `https://instagram.com/stories/${story.username}/${mediaId}`;
-      const extraction = this.extractor.extractFromText(
-        textForExtraction,
-        story.venueId,
-        permalink,
-        story.timestamp ? new Date(story.timestamp) : new Date()
-      );
-
-      if (!extraction.isEvent) {
-        // eslint-disable-next-line no-console
-        console.log(
-          `[EventExtractor] Not an event (confidence ${extraction.confidence.toFixed(2)})`
-        );
-        await this.storiesService.updateStory(mediaId, {
-          processingStatus: 'IGNORED',
-          extractionConfidence: extraction.confidence,
-          processedAt: new Date().toISOString(),
-        });
-        return { status: 'not_event' };
-      }
-
-      // eslint-disable-next-line no-console
-      console.log('[EventExtractor] Event detected');
-      // eslint-disable-next-line no-console
-      console.log(`[EventExtractor] Confidence: ${extraction.confidence.toFixed(2)}`);
-
-      const lowConfidenceReview = extraction.confidence < MIN_CONFIDENCE_TO_CREATE;
-      if (lowConfidenceReview) {
-        // eslint-disable-next-line no-console
-        console.log(
-          `[EventExtractor] Baixa confiança (${extraction.confidence.toFixed(2)} < ${MIN_CONFIDENCE_TO_CREATE}) — criando pending para revisão humana`
-        );
-        if (!extraction.incompleteFields.includes('low_confidence_review')) {
-          extraction.incompleteFields.push('low_confidence_review');
-        }
-      }
-
-      const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
-      const venue = venueRaw as Record<string, unknown> | null;
-
-      const dup = await findLikelyDuplicateEvent({
-        venueId: story.venueId,
-        title: extraction.event.title,
-        date: extraction.event.date,
-        startTime: extraction.event.startTime,
-        venueName: String(venue?.name || extraction.event.venue || ''),
-        neighborhood: String(venue?.neighborhood || ''),
-      });
-
-      if (dup.isLikelyDuplicate && dup.existingEventId) {
-        await this.storiesService.updateStory(mediaId, {
-          processingStatus: 'IGNORED',
-          linkedEventId: dup.existingEventId,
-          extractionConfidence: extraction.confidence,
-          processedAt: new Date().toISOString(),
-          lastError: '',
-          lastErrorStage: 'DUPLICATE_EVENT',
-        });
-        // eslint-disable-next-line no-console
-        console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId}`);
-        return { status: 'duplicate_skipped', existingEventId: dup.existingEventId };
-      }
-      const nowIso = new Date().toISOString();
-      const eventId = uuidv4();
-
-      const schedule = {
-        date: isValidYmd(extraction.event.date) ? extraction.event.date : '',
-        dayLabel: isValidYmd(extraction.event.date)
-          ? dayLabelForEvent(extraction.event.date!, new Date())
-          : 'Data a confirmar',
-        startTime: extraction.event.startTime ? normalizeHm(extraction.event.startTime) : '',
-        endTime: extraction.event.endTime ? normalizeHm(extraction.event.endTime) : undefined,
-      };
-
-      const priceStr =
-        extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
-
-      const doc: Record<string, unknown> = {
-        id: eventId,
-        status: 'pending',
-        title: extraction.event.title || 'Evento (revisar)',
-        description: extraction.event.description || textForExtraction.slice(0, 400),
-        category: extraction.event.category || 'shows',
-        venueId: story.venueId,
-        venueName: String(venue?.name || extraction.event.venue || ''),
-        address: String(venue?.address || ''),
-        neighborhood: String(venue?.neighborhood || 'Centro'),
-        coordinates: (venue?.coordinates as { lat: number; lng: number }) || {
-          lat: -12.2575,
-          lng: -38.9668,
-        },
-        date: schedule.date,
-        dayLabel: schedule.dayLabel,
-        startTime: schedule.startTime || '',
-        endTime: schedule.endTime,
-        price: priceStr,
-        imageUrl: story.mediaUrl || '',
-        externalLink: extraction.event.sourceUrl || permalink,
-        source: 'instagram',
-        extractionConfidence: extraction.confidence,
-        sourceInstagramUsername: story.username,
-        sourceMediaId: mediaId,
-        detectedAt: nowIso,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        artist: extraction.event.artist,
-        artists: extraction.event.artists,
-        incompleteFields: extraction.incompleteFields,
-      };
-
-      ensureMunicipalityOnRecord(doc, venue);
-
-      await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
-
-      await this.storiesService.updateStory(mediaId, {
-        processingStatus: 'PROCESSED',
-        linkedEventId: eventId,
-        extractionConfidence: extraction.confidence,
-        processedAt: nowIso,
-      });
-
-      // eslint-disable-next-line no-console
-      console.log('[Events] Event created as PENDING');
-      return { status: 'pending_created', eventId };
+      return await this.runExtractionAfterOcr(story, textForExtraction, [mediaId]);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       const stage = message.toLowerCase().includes('ocr') ? 'OCR_ERROR' : 'EVENT_EXTRACTION_ERROR';

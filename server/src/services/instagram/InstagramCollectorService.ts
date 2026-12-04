@@ -25,6 +25,7 @@ import {
   ensureInstagramRuntimeProbed,
   getInstagramRuntimeStatus,
 } from '../../instagram/instagramRuntimeStatus';
+import { groupApifyPostSlidesForVision } from './groupApifyPostSlides';
 
 export type InstagramCollectionMediaKind = 'stories' | 'posts';
 
@@ -341,41 +342,58 @@ export class InstagramCollectorService {
           maxStories != null && maxStories > 0 ? newStories.slice(0, maxStories) : newStories;
         summary.storiesNew += toProcess.length;
 
-        for (const entry of toProcess) {
-          const item = entry.item ?? entry;
-          const itemVenueId = String((entry as { venueId?: string }).venueId ?? venueId);
-          try {
-            if (!itemVenueId) {
-              summary.storyProcessingErrors += 1;
-              continue;
-            }
+        const storyInputs = toProcess.map((entry) => ({
+          item: entry.item ?? entry,
+          venueId: String((entry as { venueId?: string }).venueId ?? venueId),
+        }));
 
-            summary.storiesProcessed += 1;
-            const outcome = await this.pipeline.processStoryRecord({
-              instagramMediaId: item.mediaId,
-              username: item.username,
-              venueId: itemVenueId,
-              mediaType: item.mediaType,
-              mediaUrl: item.mediaUrl,
-              thumbnailUrl: item.thumbnailUrl,
-              timestamp: item.timestamp,
-              captionHint: item.caption,
-              permalink: item.permalink,
-            });
+        const processBatches =
+          this.provider === 'apify'
+            ? groupApifyPostSlidesForVision(storyInputs)
+            : storyInputs.map((one) => [one]);
+
+        for (const batch of processBatches) {
+          const itemVenueId = batch[0]?.venueId;
+          if (!itemVenueId) {
+            summary.storyProcessingErrors += batch.length;
+            continue;
+          }
+
+          summary.storiesProcessed += batch.length;
+
+          const pipelineInputs = batch.map(({ item, venueId: vId }) => ({
+            instagramMediaId: item.mediaId,
+            username: item.username,
+            venueId: vId,
+            mediaType: item.mediaType,
+            mediaUrl: item.mediaUrl,
+            thumbnailUrl: item.thumbnailUrl,
+            timestamp: item.timestamp,
+            captionHint: item.caption,
+            permalink: item.permalink,
+          }));
+
+          try {
+            const outcome =
+              batch.length > 1
+                ? await this.pipeline.processStoryGroupRecord(pipelineInputs)
+                : await this.pipeline.processStoryRecord(pipelineInputs[0]);
+
             if (outcome.status === 'pending_created') {
               summary.pendingEventsCreated += 1;
             } else if (outcome.status === 'not_event') {
-              summary.storiesIgnoredNotEvent += 1;
+              summary.storiesIgnoredNotEvent += batch.length;
             } else if (outcome.status === 'low_confidence') {
-              summary.storiesIgnoredLowConfidence += 1;
+              summary.storiesIgnoredLowConfidence += batch.length;
             } else if (outcome.status === 'duplicate_skipped') {
-              summary.storiesSkippedDuplicate += 1;
+              summary.storiesSkippedDuplicate += batch.length;
             }
           } catch (err: unknown) {
-            summary.storyProcessingErrors += 1;
+            summary.storyProcessingErrors += batch.length;
             const message = err instanceof Error ? err.message : String(err);
+            const label = batch.map((b) => b.item.mediaId).join(',');
             // eslint-disable-next-line no-console
-            console.log(`[Instagram] Story pipeline error @${username} ${item.mediaId}: ${message}`);
+            console.log(`[Instagram] Story pipeline error @${username} [${label}]: ${message}`);
           }
         }
 
