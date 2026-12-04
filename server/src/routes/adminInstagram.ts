@@ -14,6 +14,7 @@ import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver
 import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
+import { canRevertEventToPending } from '../services/eventRevertToPending';
 
 const router = Router();
 
@@ -33,6 +34,25 @@ router.get('/events/pending', async (req, res) => {
   ]);
   res.json({
     items: rows.map(r => toAdminPendingEventListItem(r as Record<string, unknown>)),
+    page,
+    limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
+});
+
+router.get('/events/rejected', async (req, res) => {
+  const { page, limit, skip } = parsePaginationQuery(req.query as Record<string, unknown>, {
+    limit: 20,
+    maxLimit: 100,
+  });
+  const filter = { status: 'rejected' as const };
+  const [rows, total] = await Promise.all([
+    EventModel.find(filter).sort({ updatedAt: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
+    EventModel.countDocuments(filter),
+  ]);
+  res.json({
+    items: rows.map((r) => toAdminPendingEventListItem(r as Record<string, unknown>)),
     page,
     limit,
     total,
@@ -279,6 +299,35 @@ router.post('/events/:id/reject', async (req, res) => {
     { ...raw, status: 'rejected', updatedAt }
   );
   res.json({ success: true, id: req.params.id, status: 'rejected' });
+});
+
+/** Volta para fila de revisão (ex.: recusou ou publicou por engano). */
+router.post('/events/:id/revert-to-pending', async (req, res) => {
+  const raw = await EventModel.findOne({ id: req.params.id }).lean();
+  if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
+
+  const previousStatus = String((raw as Record<string, unknown>).status || '');
+  if (!canRevertEventToPending(previousStatus)) {
+    return res.status(400).json({
+      message: `Só é possível reabrir revisão a partir de recusado ou publicado (status atual: ${previousStatus || 'desconhecido'}).`,
+      code: 'revert_not_allowed',
+      status: previousStatus,
+    });
+  }
+
+  const updatedAt = new Date().toISOString();
+  await EventModel.findOneAndUpdate(
+    { id: req.params.id },
+    { ...raw, status: 'pending', updatedAt }
+  );
+  const updated = await EventModel.findOne({ id: req.params.id }).lean();
+  res.json({
+    success: true,
+    id: req.params.id,
+    previousStatus,
+    status: 'pending',
+    item: toAdminPendingEventListItem((updated || raw) as Record<string, unknown>),
+  });
 });
 
 router.get('/instagram-profiles', async (req, res) => {
