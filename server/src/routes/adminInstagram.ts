@@ -416,15 +416,38 @@ router.get('/instagram-profiles/lookup', async (req, res) => {
     const { lookupMonitoredInstagramProfile } = await import(
       '../services/instagram/lookupMonitoredInstagramProfile'
     );
-    const username = normalizeUsername(String(req.query.username || ''));
-    if (!username) {
-      return res.status(400).json({ message: 'username é obrigatório', code: 'username_required' });
+    const postUrlRaw = req.query.postUrl ?? req.query.instagramPostUrl;
+    const postUrl =
+      postUrlRaw != null && String(postUrlRaw).trim() !== '' ? String(postUrlRaw).trim() : undefined;
+    const { parseInstagramPostUrl } = await import('../services/instagram/parseInstagramPostUrl');
+    const parsedPost = postUrl ? parseInstagramPostUrl(postUrl) : null;
+    const username = normalizeUsername(
+      String(req.query.username || parsedPost?.usernameHint || '')
+    );
+    if (!username && !parsedPost) {
+      return res.status(400).json({
+        message: 'Informe username ou URL do post/reel',
+        code: 'username_or_post_url_required',
+      });
     }
-    const result = await lookupMonitoredInstagramProfile(username);
-    if (!result) {
-      return res.status(400).json({ message: 'username inválido', code: 'username_required' });
+    const lookupUser = username || parsedPost?.usernameHint || '';
+    const result = lookupUser ? await lookupMonitoredInstagramProfile(lookupUser) : null;
+    const payload = result ?? {
+      username: lookupUser,
+      monitored: false,
+      instagramRole: 'content_source_only' as const,
+      canCollectApifyPostsWithoutCadastro: true,
+    };
+    if (parsedPost) {
+      Object.assign(payload, {
+        parsedInstagramPost: {
+          canonicalUrl: parsedPost.canonicalUrl,
+          shortcode: parsedPost.shortcode,
+          usernameHint: parsedPost.usernameHint,
+        },
+      });
     }
-    res.json(result);
+    res.json(payload);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     return res.status(500).json({ message, code: 'profile_lookup_failed' });

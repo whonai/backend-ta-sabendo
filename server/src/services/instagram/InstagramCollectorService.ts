@@ -100,6 +100,8 @@ export class InstagramCollectorService {
     maxStoriesPerRun?: number;
     /** Limite enviado ao actor Apify (posts ou stories). */
     apifyResultsLimit?: number;
+    /** Coleta Apify por URL de post/reel (não “último do perfil”). */
+    instagramPostUrl?: string;
   }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     if (this.provider === 'apify') {
@@ -114,9 +116,29 @@ export class InstagramCollectorService {
     }
     const adapterName = this.provider;
 
-    const targetUsername = options?.username
+    let targetUsername = options?.username
       ? String(options.username).replace(/^@/, '').trim().toLowerCase()
       : undefined;
+    const directPostUrl = options?.instagramPostUrl?.trim();
+    const collectFromPostUrl = Boolean(directPostUrl);
+
+    if (collectFromPostUrl && this.provider === 'apify' && this.adapter instanceof ApifyInstagramAdapter) {
+      const { parseInstagramPostUrl } = await import('./parseInstagramPostUrl');
+      if (!parseInstagramPostUrl(directPostUrl!)) {
+        summary.lastProfileError = 'invalid_instagram_post_url';
+        throw new Error('URL de post do Instagram inválida.');
+      }
+      const bundle = await this.adapter.fetchPostsBundleFromPostUrl(directPostUrl!);
+      if (!targetUsername || targetUsername === 'unknown') {
+        targetUsername = bundle.username.replace(/^@/, '').toLowerCase();
+      }
+      this.postsBundleCache = {
+        username: targetUsername,
+        posts: bundle.posts,
+        rawRows: bundle.rawRows,
+      };
+    }
+
     if (targetUsername) {
       summary.targetUsername = targetUsername;
     }
@@ -143,7 +165,8 @@ export class InstagramCollectorService {
         profiles.length === 0 &&
         this.apifyContentSourcePosts &&
         this.mediaKind === 'posts' &&
-        this.adapter instanceof ApifyInstagramAdapter
+        this.adapter instanceof ApifyInstagramAdapter &&
+        !collectFromPostUrl
       ) {
         const bundle = await this.adapter.fetchPostsBundle(
           targetUsername,
@@ -189,6 +212,47 @@ export class InstagramCollectorService {
           // eslint-disable-next-line no-console
           console.log(
             `[Instagram] @${targetUsername} fonte de posts — último post → Gemini (tag de local opcional)`
+          );
+        }
+      }
+
+      if (
+        profiles.length === 0 &&
+        this.apifyContentSourcePosts &&
+        this.mediaKind === 'posts' &&
+        collectFromPostUrl &&
+        this.postsBundleCache &&
+        targetUsername
+      ) {
+        const cached = this.postsBundleCache;
+        const { registerMonitoredEstablishmentFromApifyDataset } = await import(
+          './registerMonitoredFromApifyDataset'
+        );
+        const establishment = await registerMonitoredEstablishmentFromApifyDataset({
+          username: targetUsername,
+          rawRows: cached.rawRows,
+        });
+        if (establishment) {
+          profiles = [establishment.profile as unknown as Record<string, unknown>];
+          if (summary.apifyGemini) {
+            summary.apifyGemini.instagramRole = 'establishment_auto_registered';
+            summary.apifyGemini.establishmentAutoRegistered = true;
+            summary.apifyGemini.establishmentVenueId = String(
+              establishment.profile.venueId || ''
+            );
+          }
+        } else {
+          profiles = [
+            {
+              id: 'content_source',
+              username: targetUsername,
+              venueId: '',
+              active: true,
+            },
+          ];
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Instagram] Post direto @${targetUsername} — ${cached.posts.length} slide(s) → Gemini`
           );
         }
       }
@@ -267,7 +331,8 @@ export class InstagramCollectorService {
           this.apifyContentSourcePosts &&
           this.mediaKind === 'posts' &&
           this.isContentSourceProfile(profile) &&
-          stories.length > 1
+          stories.length > 1 &&
+          !collectFromPostUrl
         ) {
           storiesForProfile = (
             await import('./filterStoriesToLatestPost')

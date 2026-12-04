@@ -3,6 +3,7 @@ import InstagramStoryModel from '../../models/instagramStory';
 import { formatYmdInBahia } from '../../utils/eventSchedule';
 import { parentPostKey } from './instagramPostGroupKey';
 import { findInstagramSourceEventsForDay } from './instagramSourceEventsToday';
+import { parseInstagramPostUrl } from './parseInstagramPostUrl';
 
 export type ApifyCollectGateSnapshot = {
   blocked: boolean;
@@ -144,8 +145,74 @@ export class ApifyCollectBlockedError extends Error {
   }
 }
 
-export async function assertApifyCollectAllowed(rawUsername: string): Promise<void> {
-  const gate = await findStoredPostCollectionGate(rawUsername);
+async function findStoredPostGateByShortcodeToday(
+  shortcode: string,
+  usernameHint: string | undefined,
+  dayYmd: string = formatYmdInBahia()
+): Promise<ApifyCollectGateSnapshot | null> {
+  const filter: Record<string, unknown> = {};
+  if (usernameHint) {
+    filter.username = usernameHint.trim().replace(/^@+/, '').toLowerCase();
+  }
+  const rows = (await InstagramStoryModel.find(filter)
+    .sort({ updatedAt: -1 })
+    .limit(200)
+    .lean()) as Record<string, unknown>[];
+
+  const matching = rows.filter((r) => {
+    if (!rowTouchedOnDay(r, dayYmd)) return false;
+    const permalink = String(r.permalink ?? '');
+    const mediaId = String(r.instagramMediaId ?? '');
+    return permalink.includes(shortcode) || mediaId.includes(shortcode);
+  });
+
+  if (matching.length === 0) return null;
+
+  const grouped = groupLatestPostRows(matching);
+  if (!grouped) return null;
+
+  const username =
+    usernameHint?.trim().replace(/^@+/, '').toLowerCase() ||
+    String(grouped.groupRows[0]?.username ?? '').replace(/^@+/, '').toLowerCase();
+
+  const mediaIds = grouped.groupRows.map((r) => String(r.instagramMediaId)).filter(Boolean);
+  const message = `Este post (${shortcode}) já foi coletado hoje (${dayYmd}). Use Revisar ou a lixeira para repetir Apify no mesmo dia.`;
+
+  return {
+    blocked: true,
+    username: username || 'unknown',
+    dayYmd,
+    postKey: `post:${shortcode}`,
+    slidesInGroup: grouped.groupRows.length,
+    mediaIds,
+    linkedEventIds: [],
+    relatedEventCount: 0,
+    message,
+  };
+}
+
+export async function assertApifyCollectAllowed(
+  rawUsername: string | undefined,
+  options?: { postUrl?: string }
+): Promise<void> {
+  const postUrl = options?.postUrl?.trim();
+  if (postUrl) {
+    const parsed = parseInstagramPostUrl(postUrl);
+    if (parsed) {
+      const byPost = await findStoredPostGateByShortcodeToday(
+        parsed.shortcode,
+        parsed.usernameHint ?? rawUsername
+      );
+      if (byPost?.blocked) {
+        throw new ApifyCollectBlockedError(byPost);
+      }
+    }
+  }
+
+  const username = rawUsername?.trim().replace(/^@+/, '').toLowerCase();
+  if (!username) return;
+
+  const gate = await findStoredPostCollectionGate(username);
   if (gate?.blocked) {
     throw new ApifyCollectBlockedError(gate);
   }

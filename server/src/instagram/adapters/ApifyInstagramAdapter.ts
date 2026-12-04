@@ -1,10 +1,12 @@
 import { assertApifyReadyForCollect, getApifyInstagramActorId } from '../apifyRuntimeStatus';
 import {
   buildInstagramScraperActorInput,
+  buildInstagramScraperActorInputForPostUrl,
   defaultApifyPostsLimit,
   defaultApifyStoriesLimit,
   usesInstagramScraperInputStyle,
 } from '../apifyInstagramScraperInput';
+import { parseInstagramPostUrl } from '../../services/instagram/parseInstagramPostUrl';
 import {
   flattenApifyDatasetItems,
   mapApifyRowToStory,
@@ -127,6 +129,30 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
   async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
     const bundle = await this.fetchPostsBundle(username, limit);
     return bundle.posts;
+  }
+
+  async fetchPostsBundleFromPostUrl(
+    rawPostUrl: string
+  ): Promise<{ rawRows: Record<string, unknown>[]; posts: InstagramPostItem[]; username: string }> {
+    const parsed = parseInstagramPostUrl(rawPostUrl);
+    if (!parsed) {
+      throw new Error('URL de post/reel do Instagram inválida.');
+    }
+    const items = await this.runActor(
+      buildInstagramScraperActorInputForPostUrl(parsed.canonicalUrl)
+    );
+    const fallbackUser = parsed.usernameHint ?? 'unknown';
+    const posts = mapApifyRowsToPosts(items, fallbackUser);
+    const username =
+      posts[0]?.username?.replace(/^@/, '').toLowerCase() ||
+      parsed.usernameHint ||
+      fallbackUser;
+    const normalizedPosts = posts.map((p) => ({ ...p, username, sourceUsername: username }));
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Apify] Post direto ${parsed.shortcode}: ${normalizedPosts.length} slide(s) (@${username})`
+    );
+    return { rawRows: items, posts: normalizedPosts, username };
   }
 
   async searchUsers(_query: string, _limit?: number): Promise<InstagramSearchUserItem[]> {

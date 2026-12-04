@@ -35,13 +35,15 @@ function wantsSync(req: Request): boolean {
 async function runSyncCollect(
   username: string,
   mediaKind: InstagramCollectionMediaKind,
-  maxItems: number
+  maxItems: number,
+  instagramPostUrl?: string
 ) {
   const collector = InstagramCollectorService.createForApifyGemini(mediaKind);
   return collector.runCollectionCycle({
-    username,
+    username: username || undefined,
     maxStoriesPerRun: maxItems,
     apifyResultsLimit: maxItems,
+    instagramPostUrl,
   });
 }
 
@@ -51,6 +53,9 @@ export async function handleAdminInstagramCollectApifyGemini(
   mediaKind: InstagramCollectionMediaKind
 ): Promise<void> {
   const username = normalizeCollectUsername(req.query.username ?? req.body?.username);
+  const postUrlRaw = req.query.postUrl ?? req.body?.postUrl ?? req.body?.instagramPostUrl;
+  const instagramPostUrl =
+    postUrlRaw != null && String(postUrlRaw).trim() !== '' ? String(postUrlRaw).trim() : undefined;
   const routeLabel =
     mediaKind === 'posts'
       ? '/api/admin/instagram/collect-apify-gemini-posts'
@@ -66,10 +71,10 @@ export async function handleAdminInstagramCollectApifyGemini(
     } (${useAsyncJob ? 'async job' : 'sync'})`
   );
 
-  if (!username) {
+  if (!username && !instagramPostUrl) {
     res.status(400).json({
-      message: 'username é obrigatório para coleta Apify+Gemini',
-      code: 'username_required',
+      message: 'Informe @username ou a URL do post/reel para coleta Apify+Gemini',
+      code: 'username_or_post_url_required',
       mediaKind,
     });
     return;
@@ -84,7 +89,7 @@ export async function handleAdminInstagramCollectApifyGemini(
     );
     if (mediaKind === 'posts') {
       try {
-        await assertApifyCollectAllowed(username);
+        await assertApifyCollectAllowed(username, { postUrl: instagramPostUrl });
       } catch (err: unknown) {
         if (err instanceof ApifyCollectBlockedError) {
           res.status(409).json({
@@ -101,8 +106,8 @@ export async function handleAdminInstagramCollectApifyGemini(
     }
 
     if (useAsyncJob) {
-      const jobId = await createApifyGeminiPostsJob(username, maxItems);
-      runApifyGeminiPostsJobInBackground(jobId, username, maxItems);
+      const jobId = await createApifyGeminiPostsJob(username ?? '', maxItems, instagramPostUrl);
+      runApifyGeminiPostsJobInBackground(jobId, username ?? '', maxItems, instagramPostUrl);
       res.status(202).json({
         ok: true,
         async: true,
@@ -120,7 +125,7 @@ export async function handleAdminInstagramCollectApifyGemini(
       return;
     }
 
-    const summary = await runSyncCollect(username, mediaKind, maxItems);
+    const summary = await runSyncCollect(username ?? '', mediaKind, maxItems, instagramPostUrl);
     const payload = apifyGeminiCollectionResponseFromSummary(summary, mediaKind);
     if (payload.code === 'collection_profile_not_found') {
       res.status(404).json({

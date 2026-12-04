@@ -15,7 +15,8 @@ async function patchJob(id: string, patch: Record<string, unknown>): Promise<voi
 
 export async function createApifyGeminiPostsJob(
   targetUsername: string,
-  maxPosts: number
+  maxPosts: number,
+  targetInstagramPostUrl?: string
 ): Promise<string> {
   const now = new Date().toISOString();
   const id = uuidv4();
@@ -25,6 +26,7 @@ export async function createApifyGeminiPostsJob(
     jobKind: 'apify_gemini_posts',
     targetUsername,
     maxPosts,
+    targetInstagramPostUrl,
     summary: emptyCollectionSummary(),
     runs: 0,
     createdAt: now,
@@ -36,7 +38,8 @@ export async function createApifyGeminiPostsJob(
 export function runApifyGeminiPostsJobInBackground(
   jobId: string,
   username: string,
-  maxPosts: number
+  maxPosts: number,
+  instagramPostUrl?: string
 ): void {
   void (async () => {
     await patchJob(jobId, { status: 'running' });
@@ -45,7 +48,7 @@ export function runApifyGeminiPostsJobInBackground(
         './instagramStoredPostCollection'
       );
       try {
-        await assertApifyCollectAllowed(username);
+        await assertApifyCollectAllowed(username, { postUrl: instagramPostUrl });
       } catch (blockErr: unknown) {
         if (blockErr instanceof ApifyCollectBlockedError) {
           await patchJob(jobId, {
@@ -64,9 +67,10 @@ export function runApifyGeminiPostsJobInBackground(
       }
       const collector = InstagramCollectorService.createForApifyGemini('posts');
       const summary = await collector.runCollectionCycle({
-        username,
+        username: username || undefined,
         maxStoriesPerRun: maxPosts,
         apifyResultsLimit: maxPosts,
+        instagramPostUrl,
       });
       const payload = apifyGeminiCollectionResponseFromSummary(summary, 'posts');
       const hardFail =

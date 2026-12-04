@@ -21,6 +21,19 @@ export function usesInstagramScraperInputStyle(): boolean {
   );
 }
 
+/** Um post/reel específico (directUrls), não o perfil inteiro. */
+export function buildInstagramScraperActorInputForPostUrl(
+  postUrl: string,
+  options?: { addParentData?: boolean }
+): Record<string, unknown> {
+  return {
+    directUrls: [postUrl],
+    resultsType: 'posts',
+    resultsLimit: 1,
+    addParentData: options?.addParentData ?? true,
+  };
+}
+
 export function buildInstagramScraperActorInput(
   username: string,
   resultsType: ApifyInstagramScraperResultsType,
