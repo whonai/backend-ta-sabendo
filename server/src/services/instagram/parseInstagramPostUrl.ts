@@ -47,3 +47,8 @@ export function parseInstagramPostUrl(raw: string): ParsedInstagramPostUrl | nul
 
   return { canonicalUrl, shortcode, usernameHint };
 }
+
+export function isInstagramReelUrl(raw: string): boolean {
+  const parsed = parseInstagramPostUrl(raw);
+  return Boolean(parsed?.canonicalUrl.includes('/reel/'));
+}

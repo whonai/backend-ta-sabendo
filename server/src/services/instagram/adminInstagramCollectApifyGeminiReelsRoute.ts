@@ -28,17 +28,28 @@ export async function handleAdminInstagramCollectApifyGeminiReels(
   res: Response
 ): Promise<void> {
   const username = normalizeCollectUsername(req.query.username ?? req.body?.username);
+  const reelUrlRaw =
+    req.query.reelUrl ??
+    req.body?.reelUrl ??
+    req.query.postUrl ??
+    req.body?.postUrl ??
+    req.body?.instagramReelUrl;
+  const instagramReelUrl =
+    reelUrlRaw != null && String(reelUrlRaw).trim() !== '' ? String(reelUrlRaw).trim() : undefined;
   const maxReels = parseMaxReels(req, 5);
 
   // eslint-disable-next-line no-console
   console.log(
-    `[Instagram] Coleta Apify+Gemini via POST ${ROUTE_LABEL}${username ? ` @${username}` : ''} (sync)`
+    `[Instagram] Coleta Apify+Gemini via POST ${ROUTE_LABEL}${
+      instagramReelUrl ? ` url=${instagramReelUrl.slice(0, 60)}` : username ? ` @${username}` : ''
+    } (sync)`
   );
 
-  if (!username) {
+  if (!username && !instagramReelUrl) {
     res.status(400).json({
-      message: 'Informe @username para coleta de reels no feed (Apify + frame + Gemini)',
-      code: 'username_required',
+      message:
+        'Informe @username (reels do feed) ou a URL do reel para coleta (Apify + frame + Gemini)',
+      code: 'username_or_reel_url_required',
       mediaKind: 'reels',
     });
     return;
@@ -47,7 +58,8 @@ export async function handleAdminInstagramCollectApifyGeminiReels(
   try {
     const collector = InstagramReelsApifyGeminiCollectService.create();
     const summary = await collector.run({
-      username,
+      username: username ?? '',
+      instagramReelUrl,
       maxReelsPerRun: maxReels,
       apifyResultsLimit: maxReels,
     });

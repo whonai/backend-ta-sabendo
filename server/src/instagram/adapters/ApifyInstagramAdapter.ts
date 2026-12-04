@@ -172,6 +172,45 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return { rawRows: items, posts: normalizedPosts, username };
   }
 
+  async fetchReelsBundleFromPostUrl(
+    rawReelUrl: string
+  ): Promise<{ rawRows: Record<string, unknown>[]; reels: InstagramReelItem[]; username: string }> {
+    const parsed = parseInstagramPostUrl(rawReelUrl);
+    if (!parsed) {
+      throw new Error('URL de reel do Instagram inválida.');
+    }
+    const items = await this.runActor(
+      buildInstagramScraperActorInputForPostUrl(parsed.canonicalUrl)
+    );
+    const fallbackUser = parsed.usernameHint ?? 'unknown';
+    let reels = mapApifyRowsToReels(items, fallbackUser);
+    if (reels.length === 0) {
+      const posts = mapApifyRowsToPosts(items, fallbackUser);
+      reels = posts
+        .filter((p) => p.mediaType === 'video')
+        .map((p) => ({
+          mediaId: p.mediaId.startsWith('reel_') ? p.mediaId : `reel_${parsed.shortcode}`,
+          username: p.username,
+          sourceUsername: p.sourceUsername ?? p.username,
+          videoUrl: p.mediaUrl,
+          thumbnailUrl: p.thumbnailUrl,
+          caption: p.caption,
+          timestamp: p.timestamp,
+          permalink: p.permalink ?? parsed.canonicalUrl,
+        }));
+    }
+    const username =
+      reels[0]?.username?.replace(/^@/, '').toLowerCase() ||
+      parsed.usernameHint ||
+      fallbackUser;
+    const normalizedReels = reels.map((r) => ({ ...r, username, sourceUsername: username }));
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Apify] Reel direto ${parsed.shortcode}: ${normalizedReels.length} vídeo(s) (@${username})`
+    );
+    return { rawRows: items, reels: normalizedReels, username };
+  }
+
   async searchUsers(_query: string, _limit?: number): Promise<InstagramSearchUserItem[]> {
     return [];
   }

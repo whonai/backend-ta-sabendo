@@ -18,7 +18,9 @@ import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline, type StoryPipelineInput } from './storyProcessingPipeline';
 
 export type RunInstagramReelsApifyGeminiCollectOptions = {
-  username: string;
+  username?: string;
+  /** Link /reel/… — Apify nesse reel + frame + Gemini (não o feed inteiro). */
+  instagramReelUrl?: string;
   maxReelsPerRun?: number;
   apifyResultsLimit?: number;
 };
@@ -51,28 +53,55 @@ export class InstagramReelsApifyGeminiCollectService {
   }
 
   async run(options: RunInstagramReelsApifyGeminiCollectOptions): Promise<CollectionCycleSummary> {
-    const username = String(options.username).replace(/^@/, '').trim().toLowerCase();
+    const reelUrl = options.instagramReelUrl?.trim();
+    const collectFromReelUrl = Boolean(reelUrl);
+    let username = options.username
+      ? String(options.username).replace(/^@/, '').trim().toLowerCase()
+      : '';
+
     const summary = emptyCollectionSummary();
-    summary.targetUsername = username;
     summary.profilesActive = 1;
-    summary.reelsGemini = emptyApifyGeminiReelsCollectMeta(username);
 
     const apifyLimit = options.apifyResultsLimit ?? options.maxReelsPerRun ?? 5;
-    const maxProcess = options.maxReelsPerRun ?? apifyLimit;
-
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Instagram][Reels] Coleta @${username} (Apify reels + frame + Gemini), limit=${apifyLimit}`
-    );
+    const maxProcess = collectFromReelUrl ? 1 : (options.maxReelsPerRun ?? apifyLimit);
 
     let reels: InstagramReelItem[];
     try {
-      reels = await this.adapter.getReels(username, apifyLimit);
+      if (collectFromReelUrl) {
+        const { parseInstagramPostUrl, isInstagramReelUrl } = await import('./parseInstagramPostUrl');
+        if (!parseInstagramPostUrl(reelUrl!) || !isInstagramReelUrl(reelUrl!)) {
+          throw new Error('Informe uma URL de reel do Instagram (/reel/…).');
+        }
+        const bundle = await this.adapter.fetchReelsBundleFromPostUrl(reelUrl!);
+        reels = bundle.reels;
+        if (!username || username === 'unknown') {
+          username = bundle.username.replace(/^@/, '').toLowerCase();
+        }
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Reels] Coleta por URL ${reelUrl} (@${username}) → frame + Gemini`
+        );
+      } else {
+        if (!username) {
+          throw new Error('Informe @username ou a URL do reel.');
+        }
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Reels] Coleta @${username} (Apify reels + frame + Gemini), limit=${apifyLimit}`
+        );
+        reels = await this.adapter.getReels(username, apifyLimit);
+      }
     } catch (err: unknown) {
       summary.profilesFailed = 1;
       summary.lastProfileError = err instanceof Error ? err.message : String(err);
       throw err;
     }
+
+    if (!username) {
+      username = reels[0]?.username?.replace(/^@/, '').toLowerCase() ?? 'unknown';
+    }
+    summary.targetUsername = username;
+    summary.reelsGemini = emptyApifyGeminiReelsCollectMeta(username);
 
     summary.storiesFromApi = reels.length;
     summary.reelsGemini!.reelsFromApi = reels.length;
