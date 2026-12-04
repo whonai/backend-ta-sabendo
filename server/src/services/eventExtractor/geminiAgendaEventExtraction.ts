@@ -21,6 +21,7 @@ Responda APENAS com JSON válido (sem markdown, sem comentários), neste formato
 
 Regras:
 - Um objeto em "events" por atividade distinta (não agrupe o dia inteiro em um evento só).
+- Se o texto descrever claramente UM único show/festa, devolva "events" com exatamente 1 item.
 - Converta horários: "9h30" -> "09:30", "6h" -> "06:00", "12h" -> "12:00".
 - Se o cabeçalho tiver data (ex. 04/12/2026, SEXTA 04/12), use YYYY-MM-DD para itens desse dia.
 - venueName = nome do local (igreja, largo, cinema, bar, praça).

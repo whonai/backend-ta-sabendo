@@ -4,7 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../../models/event';
 import VenueModel from '../../models/venue';
 import { EventExtractorService } from '../eventExtractor/EventExtractorService';
-import { looksLikeMultiEventAgenda } from '../eventExtractor/agendaFlyerDetection';
+import { decideFlyerExtractionMode } from '../eventExtractor/flyerExtractionMode';
+import { classifyFlyerModeWithGemini } from '../eventExtractor/geminiFlyerModeClassification';
 import {
   extractAgendaEventsWithGemini,
   type ParsedAgendaEvent,
@@ -263,11 +264,42 @@ export class StoryProcessingPipeline {
       story.permalink ||
       `https://instagram.com/stories/${story.username}/${mediaId}`;
 
-    if (agendaMultiExtractEnabled() && looksLikeMultiEventAgenda(textForExtraction)) {
+    const flyerMode = decideFlyerExtractionMode(textForExtraction);
+    // eslint-disable-next-line no-console
+    console.log(
+      `[EventExtractor] Modo flyer: ${flyerMode.mode} (${flyerMode.reason}; horários=${flyerMode.uniqueTimeSlots}; linhas-agenda=${flyerMode.agendaStyleRows})`
+    );
+
+    let useAgendaMulti = false;
+    if (agendaMultiExtractEnabled()) {
+      if (flyerMode.mode === 'multi_agenda') {
+        useAgendaMulti = true;
+      } else if (flyerMode.mode === 'ambiguous') {
+        try {
+          const geminiMode = await classifyFlyerModeWithGemini(textForExtraction);
+          useAgendaMulti = geminiMode === 'agenda';
+          // eslint-disable-next-line no-console
+          console.log(`[EventExtractor] Gemini classificou flyer como: ${geminiMode}`);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          // eslint-disable-next-line no-console
+          console.warn(`[EventExtractor] Classificação Gemini falhou (${message}) — evento único`);
+          useAgendaMulti = false;
+        }
+      }
+    }
+
+    if (useAgendaMulti) {
       try {
         // eslint-disable-next-line no-console
-        console.log('[EventExtractor] Flyer agenda — extraindo vários eventos com Gemini JSON');
-        return await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
+        console.log('[EventExtractor] Extrair agenda — vários eventos (Gemini JSON)');
+        const outcome = await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
+        const ids = outcome.eventIds?.length ?? 1;
+        if (ids === 1) {
+          // eslint-disable-next-line no-console
+          console.log('[EventExtractor] Agenda retornou 1 item — ok (flyer de evento único)');
+        }
+        return outcome;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console
