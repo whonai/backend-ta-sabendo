@@ -1,6 +1,6 @@
 /** Input do actor Store `apify/instagram-scraper` (directUrls + resultsType). */
 
-export type ApifyInstagramScraperResultsType = 'stories' | 'posts';
+export type ApifyInstagramScraperResultsType = 'stories' | 'posts' | 'reels';
 
 const DEFAULT_PROFILE_BASE_URL = 'https://www.instagram.com';
 
@@ -60,5 +60,10 @@ export function defaultApifyStoriesLimit(): number {
 
 export function defaultApifyPostsLimit(): number {
   const n = Number(process.env.APIFY_INSTAGRAM_POSTS_LIMIT || 5);
+  return Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 5;
+}
+
+export function defaultApifyReelsLimit(): number {
+  const n = Number(process.env.APIFY_INSTAGRAM_REELS_LIMIT || 5);
   return Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 5;
 }

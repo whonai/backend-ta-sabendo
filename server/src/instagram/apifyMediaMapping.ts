@@ -1,4 +1,4 @@
-import { InstagramPostItem, InstagramStoryItem } from './types';
+import { InstagramPostItem, InstagramReelItem, InstagramStoryItem } from './types';
 
 function readImageUrl(raw: Record<string, unknown>): string {
   return String(
@@ -29,6 +29,34 @@ function readTimestamp(raw: Record<string, unknown>): string {
 function mediaTypeFromRaw(raw: Record<string, unknown>): 'image' | 'video' {
   const typeRaw = String(raw.mediaType ?? raw.type ?? raw.__typename ?? '').toLowerCase();
   return typeRaw.includes('video') || Boolean(raw.videoUrl) ? 'video' : 'image';
+}
+
+function readVideoUrl(raw: Record<string, unknown>): string {
+  const direct = String(raw.videoUrl ?? raw.video ?? '').trim();
+  if (direct) return direct;
+  if (mediaTypeFromRaw(raw) === 'video') {
+    return readImageUrl(raw);
+  }
+  return '';
+}
+
+function reelPermalink(row: Record<string, unknown>): string | undefined {
+  const fromField = row.permalink ? String(row.permalink) : row.url ? String(row.url) : '';
+  if (fromField) return fromField;
+  const shortCode = row.shortCode ?? row.code;
+  if (shortCode) return `https://www.instagram.com/reel/${String(shortCode)}/`;
+  return undefined;
+}
+
+export function isLikelyApifyReelRow(raw: Record<string, unknown>): boolean {
+  const typeRaw = String(raw.type ?? raw.productType ?? raw.__typename ?? '').toLowerCase();
+  const link = String(raw.url ?? raw.permalink ?? '').toLowerCase();
+  return (
+    typeRaw.includes('clip') ||
+    typeRaw.includes('reel') ||
+    link.includes('/reel/') ||
+    link.includes('/reels/')
+  );
 }
 
 /** Expande carrossel (childPosts / images) em um item de mídia por slide. */
@@ -136,6 +164,50 @@ export function mapApifyRowsToPosts(
   }
 
   return posts;
+}
+
+export function mapApifyRowsToReels(
+  rows: Record<string, unknown>[],
+  fallbackUsername: string
+): InstagramReelItem[] {
+  const reels: InstagramReelItem[] = [];
+
+  for (const row of rows) {
+    const videoUrl = readVideoUrl(row);
+    if (!videoUrl) continue;
+
+    const username = readUsername(row, fallbackUsername);
+    const shortcode = String(row.shortCode ?? row.code ?? '').trim();
+    const parentId = readMediaId(row) || shortcode || readUsername(row, fallbackUsername);
+    const mediaId = shortcode ? `reel_${shortcode}` : `reel_${parentId}`;
+
+    reels.push({
+      mediaId,
+      username,
+      sourceUsername: username,
+      videoUrl,
+      thumbnailUrl: row.thumbnailUrl ? String(row.thumbnailUrl) : undefined,
+      caption: row.caption ? String(row.caption) : row.text ? String(row.text) : undefined,
+      timestamp: readTimestamp(row),
+      permalink: reelPermalink(row),
+    });
+  }
+
+  return reels;
+}
+
+export function reelItemToStoryItem(reel: InstagramReelItem): InstagramStoryItem {
+  return {
+    mediaId: reel.mediaId,
+    username: reel.username,
+    sourceUsername: reel.sourceUsername,
+    mediaType: 'video',
+    mediaUrl: reel.videoUrl,
+    thumbnailUrl: reel.thumbnailUrl,
+    timestamp: reel.timestamp,
+    permalink: reel.permalink,
+    caption: reel.caption,
+  };
 }
 
 export function postItemsToStoryItems(items: InstagramPostItem[]): InstagramStoryItem[] {

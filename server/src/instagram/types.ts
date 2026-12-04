@@ -38,6 +38,18 @@ export type InstagramPostItem = {
   apifyParentPostId?: string;
 };
 
+/** Reel do feed (vídeo) — frame com agenda extraído antes do Gemini. */
+export type InstagramReelItem = {
+  mediaId: string;
+  username: string;
+  sourceUsername: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  caption?: string;
+  timestamp: string;
+  permalink?: string;
+};
+
 export type InstagramSearchUserItem = {
   username: string;
   fullName?: string;

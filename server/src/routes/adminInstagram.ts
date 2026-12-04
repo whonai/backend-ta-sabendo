@@ -625,6 +625,13 @@ router.post('/instagram/collect-apify-gemini-posts', async (req, res) => {
   await handleAdminInstagramCollectApifyGemini(req, res, 'posts');
 });
 
+router.post('/instagram/collect-apify-gemini-reels', async (req, res) => {
+  const { handleAdminInstagramCollectApifyGeminiReels } = await import(
+    '../services/instagram/adminInstagramCollectApifyGeminiReelsRoute'
+  );
+  await handleAdminInstagramCollectApifyGeminiReels(req, res);
+});
+
 router.post('/instagram/register-and-collect', async (req, res) => {
   try {
     const username = normalizeUsername(String(req.body?.username || ''));

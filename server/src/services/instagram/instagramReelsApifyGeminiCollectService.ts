@@ -1,0 +1,166 @@
+import path from 'path';
+import { ApifyInstagramAdapter } from '../../instagram/adapters/ApifyInstagramAdapter';
+import { assertApifyReadyForCollect } from '../../instagram/apifyRuntimeStatus';
+import { reelItemToStoryItem } from '../../instagram/apifyMediaMapping';
+import type { InstagramReelItem } from '../../instagram/types';
+import { hashString } from '../../utils/mediaDownload';
+import { createEventExtractorService } from '../eventExtractor/EventExtractorService';
+import { createGeminiVisionOcrService } from '../vision/GeminiVisionOcrService';
+import { assertGeminiReadyForVision } from '../vision/geminiRuntimeStatus';
+import {
+  type CollectionCycleSummary,
+  emptyCollectionSummary,
+  emptyApifyGeminiReelsCollectMeta,
+} from './collectionCycleTypes';
+import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
+import { extractAgendaFrameFromReelVideo } from './reelAgendaFrameExtractor';
+import { StoriesService } from './StoriesService';
+import { StoryProcessingPipeline, type StoryPipelineInput } from './storyProcessingPipeline';
+
+export type RunInstagramReelsApifyGeminiCollectOptions = {
+  username: string;
+  maxReelsPerRun?: number;
+  apifyResultsLimit?: number;
+};
+
+export class InstagramReelsApifyGeminiCollectService {
+  constructor(
+    private readonly adapter: ApifyInstagramAdapter,
+    private readonly storiesService: StoriesService,
+    private readonly pipeline: StoryProcessingPipeline
+  ) {}
+
+  static create(): InstagramReelsApifyGeminiCollectService {
+    assertApifyReadyForCollect();
+    assertGeminiReadyForVision();
+    const storiesService = new StoriesService();
+    const pipeline = new StoryProcessingPipeline(
+      createGeminiVisionOcrService(),
+      createEventExtractorService(),
+      storiesService
+    );
+    return new InstagramReelsApifyGeminiCollectService(
+      new ApifyInstagramAdapter(),
+      storiesService,
+      pipeline
+    );
+  }
+
+  private mediaDir(): string {
+    return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
+  }
+
+  async run(options: RunInstagramReelsApifyGeminiCollectOptions): Promise<CollectionCycleSummary> {
+    const username = String(options.username).replace(/^@/, '').trim().toLowerCase();
+    const summary = emptyCollectionSummary();
+    summary.targetUsername = username;
+    summary.profilesActive = 1;
+    summary.reelsGemini = emptyApifyGeminiReelsCollectMeta(username);
+
+    const apifyLimit = options.apifyResultsLimit ?? options.maxReelsPerRun ?? 5;
+    const maxProcess = options.maxReelsPerRun ?? apifyLimit;
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Reels] Coleta @${username} (Apify reels + frame + Gemini), limit=${apifyLimit}`
+    );
+
+    let reels: InstagramReelItem[];
+    try {
+      reels = await this.adapter.getReels(username, apifyLimit);
+    } catch (err: unknown) {
+      summary.profilesFailed = 1;
+      summary.lastProfileError = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+
+    summary.storiesFromApi = reels.length;
+    summary.reelsGemini!.reelsFromApi = reels.length;
+
+    if (reels.length === 0) {
+      summary.profilesChecked = 1;
+      return summary;
+    }
+
+    const venueId = await ensureContentSourceFlyerVenue(username);
+    const newReels: InstagramReelItem[] = [];
+
+    for (const reel of reels) {
+      const existing = await this.storiesService.findByMediaId(reel.mediaId);
+      if (existing) {
+        summary.reelsGemini!.reelsSkippedAlreadyKnown += 1;
+        continue;
+      }
+      const contentHash = hashString(`${reel.mediaId}:${reel.videoUrl}`);
+      const storyItem = reelItemToStoryItem(reel);
+      await this.storiesService.registerNewStory({
+        item: storyItem,
+        venueId,
+        contentHash,
+      });
+      newReels.push(reel);
+    }
+
+    const toProcess = newReels.slice(0, maxProcess);
+    summary.storiesNew = toProcess.length;
+
+    for (const reel of toProcess) {
+      summary.storiesProcessed += 1;
+      const workDir = path.join(this.mediaDir(), reel.username, reel.mediaId, 'frames');
+
+      try {
+        const frame = await extractAgendaFrameFromReelVideo(reel.videoUrl, workDir);
+        summary.reelsGemini!.reelsFrameExtracted += 1;
+        if (frame.pickedTimestampSec != null) {
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Instagram][Reels] Frame agenda reel=${reel.mediaId} t≈${frame.pickedTimestampSec}s (${frame.sampledFrameCount} amostras)`
+          );
+        }
+
+        const pipelineInput: StoryPipelineInput = {
+          instagramMediaId: reel.mediaId,
+          username: reel.username,
+          venueId,
+          mediaType: 'video',
+          mediaUrl: reel.videoUrl,
+          thumbnailUrl: reel.thumbnailUrl,
+          timestamp: reel.timestamp,
+          captionHint: reel.caption,
+          permalink: reel.permalink,
+          prefetchedLocalImagePath: frame.framePath,
+        };
+
+        const outcome = await this.pipeline.processStoryRecord(pipelineInput);
+        if (outcome.status === 'pending_created') {
+          const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
+          summary.pendingEventsCreated += ids.length;
+          summary.createdPendingEventIds.push(...ids);
+        } else if (outcome.status === 'not_event') {
+          summary.storiesIgnoredNotEvent += 1;
+        } else if (outcome.status === 'low_confidence') {
+          summary.storiesIgnoredLowConfidence += 1;
+        } else if (outcome.status === 'duplicate_skipped') {
+          summary.storiesSkippedDuplicate += 1;
+        } else if (outcome.status === 'no_media') {
+          summary.reelsGemini!.reelsSkippedNoVideo += 1;
+        }
+      } catch (err: unknown) {
+        summary.storyProcessingErrors += 1;
+        summary.reelsGemini!.reelsFrameExtractionErrors += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        // eslint-disable-next-line no-console
+        console.error(`[Instagram][Reels] Falha reel=${reel.mediaId}: ${message}`);
+        await this.storiesService.updateStory(reel.mediaId, {
+          processingStatus: 'ERROR',
+          lastError: message,
+          lastErrorStage: 'OCR_ERROR',
+          processedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    summary.profilesChecked = 1;
+    return summary;
+  }
+}

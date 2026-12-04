@@ -37,6 +37,8 @@ export type StoryPipelineInput = {
   timestamp?: string;
   captionHint?: string;
   permalink?: string;
+  /** Reels: frame de agenda já extraído do vídeo (pula download da thumbnail). */
+  prefetchedLocalImagePath?: string;
 };
 
 export class StoryProcessingPipeline {
@@ -294,8 +296,11 @@ export class StoryProcessingPipeline {
         // eslint-disable-next-line no-console
         console.log('[EventExtractor] Extrair agenda — vários eventos (Gemini JSON)');
         const outcome = await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
-        const ids = outcome.eventIds?.length ?? 1;
-        if (ids === 1) {
+        const createdCount =
+          outcome.status === 'pending_created'
+            ? outcome.eventIds?.length ?? 1
+            : 0;
+        if (createdCount === 1) {
           // eslint-disable-next-line no-console
           console.log('[EventExtractor] Agenda retornou 1 item — ok (flyer de evento único)');
         }
@@ -536,7 +541,11 @@ export class StoryProcessingPipeline {
 
     try {
       await ensureDir(path.dirname(localPath));
-      await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
+      if (story.prefetchedLocalImagePath) {
+        await fs.copyFile(story.prefetchedLocalImagePath, localPath);
+      } else {
+        await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
+      }
       const contentHash = await hashFile(localPath);
       await this.storiesService.updateStory(mediaId, { localMediaPath: localPath, contentHash });
       const { size: bytes } = await fs.stat(localPath);

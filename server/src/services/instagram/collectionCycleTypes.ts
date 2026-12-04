@@ -7,6 +7,15 @@ export type StoryProcessOutcome =
   | { status: 'error'; message: string };
 
 /** Resumo específico da coleta Apify + Gemini (posts com @ = fonte). */
+export type ApifyGeminiReelsCollectMeta = {
+  sourceUsername: string;
+  reelsFromApi: number;
+  reelsFrameExtracted: number;
+  reelsSkippedAlreadyKnown: number;
+  reelsSkippedNoVideo: number;
+  reelsFrameExtractionErrors: number;
+};
+
 export type ApifyGeminiCollectMeta = {
   sourceUsername: string;
   instagramRole:
@@ -30,6 +39,8 @@ export type CollectionCycleSummary = {
   targetUsername?: string;
   /** Preenchido em coleta Apify+Gemini com @ explícito. */
   apifyGemini?: ApifyGeminiCollectMeta;
+  /** Preenchido na coleta dedicada de reels (endpoint separado). */
+  reelsGemini?: ApifyGeminiReelsCollectMeta;
   profilesActive: number;
   profilesChecked: number;
   profilesFailed: number;
@@ -140,6 +151,19 @@ export function collectionResponseFromSummary(summary: CollectionCycleSummary): 
     code: 'collection_events_created',
     message: `${summary.pendingEventsCreated} evento(s) novo(s) em revisão (pending).`,
     summary,
+  };
+}
+
+export function emptyApifyGeminiReelsCollectMeta(
+  sourceUsername: string
+): ApifyGeminiReelsCollectMeta {
+  return {
+    sourceUsername,
+    reelsFromApi: 0,
+    reelsFrameExtracted: 0,
+    reelsSkippedAlreadyKnown: 0,
+    reelsSkippedNoVideo: 0,
+    reelsFrameExtractionErrors: 0,
   };
 }
 
@@ -264,5 +288,80 @@ export function apifyGeminiCollectionResponseFromSummary(
   return {
     ...base,
     message: `${roleLabel} ${base.message}${venueDetail}`,
+  };
+}
+
+/** Respostas da coleta Apify + frame + Gemini (reels do feed). */
+export function apifyGeminiReelsCollectionResponseFromSummary(
+  summary: CollectionCycleSummary
+): ReturnType<typeof collectionResponseFromSummary> {
+  const meta = summary.reelsGemini;
+  const user = summary.targetUsername ?? meta?.sourceUsername ?? '?';
+  const roleLabel = `@${user} reels do feed — frame do vídeo → Gemini (programação multi-evento).`;
+
+  const detailBits: string[] = [];
+  if (meta) {
+    if (meta.reelsFrameExtracted > 0) {
+      detailBits.push(`${meta.reelsFrameExtracted} frame(s) de agenda capturado(s)`);
+    }
+    if (meta.reelsSkippedAlreadyKnown > 0) {
+      detailBits.push(`${meta.reelsSkippedAlreadyKnown} reel(s) já conhecido(s)`);
+    }
+    if (meta.reelsFrameExtractionErrors > 0) {
+      detailBits.push(`${meta.reelsFrameExtractionErrors} erro(s) ao extrair frame`);
+    }
+  }
+  const detail = detailBits.length ? ` ${detailBits.join('; ')}.` : '';
+
+  if (summary.lastProfileError && summary.storiesFromApi === 0 && summary.profilesFailed > 0) {
+    return {
+      success: false,
+      code: 'collection_reels_fetch_failed',
+      message: `${roleLabel} Apify/ffmpeg falhou: ${summary.lastProfileError}${detail}`,
+      summary,
+    };
+  }
+
+  if (summary.pendingEventsCreated > 0) {
+    return {
+      success: true,
+      code: 'collection_apify_reels_events_created',
+      message: `${roleLabel} ${summary.pendingEventsCreated} evento(s) em revisão (pending).${detail}`,
+      summary,
+    };
+  }
+
+  if (meta && meta.reelsFromApi > 0 && summary.storiesNew === 0) {
+    return {
+      success: true,
+      code: 'collection_apify_reels_already_known',
+      message: `${roleLabel} ${meta.reelsFromApi} reel(s) na Apify, todos já no banco.${detail}`,
+      summary,
+    };
+  }
+
+  if (summary.storiesProcessed > 0) {
+    return {
+      success: true,
+      code: 'collection_apify_reels_filtered',
+      message: `${roleLabel} ${summary.storiesProcessed} reel(s) processado(s), 0 evento em revisão.${detail}`,
+      summary,
+    };
+  }
+
+  if (meta && meta.reelsFromApi === 0) {
+    return {
+      success: true,
+      code: 'collection_apify_reels_empty',
+      message: `${roleLabel} Nenhum reel retornado pela Apify nesta chamada.`,
+      summary,
+    };
+  }
+
+  return {
+    success: true,
+    code: 'collection_apify_reels_ok',
+    message: `${roleLabel} Coleta finalizada.${detail}`,
+    summary,
   };
 }

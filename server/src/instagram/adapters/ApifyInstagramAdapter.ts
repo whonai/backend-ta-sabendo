@@ -3,6 +3,7 @@ import {
   buildInstagramScraperActorInput,
   buildInstagramScraperActorInputForPostUrl,
   defaultApifyPostsLimit,
+  defaultApifyReelsLimit,
   defaultApifyStoriesLimit,
   usesInstagramScraperInputStyle,
 } from '../apifyInstagramScraperInput';
@@ -11,11 +12,13 @@ import {
   flattenApifyDatasetItems,
   mapApifyRowToStory,
   mapApifyRowsToPosts,
+  mapApifyRowsToReels,
 } from '../apifyMediaMapping';
 import {
   InstagramAdapter,
   InstagramPostItem,
   InstagramProfileInfo,
+  InstagramReelItem,
   InstagramSearchUserItem,
   InstagramStoryItem,
 } from '../types';
@@ -95,6 +98,11 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return buildInstagramScraperActorInput(clean, 'posts', limit ?? defaultApifyPostsLimit());
   }
 
+  private actorInputForReels(username: string, limit?: number): Record<string, unknown> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    return buildInstagramScraperActorInput(clean, 'reels', limit ?? defaultApifyReelsLimit());
+  }
+
   async getStories(username: string, limit?: number): Promise<InstagramStoryItem[]> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
     const items = await this.runActor(this.actorInputForStories(clean, limit));
@@ -129,6 +137,15 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
   async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
     const bundle = await this.fetchPostsBundle(username, limit);
     return bundle.posts;
+  }
+
+  async getReels(username: string, limit?: number): Promise<InstagramReelItem[]> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    const items = await this.runActor(this.actorInputForReels(clean, limit));
+    const reels = mapApifyRowsToReels(items, clean);
+    // eslint-disable-next-line no-console
+    console.log(`[Instagram][Apify] ${reels.length} reel(s) mapeados para @${clean}`);
+    return reels;
   }
 
   async fetchPostsBundleFromPostUrl(
