@@ -18,6 +18,8 @@ export type InstagramStoryItem = {
   thumbnailUrl?: string;
   timestamp: string;
   permalink?: string;
+  /** Legenda do post (Apify); usada como hint na extração de evento. */
+  caption?: string;
 };
 
 export type InstagramPostItem = {
@@ -39,7 +41,7 @@ export type InstagramSearchUserItem = {
 
 export interface InstagramAdapter {
   getProfile(username: string): Promise<InstagramProfileInfo>;
-  getStories(username: string): Promise<InstagramStoryItem[]>;
+  getStories(username: string, limit?: number): Promise<InstagramStoryItem[]>;
   getPosts(username: string, limit?: number): Promise<InstagramPostItem[]>;
   searchUsers(query: string, limit?: number): Promise<InstagramSearchUserItem[]>;
 }

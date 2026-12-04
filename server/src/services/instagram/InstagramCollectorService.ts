@@ -9,7 +9,11 @@ import { createEventExtractorService } from '../eventExtractor/EventExtractorSer
 import { createOcrService } from '../ocr/TesseractOcrService';
 import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline } from './storyProcessingPipeline';
+import { postItemsToStoryItems } from '../../instagram/apifyMediaMapping';
 import { hashString } from '../../utils/mediaDownload';
+import { createGeminiVisionOcrService } from '../vision/GeminiVisionOcrService';
+import { assertGeminiReadyForVision } from '../vision/geminiRuntimeStatus';
+import { ApifyInstagramAdapter } from '../../instagram/adapters/ApifyInstagramAdapter';
 import {
   CollectionCycleSummary,
   emptyCollectionSummary,
@@ -19,12 +23,15 @@ import {
   getInstagramRuntimeStatus,
 } from '../../instagram/instagramRuntimeStatus';
 
+export type InstagramCollectionMediaKind = 'stories' | 'posts';
+
 export class InstagramCollectorService {
   constructor(
     private readonly adapter: InstagramAdapter,
     private readonly storiesService: StoriesService,
     private readonly pipeline: StoryProcessingPipeline,
-    private readonly provider: InstagramAdapterProvider
+    private readonly provider: InstagramAdapterProvider,
+    private readonly mediaKind: InstagramCollectionMediaKind = 'stories'
   ) {}
 
   static createDefault(): InstagramCollectorService {
@@ -44,7 +51,29 @@ export class InstagramCollectorService {
       createInstagramAdapter(safeProvider),
       storiesService,
       pipeline,
-      safeProvider
+      safeProvider,
+      'stories'
+    );
+  }
+
+  /** Apify coleta + Gemini Vision (não altera o fluxo Instagrapi/Tesseract). */
+  static createForApifyGemini(
+    mediaKind: InstagramCollectionMediaKind
+  ): InstagramCollectorService {
+    assertApifyReadyForCollect();
+    assertGeminiReadyForVision();
+    const storiesService = new StoriesService();
+    const pipeline = new StoryProcessingPipeline(
+      createGeminiVisionOcrService(),
+      createEventExtractorService(),
+      storiesService
+    );
+    return new InstagramCollectorService(
+      new ApifyInstagramAdapter(),
+      storiesService,
+      pipeline,
+      'apify',
+      mediaKind
     );
   }
 
@@ -52,6 +81,8 @@ export class InstagramCollectorService {
     username?: string;
     /** Processa no máximo N stories nesta chamada (evita timeout em OCR). */
     maxStoriesPerRun?: number;
+    /** Limite enviado ao actor Apify (posts ou stories). */
+    apifyResultsLimit?: number;
   }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     if (this.provider === 'apify') {
@@ -125,12 +156,22 @@ export class InstagramCollectorService {
       console.log(`[Instagram] Checking @${username}`);
 
       try {
+        const mediaLabel = this.mediaKind === 'posts' ? 'posts' : 'stories';
         // eslint-disable-next-line no-console
-        console.log(`[Instagram] Buscando stories de @${username} (venueId=${venueId})…`);
-        const stories = await this.adapter.getStories(username);
+        console.log(
+          `[Instagram] Buscando ${mediaLabel} de @${username} (venueId=${venueId})…`
+        );
+        const stories =
+          this.mediaKind === 'posts'
+            ? postItemsToStoryItems(
+                await this.adapter.getPosts(username, options?.apifyResultsLimit)
+              )
+            : await this.adapter.getStories(username, options?.apifyResultsLimit);
         summary.storiesFromApi += stories.length;
         // eslint-disable-next-line no-console
-        console.log(`[Instagram] API retornou ${stories.length} story/stories para @${username}`);
+        console.log(
+          `[Instagram] API retornou ${stories.length} item(ns) (${mediaLabel}) para @${username}`
+        );
         for (const s of stories) {
           // eslint-disable-next-line no-console
           console.log(
@@ -184,6 +225,8 @@ export class InstagramCollectorService {
               mediaUrl: item.mediaUrl,
               thumbnailUrl: item.thumbnailUrl,
               timestamp: item.timestamp,
+              captionHint: item.caption,
+              permalink: item.permalink,
             });
             if (outcome.status === 'pending_created') {
               summary.pendingEventsCreated += 1;

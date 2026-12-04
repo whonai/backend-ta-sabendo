@@ -26,6 +26,15 @@ export class StoryProcessingPipeline {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
   }
 
+  private mergeCaptionWithOcrText(ocrText: string, captionHint?: string): string {
+    const caption = (captionHint || '').trim();
+    const ocr = (ocrText || '').trim();
+    if (!caption) return ocr;
+    if (!ocr) return caption;
+    if (ocr.includes(caption) || caption.includes(ocr)) return ocr;
+    return `${caption}\n\n---\n\n${ocr}`;
+  }
+
   async processStoryRecord(story: {
     instagramMediaId: string;
     username: string;
@@ -34,6 +43,8 @@ export class StoryProcessingPipeline {
     mediaUrl?: string;
     thumbnailUrl?: string;
     timestamp?: string;
+    captionHint?: string;
+    permalink?: string;
   }): Promise<StoryProcessOutcome> {
     const mediaId = story.instagramMediaId;
     // eslint-disable-next-line no-console
@@ -81,11 +92,14 @@ export class StoryProcessingPipeline {
         `[OCR] Texto extraído story=${mediaId}: ${ocrResult.text.length} chars, conf=${(ocrResult.confidence ?? 0).toFixed(1)} · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
       );
 
-      await this.storiesService.updateStory(mediaId, { ocrText: ocrResult.text });
+      const textForExtraction = this.mergeCaptionWithOcrText(ocrResult.text, story.captionHint);
+      await this.storiesService.updateStory(mediaId, { ocrText: textForExtraction });
 
-      const permalink = `https://instagram.com/stories/${story.username}/${mediaId}`;
+      const permalink =
+        story.permalink ||
+        `https://instagram.com/stories/${story.username}/${mediaId}`;
       const extraction = this.extractor.extractFromText(
-        ocrResult.text,
+        textForExtraction,
         story.venueId,
         permalink,
         story.timestamp ? new Date(story.timestamp) : new Date()
@@ -164,7 +178,7 @@ export class StoryProcessingPipeline {
         id: eventId,
         status: 'pending',
         title: extraction.event.title || 'Evento (revisar)',
-        description: extraction.event.description || ocrResult.text.slice(0, 400),
+        description: extraction.event.description || textForExtraction.slice(0, 400),
         category: extraction.event.category || 'shows',
         venueId: story.venueId,
         venueName: String(venue?.name || extraction.event.venue || ''),

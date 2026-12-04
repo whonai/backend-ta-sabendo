@@ -1,0 +1,173 @@
+import { InstagramPostItem, InstagramStoryItem } from './types';
+
+function readImageUrl(raw: Record<string, unknown>): string {
+  return String(
+    raw.displayUrl ?? raw.imageUrl ?? raw.mediaUrl ?? raw.url ?? raw.thumbnailUrl ?? ''
+  ).trim();
+}
+
+function readMediaId(raw: Record<string, unknown>): string {
+  return String(raw.mediaId ?? raw.id ?? raw.pk ?? raw.shortCode ?? raw.code ?? '').trim();
+}
+
+function readUsername(raw: Record<string, unknown>, fallbackUsername: string): string {
+  return String(raw.username ?? raw.ownerUsername ?? raw.userName ?? fallbackUsername)
+    .replace(/^@/, '')
+    .toLowerCase();
+}
+
+function readTimestamp(raw: Record<string, unknown>): string {
+  const ts = raw.timestamp ?? raw.takenAt ?? raw.createdAt ?? raw.taken_at;
+  if (ts == null || ts === '') return new Date().toISOString();
+  if (typeof ts === 'number') {
+    const ms = ts > 1e12 ? ts : ts * 1000;
+    return new Date(ms).toISOString();
+  }
+  return String(ts);
+}
+
+function mediaTypeFromRaw(raw: Record<string, unknown>): 'image' | 'video' {
+  const typeRaw = String(raw.mediaType ?? raw.type ?? raw.__typename ?? '').toLowerCase();
+  return typeRaw.includes('video') || Boolean(raw.videoUrl) ? 'video' : 'image';
+}
+
+/** Expande carrossel (childPosts / images) em um item de mídia por slide. */
+export function expandApifyRowToImageTargets(
+  raw: Record<string, unknown>
+): { url: string; idSuffix: string; mediaType: 'image' | 'video' }[] {
+  const childPosts = raw.childPosts ?? raw.children ?? raw.carouselMedia;
+  if (Array.isArray(childPosts) && childPosts.length > 0) {
+    const out: { url: string; idSuffix: string; mediaType: 'image' | 'video' }[] = [];
+    childPosts.forEach((entry, index) => {
+      if (!entry || typeof entry !== 'object') return;
+      const child = entry as Record<string, unknown>;
+      const url = readImageUrl(child);
+      if (!url) return;
+      const childId = readMediaId(child) || String(index);
+      out.push({
+        url,
+        idSuffix: `slide_${index}_${childId}`,
+        mediaType: mediaTypeFromRaw(child),
+      });
+    });
+    if (out.length > 0) return out;
+  }
+
+  const images = raw.images;
+  if (Array.isArray(images) && images.length > 1) {
+    return images
+      .map((img, index) => {
+        const url =
+          typeof img === 'string'
+            ? img.trim()
+            : img && typeof img === 'object'
+              ? readImageUrl(img as Record<string, unknown>)
+              : '';
+        if (!url) return null;
+        return { url, idSuffix: `img_${index}`, mediaType: 'image' as const };
+      })
+      .filter((x): x is { url: string; idSuffix: string; mediaType: 'image' } => x != null);
+  }
+
+  const mainUrl = readImageUrl(raw);
+  if (!mainUrl) return [];
+  return [{ url: mainUrl, idSuffix: 'main', mediaType: mediaTypeFromRaw(raw) }];
+}
+
+export function mapApifyRowToStory(
+  raw: Record<string, unknown>,
+  fallbackUsername: string
+): InstagramStoryItem | null {
+  const username = readUsername(raw, fallbackUsername);
+  const mediaId = readMediaId(raw);
+  const mediaUrl = readImageUrl(raw);
+  if (!mediaId || !mediaUrl) return null;
+
+  return {
+    mediaId,
+    username,
+    mediaType: mediaTypeFromRaw(raw),
+    mediaUrl,
+    thumbnailUrl: raw.thumbnailUrl ? String(raw.thumbnailUrl) : undefined,
+    timestamp: readTimestamp(raw),
+    permalink: raw.permalink ? String(raw.permalink) : raw.url ? String(raw.url) : undefined,
+    caption: raw.caption ? String(raw.caption) : raw.text ? String(raw.text) : undefined,
+  };
+}
+
+export function mapApifyRowsToPosts(
+  rows: Record<string, unknown>[],
+  fallbackUsername: string
+): InstagramPostItem[] {
+  const posts: InstagramPostItem[] = [];
+
+  for (const row of rows) {
+    const username = readUsername(row, fallbackUsername);
+    const parentId = readMediaId(row) || readUsername(row, fallbackUsername);
+    const caption = row.caption ? String(row.caption) : row.text ? String(row.text) : undefined;
+    const timestamp = readTimestamp(row);
+    const permalink = row.permalink
+      ? String(row.permalink)
+      : row.url
+        ? String(row.url)
+        : row.shortCode
+          ? `https://www.instagram.com/p/${String(row.shortCode)}/`
+          : undefined;
+
+    const targets = expandApifyRowToImageTargets(row);
+    if (targets.length === 0) continue;
+
+    targets.forEach((target) => {
+      const mediaId =
+        targets.length === 1 && parentId ? parentId : `${parentId || 'post'}__${target.idSuffix}`;
+      posts.push({
+        mediaId,
+        username,
+        mediaType: target.mediaType,
+        mediaUrl: target.url,
+        thumbnailUrl: row.thumbnailUrl ? String(row.thumbnailUrl) : undefined,
+        caption,
+        timestamp,
+        permalink,
+      });
+    });
+  }
+
+  return posts;
+}
+
+export function postItemsToStoryItems(items: InstagramPostItem[]): InstagramStoryItem[] {
+  return items.map((p) => ({
+    mediaId: p.mediaId,
+    username: p.username,
+    mediaType: p.mediaType,
+    mediaUrl: p.mediaUrl,
+    thumbnailUrl: p.thumbnailUrl,
+    timestamp: p.timestamp,
+    permalink: p.permalink,
+    caption: p.caption,
+  }));
+}
+
+export function flattenApifyDatasetItems(dataset: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(dataset)) return [];
+  const flat: Record<string, unknown>[] = [];
+  for (const row of dataset) {
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as Record<string, unknown>;
+    if (Array.isArray(rec.stories)) {
+      for (const s of rec.stories) {
+        if (s && typeof s === 'object') flat.push(s as Record<string, unknown>);
+      }
+      continue;
+    }
+    if (Array.isArray(rec.items)) {
+      for (const s of rec.items) {
+        if (s && typeof s === 'object') flat.push(s as Record<string, unknown>);
+      }
+      continue;
+    }
+    flat.push(rec);
+  }
+  return flat;
+}

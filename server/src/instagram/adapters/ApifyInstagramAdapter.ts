@@ -1,5 +1,16 @@
 import { assertApifyReadyForCollect, getApifyInstagramActorId } from '../apifyRuntimeStatus';
 import {
+  buildInstagramScraperActorInput,
+  defaultApifyPostsLimit,
+  defaultApifyStoriesLimit,
+  usesInstagramScraperInputStyle,
+} from '../apifyInstagramScraperInput';
+import {
+  flattenApifyDatasetItems,
+  mapApifyRowToStory,
+  mapApifyRowsToPosts,
+} from '../apifyMediaMapping';
+import {
   InstagramAdapter,
   InstagramPostItem,
   InstagramProfileInfo,
@@ -14,7 +25,7 @@ function actorIdForUrl(actorId: string): string {
   return actorId.includes('/') ? actorId.replace('/', '~') : actorId;
 }
 
-function buildActorInput(username: string): Record<string, unknown> {
+function buildLegacyActorInput(username: string): Record<string, unknown> {
   const style = String(process.env.APIFY_INSTAGRAM_INPUT_STYLE || 'usernames')
     .trim()
     .toLowerCase();
@@ -27,67 +38,8 @@ function buildActorInput(username: string): Record<string, unknown> {
   return { usernames: [username] };
 }
 
-function mapItemToStory(
-  raw: Record<string, unknown>,
-  fallbackUsername: string
-): InstagramStoryItem | null {
-  const username = String(
-    raw.username ?? raw.ownerUsername ?? raw.userName ?? fallbackUsername
-  )
-    .replace(/^@/, '')
-    .toLowerCase();
-  const mediaId = String(
-    raw.mediaId ?? raw.id ?? raw.pk ?? raw.shortCode ?? raw.code ?? ''
-  ).trim();
-  const mediaUrl = String(
-    raw.mediaUrl ?? raw.videoUrl ?? raw.displayUrl ?? raw.imageUrl ?? raw.url ?? ''
-  ).trim();
-  if (!mediaId || !mediaUrl) return null;
-
-  const typeRaw = String(raw.mediaType ?? raw.type ?? raw.__typename ?? '').toLowerCase();
-  const mediaType =
-    typeRaw.includes('video') || Boolean(raw.videoUrl) ? 'video' : ('image' as const);
-
-  const timestamp =
-    String(raw.timestamp ?? raw.takenAt ?? raw.createdAt ?? raw.taken_at ?? '') ||
-    new Date().toISOString();
-
-  return {
-    mediaId,
-    username,
-    mediaType,
-    mediaUrl,
-    thumbnailUrl: raw.thumbnailUrl ? String(raw.thumbnailUrl) : undefined,
-    timestamp,
-    permalink: raw.permalink ? String(raw.permalink) : undefined,
-  };
-}
-
-function flattenDatasetItems(dataset: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(dataset)) return [];
-  const flat: Record<string, unknown>[] = [];
-  for (const row of dataset) {
-    if (!row || typeof row !== 'object') continue;
-    const rec = row as Record<string, unknown>;
-    if (Array.isArray(rec.stories)) {
-      for (const s of rec.stories) {
-        if (s && typeof s === 'object') flat.push(s as Record<string, unknown>);
-      }
-      continue;
-    }
-    if (Array.isArray(rec.items)) {
-      for (const s of rec.items) {
-        if (s && typeof s === 'object') flat.push(s as Record<string, unknown>);
-      }
-      continue;
-    }
-    flat.push(rec);
-  }
-  return flat;
-}
-
 export class ApifyInstagramAdapter implements InstagramAdapter {
-  private async runActorForUsername(username: string): Promise<Record<string, unknown>[]> {
+  private async runActor(input: Record<string, unknown>): Promise<Record<string, unknown>[]> {
     assertApifyReadyForCollect();
     const token = process.env.APIFY_TOKEN!.trim();
     const actorId = getApifyInstagramActorId()!;
@@ -100,7 +52,6 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
       `${APIFY_BASE}/acts/${actorIdForUrl(actorId)}/run-sync-get-dataset-items` +
       `?token=${encodeURIComponent(token)}&timeout=${safeTimeout}`;
 
-    const input = buildActorInput(username.replace(/^@/, '').toLowerCase());
     // eslint-disable-next-line no-console
     console.log(`[Instagram][Apify] Actor ${actorId} input=${JSON.stringify(input)}`);
 
@@ -112,9 +63,7 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
 
     const text = await res.text();
     if (!res.ok) {
-      throw new Error(
-        `Apify HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`
-      );
+      throw new Error(`Apify HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`);
     }
 
     let data: unknown;
@@ -124,15 +73,32 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
       throw new Error(`Apify retornou JSON inválido: ${text.slice(0, 200)}`);
     }
 
-    return flattenDatasetItems(data);
+    return flattenApifyDatasetItems(data);
   }
 
-  async getStories(username: string): Promise<InstagramStoryItem[]> {
+  private actorInputForStories(username: string, limit?: number): Record<string, unknown> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
-    const items = await this.runActorForUsername(clean);
+    if (usesInstagramScraperInputStyle()) {
+      return buildInstagramScraperActorInput(
+        clean,
+        'stories',
+        limit ?? defaultApifyStoriesLimit()
+      );
+    }
+    return buildLegacyActorInput(clean);
+  }
+
+  private actorInputForPosts(username: string, limit?: number): Record<string, unknown> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    return buildInstagramScraperActorInput(clean, 'posts', limit ?? defaultApifyPostsLimit());
+  }
+
+  async getStories(username: string, limit?: number): Promise<InstagramStoryItem[]> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    const items = await this.runActor(this.actorInputForStories(clean, limit));
     const stories: InstagramStoryItem[] = [];
     for (const row of items) {
-      const story = mapItemToStory(row, clean);
+      const story = mapApifyRowToStory(row, clean);
       if (story) stories.push(story);
     }
     // eslint-disable-next-line no-console
@@ -144,8 +110,15 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return { username: username.replace(/^@/, '').toLowerCase() };
   }
 
-  async getPosts(_username: string, _limit?: number): Promise<InstagramPostItem[]> {
-    return [];
+  async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    const items = await this.runActor(this.actorInputForPosts(clean, limit));
+    const posts = mapApifyRowsToPosts(items, clean);
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Apify] ${posts.length} imagem(ns) de post(s) mapeadas para @${clean} (carrosséis expandidos)`
+    );
+    return posts;
   }
 
   async searchUsers(_query: string, _limit?: number): Promise<InstagramSearchUserItem[]> {

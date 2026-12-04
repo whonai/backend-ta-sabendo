@@ -1,0 +1,48 @@
+/** Input do actor Store `apify/instagram-scraper` (directUrls + resultsType). */
+
+export type ApifyInstagramScraperResultsType = 'stories' | 'posts';
+
+const DEFAULT_PROFILE_BASE_URL = 'https://www.instagram.com';
+
+export function profileDirectUrl(username: string): string {
+  const clean = username.replace(/^@/, '').trim().toLowerCase();
+  return `${DEFAULT_PROFILE_BASE_URL}/${clean}/`;
+}
+
+export function usesInstagramScraperInputStyle(): boolean {
+  const style = String(process.env.APIFY_INSTAGRAM_INPUT_STYLE || 'usernames')
+    .trim()
+    .toLowerCase();
+  return (
+    style === 'scraper' ||
+    style === 'instagram_scraper' ||
+    style === 'directurls' ||
+    style === 'direct_urls'
+  );
+}
+
+export function buildInstagramScraperActorInput(
+  username: string,
+  resultsType: ApifyInstagramScraperResultsType,
+  resultsLimit: number
+): Record<string, unknown> {
+  const safeLimit = Number.isFinite(resultsLimit)
+    ? Math.min(50, Math.max(1, Math.floor(resultsLimit)))
+    : 1;
+  return {
+    directUrls: [profileDirectUrl(username)],
+    resultsType,
+    resultsLimit: safeLimit,
+    addParentData: false,
+  };
+}
+
+export function defaultApifyStoriesLimit(): number {
+  const n = Number(process.env.APIFY_INSTAGRAM_STORIES_LIMIT || process.env.APIFY_RESULTS_LIMIT || 10);
+  return Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 10;
+}
+
+export function defaultApifyPostsLimit(): number {
+  const n = Number(process.env.APIFY_INSTAGRAM_POSTS_LIMIT || 5);
+  return Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 5;
+}
