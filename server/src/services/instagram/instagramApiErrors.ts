@@ -90,7 +90,7 @@ export function formatInstagramHttpError(err: unknown): {
       status: 503,
       code: 'gemini_model_unavailable',
       message:
-        'Modelo Gemini descontinuado. No Render, defina GEMINI_VISION_MODEL=gemini-2.5-flash (ou remova a variável) e redeploy.',
+        'Modelo Gemini indisponível para este projeto. No Render use GEMINI_VISION_MODEL=gemini-3.5-flash-lite (ou remova a variável para o padrão do servidor) e redeploy.',
       detail: showDetail ? raw : undefined,
     };
   }
