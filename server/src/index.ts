@@ -22,6 +22,7 @@ import {
   getInstagramRuntimeStatus,
   logInstagramRuntimeStatusAtBoot,
 } from './instagram/instagramRuntimeStatus';
+import { getApifyRuntimeStatus } from './instagram/apifyRuntimeStatus';
 import { configureWebPush, isWebPushConfigured } from './services/push/webPushService';
 
 configureWebPush();
@@ -92,6 +93,7 @@ app.get('/api/health', (_req, res) => {
       instagrapiInstalled: ig.instagrapiInstalled,
       blockers: ig.blockers,
     },
+    apify: getApifyRuntimeStatus(),
     push: {
       enabled: isWebPushConfigured(),
     },

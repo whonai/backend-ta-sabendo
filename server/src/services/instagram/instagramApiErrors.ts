@@ -72,6 +72,38 @@ export function formatInstagramHttpError(err: unknown): {
     };
   }
 
+  if (raw.includes('Apify não configurado') || raw.includes('APIFY_TOKEN')) {
+    return {
+      status: 503,
+      code: 'apify_not_configured',
+      message:
+        'Apify não configurado no servidor. Defina APIFY_TOKEN e APIFY_INSTAGRAM_STORIES_ACTOR_ID no Render e redeploy.',
+      detail: showDetail ? raw : undefined,
+    };
+  }
+
+  if (
+    raw.includes('GEMINI_API_KEY') ||
+    raw.includes('Gemini não') ||
+    raw.toLowerCase().includes('generative')
+  ) {
+    return {
+      status: 503,
+      code: 'gemini_not_configured',
+      message: 'Gemini Vision não configurado (GEMINI_API_KEY ausente ou inválida no servidor).',
+      detail: showDetail ? raw : undefined,
+    };
+  }
+
+  if (raw.includes('Apify') || raw.includes('apify.com')) {
+    return {
+      status: 502,
+      code: 'apify_upstream_error',
+      message: 'Falha na Apify ao baixar posts. Veja os logs do Render e o token/actor.',
+      detail: showDetail ? raw : undefined,
+    };
+  }
+
   return {
     status: 500,
     code: igCode || 'instagram_error',
