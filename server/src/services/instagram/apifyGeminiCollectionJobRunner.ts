@@ -41,6 +41,27 @@ export function runApifyGeminiPostsJobInBackground(
   void (async () => {
     await patchJob(jobId, { status: 'running' });
     try {
+      const { assertApifyCollectAllowed, ApifyCollectBlockedError } = await import(
+        './instagramStoredPostCollection'
+      );
+      try {
+        await assertApifyCollectAllowed(username);
+      } catch (blockErr: unknown) {
+        if (blockErr instanceof ApifyCollectBlockedError) {
+          await patchJob(jobId, {
+            status: 'failed',
+            error: blockErr.message,
+            result: {
+              success: false,
+              code: blockErr.code,
+              message: blockErr.message,
+              apifyCollectGate: blockErr.gate,
+            },
+          });
+          return;
+        }
+        throw blockErr;
+      }
       const collector = InstagramCollectorService.createForApifyGemini('posts');
       const summary = await collector.runCollectionCycle({
         username,

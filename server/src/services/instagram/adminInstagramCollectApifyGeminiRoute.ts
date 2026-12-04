@@ -79,6 +79,27 @@ export async function handleAdminInstagramCollectApifyGemini(
   const maxItems = parseMaxItems(req, defaultLimit);
 
   try {
+    const { assertApifyCollectAllowed, ApifyCollectBlockedError } = await import(
+      './instagramStoredPostCollection'
+    );
+    if (mediaKind === 'posts') {
+      try {
+        await assertApifyCollectAllowed(username);
+      } catch (err: unknown) {
+        if (err instanceof ApifyCollectBlockedError) {
+          res.status(409).json({
+            success: false,
+            message: err.message,
+            code: err.code,
+            apifyCollectGate: err.gate,
+            mediaKind,
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+
     if (useAsyncJob) {
       const jobId = await createApifyGeminiPostsJob(username, maxItems);
       runApifyGeminiPostsJobInBackground(jobId, username, maxItems);

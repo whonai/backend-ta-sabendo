@@ -1,6 +1,14 @@
 import MonitoredInstagramProfileModel from '../../models/monitoredInstagramProfile';
 import VenueModel from '../../models/venue';
 import { canRegisterInstagramUsername } from './resolveVenueForInstagramRegistration';
+import {
+  findInstagramSourceEventsForDay,
+  type InstagramSourceEventsTodaySnapshot,
+} from './instagramSourceEventsToday';
+import {
+  findStoredPostCollectionGate,
+  type ApifyCollectGateSnapshot,
+} from './instagramStoredPostCollection';
 
 export type InstagramProfileLookupRole =
   | 'monitored_establishment'
@@ -24,6 +32,10 @@ export type InstagramProfileLookupResult = {
     venueId?: string;
     blockReason?: string;
   };
+  /** Eventos já extraídos hoje para este @ (Mongo — sem Apify). */
+  existingEventsToday?: InstagramSourceEventsTodaySnapshot;
+  /** Coleta Apify já persistida — bloqueia novo 3. Coletar até lixeira. */
+  apifyCollectGate?: ApifyCollectGateSnapshot | null;
 };
 
 const APIFY_POSTS_HINT_MONITORED =
@@ -42,6 +54,11 @@ export async function lookupMonitoredInstagramProfile(
   const username = normalizeUsername(rawUsername);
   if (!username) return null;
 
+  const [existingEventsToday, apifyCollectGate] = await Promise.all([
+    findInstagramSourceEventsForDay(username),
+    findStoredPostCollectionGate(username),
+  ]);
+
   const profile = await MonitoredInstagramProfileModel.findOne({ username }).lean();
   if (profile) {
     const venueRaw = await VenueModel.findOne({ id: String(profile.venueId) }).lean();
@@ -56,6 +73,8 @@ export async function lookupMonitoredInstagramProfile(
       venueId: String(profile.venueId),
       venueName: venue?.name ? String(venue.name) : String(profile.venueId),
       active: profile.active !== false,
+      existingEventsToday,
+      apifyCollectGate,
     };
   }
 
@@ -71,5 +90,7 @@ export async function lookupMonitoredInstagramProfile(
       venueId: reg.venueId,
       blockReason: reg.reason,
     },
+    existingEventsToday,
+    apifyCollectGate,
   };
 }

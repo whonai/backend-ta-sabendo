@@ -69,6 +69,69 @@ router.post('/events/collect-outcome', async (req, res) => {
 });
 
 /** Reextrai eventos do OCR já salvo (sem nova coleta Apify). */
+/** Recoloca publicados/recusados de hoje deste @ na fila pending (sem Apify/Gemini). */
+/** Apaga coleta salva (stories + eventos do último post) para liberar novo Apify. */
+router.post('/instagram/purge-stored-collection', async (req, res) => {
+  const raw = req.body?.username ?? req.query?.username;
+  if (raw == null || String(raw).trim() === '') {
+    res.status(400).json({ message: 'username é obrigatório', code: 'username_required' });
+    return;
+  }
+  const confirm = req.body?.confirm === true;
+  if (!confirm) {
+    res.status(400).json({
+      message: 'Envie confirm: true para apagar a coleta salva (irreversível).',
+      code: 'confirm_required',
+    });
+    return;
+  }
+  const username = normalizeUsername(String(raw));
+  try {
+    const { purgeStoredPostCollection } = await import(
+      '../services/instagram/instagramStoredPostCollection'
+    );
+    const result = await purgeStoredPostCollection(username);
+    res.json({
+      ok: true,
+      ...result,
+      message:
+        result.deletedStories > 0 || result.deletedEvents > 0
+          ? `Coleta apagada: ${result.deletedStories} slide(s) e ${result.deletedEvents} evento(s). Agora pode usar 3. Coletar posts.`
+          : 'Nenhuma coleta salva para apagar — já pode coletar.',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(502).json({ message, code: 'purge_stored_collection_failed' });
+  }
+});
+
+router.post('/instagram/reopen-source-events-review', async (req, res) => {
+  const raw = req.body?.username ?? req.query?.username;
+  if (raw == null || String(raw).trim() === '') {
+    res.status(400).json({ message: 'username é obrigatório', code: 'username_required' });
+    return;
+  }
+  const username = normalizeUsername(String(raw));
+  try {
+    const { revertInstagramSourceEventsToPendingForDay } = await import(
+      '../services/instagram/instagramSourceEventsToday'
+    );
+    const { revertedIds } = await revertInstagramSourceEventsToPendingForDay(username);
+    res.json({
+      ok: true,
+      username,
+      revertedIds,
+      message:
+        revertedIds.length > 0
+          ? `${revertedIds.length} evento(s) voltaram para pending — use 4. Revisar.`
+          : 'Nenhum evento publicado/recusado de hoje para reabrir (pending já está na fila).',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(502).json({ message, code: 'reopen_source_events_failed' });
+  }
+});
+
 router.post('/instagram/reprocess-extraction', async (req, res) => {
   const raw = req.body?.username ?? req.query?.username;
   if (raw == null || String(raw).trim() === '') {

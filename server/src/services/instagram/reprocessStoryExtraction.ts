@@ -7,6 +7,7 @@ import {
   StoryProcessingPipeline,
   type StoryPipelineInput,
 } from './storyProcessingPipeline';
+import { parentPostKey } from './instagramPostGroupKey';
 
 export type ReprocessExtractionResult = {
   username: string;
@@ -14,11 +15,6 @@ export type ReprocessExtractionResult = {
   rejectedPendingEventIds: string[];
   outcome: Awaited<ReturnType<StoryProcessingPipeline['reprocessExtractionFromOcr']>>;
 };
-
-function parentPostKey(mediaId: string): string {
-  const m = mediaId.match(/^(\d+)__slide_/);
-  return m ? `post:${m[1]}` : `solo:${mediaId}`;
-}
 
 function rowToPipelineInput(row: Record<string, unknown>): StoryPipelineInput {
   return {
