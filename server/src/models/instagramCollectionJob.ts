@@ -3,9 +3,13 @@ import type { CollectionCycleSummary } from '../services/instagram/collectionCyc
 
 export type InstagramCollectionJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
+export type InstagramCollectionJobKind = 'instagrapi_batch' | 'apify_gemini_posts';
+
 export type InstagramCollectionJobDoc = {
   id: string;
   status: InstagramCollectionJobStatus;
+  jobKind?: InstagramCollectionJobKind;
+  maxPosts?: number;
   targetUsername?: string;
   summary: CollectionCycleSummary;
   result?: Record<string, unknown>;
@@ -25,6 +29,12 @@ const InstagramCollectionJobSchema = new mongoose.Schema(
       default: 'queued',
       index: true,
     },
+    jobKind: {
+      type: String,
+      enum: ['instagrapi_batch', 'apify_gemini_posts'],
+      default: 'instagrapi_batch',
+    },
+    maxPosts: Number,
     targetUsername: String,
     summary: { type: mongoose.Schema.Types.Mixed, default: {} },
     result: mongoose.Schema.Types.Mixed,

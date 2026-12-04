@@ -396,6 +396,7 @@ router.get('/instagram/collect-jobs/:jobId', async (req, res) => {
   res.json({
     jobId: row.id,
     status: row.status,
+    jobKind: (row as { jobKind?: string }).jobKind ?? 'instagrapi_batch',
     targetUsername: row.targetUsername,
     runs: row.runs ?? 0,
     summary: row.summary,
