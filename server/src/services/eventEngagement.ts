@@ -49,19 +49,52 @@ export async function countEngagement(eventId: string): Promise<EngagementCounts
   };
 }
 
-export async function getUserEngagementFlags(
-  eventId: string,
-  userId: string | null
-): Promise<UserEngagementFlags> {
-  if (!userId) return {};
-  const rows = await EventParticipationModel.find({ eventId, userId }).lean();
-  const kinds = new Set(rows.map(r => r.kind));
+function flagsFromParticipationKinds(kinds: Set<ParticipationKind>): UserEngagementFlags {
   return {
     hasUserConfirmed: kinds.has('confirm'),
     hasUserRsvpGoing: kinds.has('going'),
     hasUserRsvpInterested: kinds.has('interested'),
     hasUserCheckedIn: kinds.has('check_in'),
   };
+}
+
+export async function getUserEngagementFlags(
+  eventId: string,
+  userId: string | null
+): Promise<UserEngagementFlags> {
+  if (!userId) return {};
+  const rows = await EventParticipationModel.find({ eventId, userId }).lean();
+  const kinds = new Set(rows.map((r) => r.kind as ParticipationKind));
+  return flagsFromParticipationKinds(kinds);
+}
+
+export async function getUserEngagementFlagsForEvents(
+  eventIds: string[],
+  userId: string | null
+): Promise<Map<string, UserEngagementFlags>> {
+  const flagsByEventId = new Map<string, UserEngagementFlags>();
+  if (!userId || eventIds.length === 0) return flagsByEventId;
+
+  const rows = await EventParticipationModel.find({
+    eventId: { $in: eventIds },
+    userId,
+  }).lean();
+
+  const kindsByEventId = new Map<string, Set<ParticipationKind>>();
+  for (const id of eventIds) {
+    kindsByEventId.set(id, new Set());
+  }
+  for (const row of rows) {
+    const eventId = String(row.eventId);
+    const kinds = kindsByEventId.get(eventId) ?? new Set<ParticipationKind>();
+    kinds.add(row.kind as ParticipationKind);
+    kindsByEventId.set(eventId, kinds);
+  }
+
+  for (const [eventId, kinds] of kindsByEventId) {
+    flagsByEventId.set(eventId, flagsFromParticipationKinds(kinds));
+  }
+  return flagsByEventId;
 }
 
 /** Recalcula contadores no documento do evento a partir de participações reais. */

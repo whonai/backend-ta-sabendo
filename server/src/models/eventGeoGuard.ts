@@ -34,4 +34,12 @@ export function attachEventGeoGuard(schema: mongoose.Schema): void {
   });
 
   schema.index({ location: '2dsphere' }, { name: 'events_location_2dsphere' });
+  schema.index({ status: 1, citySlug: 1, date: 1 }, { name: 'events_status_citySlug_date' });
+  schema.index(
+    { status: 1, municipalityIbgeId: 1, date: 1 },
+    { name: 'events_status_municipality_date' }
+  );
+  schema.index({ status: 1, date: 1 }, { name: 'events_status_date' });
+  schema.index({ status: 1, startDate: 1 }, { name: 'events_status_startDate' });
+  schema.index({ status: 1, category: 1, date: 1 }, { name: 'events_status_category_date' });
 }

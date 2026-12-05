@@ -25,6 +25,14 @@ import VenueModel from '../models/venue';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { parseEventsListQuery } from '../services/events/eventsListQuery';
+import { mapPublicEventsList } from '../services/events/mapPublicEventsList';
+import {
+  buildPublicEventsListCacheKey,
+  getPublicEventsListCache,
+  invalidatePublicEventsListCache,
+  setPublicEventsListCache,
+} from '../services/events/publicEventsListCache';
+import { PUBLIC_EVENTS_LIST_SELECT } from '../services/events/publicEventsListFields';
 
 const router = Router();
 
@@ -57,6 +65,7 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
   Object.assign(normalized, doc);
   const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>);
   await EventModel.findOneAndUpdate({ id: normalized.id }, persisted, { upsert: true, new: true });
+  invalidatePublicEventsListCache();
   return toAppEvent(persisted) as AppEvent;
 }
 
@@ -89,12 +98,23 @@ router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
 
 router.get('/', async (req, res) => {
   const query = req.query as Record<string, string | undefined>;
+  const userId = getRequestUserId(req);
+  const cacheKey = buildPublicEventsListCacheKey(query, userId);
+  const cached = getPublicEventsListCache(cacheKey);
+  if (cached) {
+    res.json(cached);
+    return;
+  }
+
   const { filter, scope } = parseEventsListQuery(query);
 
-  const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER }).lean();
-  const userId = getRequestUserId(req);
-  const events = await mapEventList(rows as Record<string, unknown>[], userId);
-  res.json({ events, scope });
+  const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER })
+    .select(PUBLIC_EVENTS_LIST_SELECT)
+    .lean();
+  const events = await mapPublicEventsList(rows as Record<string, unknown>[], userId);
+  const payload = { events, scope };
+  setPublicEventsListCache(cacheKey, payload);
+  res.json(payload);
 });
 
 router.get('/:id', async (req, res) => {

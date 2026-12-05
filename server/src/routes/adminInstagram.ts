@@ -23,6 +23,7 @@ import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/w
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
 import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
+import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 
 const router = Router();
 
@@ -276,6 +277,7 @@ router.patch('/events/:id', async (req, res) => {
 
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
+  invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const status = String((updated as Record<string, unknown>).status || '');
@@ -291,6 +293,7 @@ router.delete('/events/:id', async (req, res) => {
   if (!result.deletedCount) {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
+  invalidatePublicEventsListCache();
   res.json({ success: true });
 });
 
@@ -370,6 +373,7 @@ router.post('/events/:id/approve', async (req, res) => {
   }
 
   await EventModel.findOneAndUpdate({ id: req.params.id }, normalizedPublish);
+  invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const published = {
@@ -388,6 +392,7 @@ router.post('/events/:id/reject', async (req, res) => {
     { id: req.params.id },
     { ...raw, status: 'rejected', updatedAt }
   );
+  invalidatePublicEventsListCache();
   res.json({ success: true, id: req.params.id, status: 'rejected' });
 });
 
@@ -410,6 +415,7 @@ router.post('/events/:id/revert-to-pending', async (req, res) => {
     { id: req.params.id },
     { ...raw, status: 'pending', updatedAt }
   );
+  invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   res.json({
     success: true,

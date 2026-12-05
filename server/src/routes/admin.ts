@@ -15,6 +15,7 @@ import {
   publishCityBroadcastBanner,
   validateCityBroadcastMessage,
 } from '../services/cityBroadcastService';
+import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 
 const router = Router();
 
@@ -39,6 +40,7 @@ router.patch('/events/:id/approve', async (req, res) => {
   ev.status = 'confirmed';
   ev.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: ev.id }, ev, { upsert: true });
+  invalidatePublicEventsListCache();
   res.json(ev);
 });
 
@@ -47,6 +49,7 @@ router.patch('/events/:id/reject', async (req, res) => {
   if (!result.deletedCount) {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
+  invalidatePublicEventsListCache();
   res.json({ success: true });
 });
 

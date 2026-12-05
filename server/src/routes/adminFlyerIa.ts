@@ -13,6 +13,7 @@ import {
 import { notifyOnPublishTransition } from '../services/eventPublish';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
+import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 
 const router = Router();
 
@@ -221,6 +222,7 @@ router.post('/events/publish-flyer', async (req, res) => {
     const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
     const upsert = flyerIaMongoUpsert(normalized);
     await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
+    invalidatePublicEventsListCache();
     const saved = await EventModel.findOne({ id: doc.id }).lean();
     notifyOnPublishTransition(undefined, saved as Record<string, unknown>);
 
