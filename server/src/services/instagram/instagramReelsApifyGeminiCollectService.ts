@@ -14,6 +14,7 @@ import {
 } from './collectionCycleTypes';
 import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
 import { extractAgendaFrameFromReelVideo } from './reelAgendaFrameExtractor';
+import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline, type StoryPipelineInput } from './storyProcessingPipeline';
 
@@ -117,7 +118,13 @@ export class InstagramReelsApifyGeminiCollectService {
     for (const reel of reels) {
       const existing = await this.storiesService.findByMediaId(reel.mediaId);
       if (existing) {
-        summary.reelsGemini!.reelsSkippedAlreadyKnown += 1;
+        const row = existing as Record<string, unknown>;
+        if (reelStoryNeedsGeminiReprocess(row)) {
+          newReels.push(reel);
+          summary.reelsGemini!.reelsReprocessed += 1;
+        } else {
+          summary.reelsGemini!.reelsSkippedAlreadyKnown += 1;
+        }
         continue;
       }
       const contentHash = hashString(`${reel.mediaId}:${reel.videoUrl}`);

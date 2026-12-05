@@ -13,6 +13,8 @@ export type ApifyGeminiReelsCollectMeta = {
   reelsFrameExtracted: number;
   /** Total de imagens enviadas ao Gemini (vários quadros por reel). */
   reelsOcrImageCount: number;
+  /** Já no banco, sem evento — rodou frame + Gemini de novo. */
+  reelsReprocessed: number;
   reelsSkippedAlreadyKnown: number;
   reelsSkippedNoVideo: number;
   reelsFrameExtractionErrors: number;
@@ -164,6 +166,7 @@ export function emptyApifyGeminiReelsCollectMeta(
     reelsFromApi: 0,
     reelsFrameExtracted: 0,
     reelsOcrImageCount: 0,
+    reelsReprocessed: 0,
     reelsSkippedAlreadyKnown: 0,
     reelsSkippedNoVideo: 0,
     reelsFrameExtractionErrors: 0,
@@ -307,8 +310,11 @@ export function apifyGeminiReelsCollectionResponseFromSummary(
     if (meta.reelsFrameExtracted > 0) {
       detailBits.push(`${meta.reelsFrameExtracted} frame(s) de agenda capturado(s)`);
     }
+    if (meta.reelsReprocessed > 0) {
+      detailBits.push(`${meta.reelsReprocessed} reel(s) reprocessado(s) (sem evento antes)`);
+    }
     if (meta.reelsSkippedAlreadyKnown > 0) {
-      detailBits.push(`${meta.reelsSkippedAlreadyKnown} reel(s) já conhecido(s)`);
+      detailBits.push(`${meta.reelsSkippedAlreadyKnown} reel(s) já com evento — pulados`);
     }
     if (meta.reelsFrameExtractionErrors > 0) {
       detailBits.push(`${meta.reelsFrameExtractionErrors} erro(s) ao extrair frame`);
