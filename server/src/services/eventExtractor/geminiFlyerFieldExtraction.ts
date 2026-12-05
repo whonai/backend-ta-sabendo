@@ -6,98 +6,14 @@ import {
   normalizeHm,
 } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
+import {
+  buildFlyerCaptureVisionPrompt,
+  FLYER_CAPTURE_RESPONSE_SCHEMA,
+} from './flyerCaptureGeminiSchema';
+import { coerceCaptureEventsPayload } from './flyerCaptureEventMap';
 
-export type GeminiFlyerExtractedFields = {
-  title: string;
-  artists: string[];
-  category: string;
-  date: string;
-  startTime: string;
-  venueName: string;
-  neighborhood: string;
-  city: string;
-  state: string;
-  suggestedAddress: string;
-  isOnline: boolean;
-  price: string;
-  isFree: boolean;
-};
-
-const FLYER_EVENT_SCHEMA = {
-  type: 'object',
-  properties: {
-    title: { type: 'string' },
-    artists: { type: 'array', items: { type: 'string' } },
-    category: {
-      type: 'string',
-      enum: ['shows', 'barzinho', 'infantil', 'teatro_arte', 'ar_livre'],
-    },
-    date: { type: 'string', description: 'YYYY-MM-DD' },
-    startTime: { type: 'string', description: 'HH:mm 24h' },
-    venueName: { type: 'string' },
-    neighborhood: { type: 'string' },
-    city: { type: 'string' },
-    state: { type: 'string', description: 'Sigla UF, ex: BA' },
-    suggestedAddress: {
-      type: 'string',
-      description: 'Endereço postal completo conhecido do espaço, se existir',
-    },
-    isOnline: { type: 'boolean' },
-    price: { type: 'string' },
-    isFree: { type: 'boolean' },
-  },
-  required: [
-    'title',
-    'artists',
-    'category',
-    'date',
-    'startTime',
-    'venueName',
-    'neighborhood',
-    'city',
-    'state',
-    'suggestedAddress',
-    'isOnline',
-    'price',
-    'isFree',
-  ],
-} as const;
-
-const FLYER_RESPONSE_SCHEMA = {
-  type: 'object',
-  properties: {
-    events: {
-      type: 'array',
-      items: FLYER_EVENT_SCHEMA,
-      minItems: 1,
-    },
-  },
-  required: ['events'],
-} as const;
-
-function buildFlyerVisionPrompt(todayYmd: string): string {
-  return [
-    'Você extrai dados de evento(s) a partir de flyer, arte ou print de celular (imagem).',
-    `Data de referência (hoje, America/Bahia): ${todayYmd}.`,
-    '',
-    'IGNORE completamente elementos de UI do print: hora do aparelho, bateria, barras de status, ícones do Instagram/WhatsApp, botões e molduras do app. Foque só no conteúdo do(s) evento(s).',
-    '',
-    'Prioridade: leia o texto IMPRESSO no flyer (título, atrações, local, data, horário, preço).',
-    'Use legenda/texto complementar só para preencher lacunas — nunca substitua o que está claro na arte.',
-    'Não use @ de perfil divulgador como venueName.',
-    'Não use trecho de letra de música como título se o flyer tiver nome oficial do evento.',
-    'Resolva datas relativas ("nesta sexta", "dia 19") para YYYY-MM-DD com base na data de referência.',
-    'startTime em HH:mm (24h). state = sigla UF (2 letras).',
-    'category: shows (shows e festas) | barzinho (bar/pub/boteco/acústico) | infantil | teatro_arte (teatro/cinema/mostra/exposição) | ar_livre (esporte/feira/trilha).',
-    'Se não houver preço e for gratuito, isFree=true e price="Grátis".',
-    '',
-    'GEOGRAFIA (obrigatório quando houver local físico):',
-    '- Se o flyer citar só nome de espaço, parque, praça, bairro ou ponto (ex: "Parque do Queimado - Liberdade", "Alto do Andu", "Concha Acústica", "Lagoa Grande"), use seu conhecimento geográfico para preencher city (ex: Salvador), state (ex: BA), neighborhood e suggestedAddress (endereço completo conhecido do espaço, se existir).',
-    '- isOnline=false sempre que houver local físico ou nome de espaço/bairro. isOnline=true apenas para eventos explicitamente online/stream sem local físico.',
-    '',
-    'MÚLTIPLOS EVENTOS: se a imagem for agenda cultural ou listagem com vários eventos, retorne um objeto por evento em events[]. Se for um único flyer, events deve ter exatamente 1 item.',
-  ].join('\n');
-}
+export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
+import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 
 function parseFlyerJson(raw: string): Record<string, unknown> {
   const trimmed = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -171,7 +87,14 @@ export function coerceFlyerEventItem(data: Record<string, unknown>): GeminiFlyer
   };
 }
 
-function coerceFlyerEventsPayload(data: Record<string, unknown>): GeminiFlyerExtractedFields[] {
+function coerceFlyerEventsPayload(
+  data: Record<string, unknown>,
+  referenceYmd: string
+): GeminiFlyerExtractedFields[] {
+  if (Array.isArray(data.eventos) && data.eventos.length > 0) {
+    return coerceCaptureEventsPayload(data, referenceYmd);
+  }
+
   const eventsRaw = data.events;
   if (Array.isArray(eventsRaw) && eventsRaw.length > 0) {
     return eventsRaw.map((item) =>
@@ -193,7 +116,7 @@ export async function extractFlyerEventsWithGemini(input: {
   const todayYmd = formatYmdInBahia(new Date());
   const { mimeType, base64 } = await bufferAsGeminiInlinePart(input.imageBuffer, input.mimeType);
 
-  const parts: object[] = [{ text: buildFlyerVisionPrompt(todayYmd) }];
+  const parts: object[] = [{ text: buildFlyerCaptureVisionPrompt(todayYmd) }];
   const caption = (input.caption || '').trim();
   if (caption) {
     parts.push({
@@ -208,7 +131,7 @@ export async function extractFlyerEventsWithGemini(input: {
       temperature: 0.12,
       maxOutputTokens: 4096,
       responseMimeType: 'application/json',
-      responseSchema: FLYER_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
+      responseSchema: FLYER_CAPTURE_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
     },
   });
 
@@ -217,7 +140,7 @@ export async function extractFlyerEventsWithGemini(input: {
     throw new Error('Flyer IA: Gemini não retornou dados');
   }
 
-  return coerceFlyerEventsPayload(parseFlyerJson(raw));
+  return coerceFlyerEventsPayload(parseFlyerJson(raw), todayYmd);
 }
 
 /** Mantido para chamadas legadas — retorna o primeiro evento. */

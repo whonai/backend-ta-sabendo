@@ -1,0 +1,75 @@
+/** Esquema e prompt alinhados a skill.capture.md (extração estruturada de prints). */
+
+export const FLYER_CAPTURE_EVENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    titulo_evento: { type: 'string', nullable: true },
+    atracao: { type: 'string' },
+    palco: { type: 'string', nullable: true },
+    data_dia_mes: { type: 'string', description: 'DD/MM' },
+    horario_inicio: { type: 'string', nullable: true, description: 'HH:MM 24h' },
+    gratuito: { type: 'boolean' },
+    local_nome: { type: 'string' },
+    logradouro: { type: 'string', nullable: true },
+    bairro: { type: 'string', nullable: true },
+    cidade_inferida: { type: 'string', nullable: true },
+    estado_inferido: { type: 'string', nullable: true, description: 'UF 2 letras' },
+    confianca_extracao: {
+      type: 'string',
+      enum: ['ALTA', 'MEDIA', 'BAIXA'],
+    },
+  },
+  required: [
+    'titulo_evento',
+    'atracao',
+    'palco',
+    'data_dia_mes',
+    'horario_inicio',
+    'gratuito',
+    'local_nome',
+    'logradouro',
+    'bairro',
+    'cidade_inferida',
+    'estado_inferido',
+    'confianca_extracao',
+  ],
+} as const;
+
+export const FLYER_CAPTURE_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    eventos: {
+      type: 'array',
+      items: FLYER_CAPTURE_EVENT_SCHEMA,
+      minItems: 1,
+    },
+  },
+  required: ['eventos'],
+} as const;
+
+export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
+  return [
+    'Você é um sistema de extração de dados estruturados de eventos culturais a partir de capturas de tela (prints) de celulares.',
+    `Data de referência (hoje, America/Bahia): ${todayYmd}.`,
+    '',
+    'Analise a imagem fornecida e extraia todos os eventos encontrados.',
+    '',
+    'REGRAS ESTRITAS DE EXTRAÇÃO:',
+    '1. LIMPEZA DE INTERFACE (ANTI-LIXO): Ignore completamente elementos da tela do smartphone (hora do celular, ícones de bateria/wi-fi, botões de curtir, comentar, compartilhar, barra de navegação ou arrobas de perfis que apenas repostaram o conteúdo).',
+    '2. DESMEMBRAMENTO DE PROGRAMAÇÃO: Se um evento principal possuir múltiplos palcos, dias ou atrações com horários distintos, gere um objeto separado para cada apresentação, replicando o nome do evento principal e o local.',
+    '3. PREPARAÇÃO PARA GEOLOCALIZAÇÃO (OPENSTREETMAP):',
+    '   - "local_nome": Apenas o nome do estabelecimento, praça, parque ou teatro. Não misture o bairro aqui.',
+    '   - "logradouro": Rua, avenida ou estrada, se estiver explícita no cartaz. Caso contrário, null.',
+    '   - "bairro": Nome do bairro explícito.',
+    '   - "cidade_inferida": Se a cidade não estiver escrita, deduza pelo contexto dos bairros ou nomes de eventos. Se não houver pista segura, null.',
+    '   - "estado_inferido": Sigla UF (2 letras). Se não houver pista segura, null.',
+    '4. PADRONIZAÇÃO DE DATA E HORA:',
+    '   - "data_dia_mes": Formato "DD/MM".',
+    '   - "horario_inicio": Formato "HH:MM" 24h. Se não houver, null.',
+    '5. INTEGRIDADE: Nunca invente informações. Campos ausentes devem ser null. Mantenha a grafia original dos artistas.',
+    '6. "titulo_evento": nome do festival ou evento-mãe quando existir; null se a arte listar só a atração.',
+    '7. "atracao": artista, banda ou nome da apresentação na linha da programação.',
+    '',
+    'Retorne estritamente JSON com a chave "eventos" (array).',
+  ].join('\n');
+}
