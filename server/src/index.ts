@@ -46,6 +46,15 @@ app.use(
   })
 );
 
+/** JSON da API sempre 200 com corpo — evita 304 (ETag) que quebra fetch().json() no PWA. */
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.removeHeader('ETag');
+  next();
+});
+app.set('etag', false);
+
 app.use('/api/events', eventsRouter);
 app.use('/api/urban-reports', urbanReportsRouter);
 app.use('/api/streets', streetsRouter);
