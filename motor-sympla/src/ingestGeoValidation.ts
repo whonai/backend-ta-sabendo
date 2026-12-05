@@ -2,7 +2,7 @@ import { symplaCityCenter, type SymplaCityCenter } from './symplaCityCenters.js'
 
 export const INGEST_GEO_MAX_RADIUS_KM = 45;
 
-export type GeoPrecision = 'exact' | 'approximate';
+export type GeoPrecision = 'exact' | 'approximate' | 'city_center';
 
 export type CityGeoTarget = {
   citySlug: string;
@@ -105,16 +105,65 @@ export function validateGeocodeForCityTarget(
   return nominatimAddressMatchesUf(nominatimAddress, target.stateCode);
 }
 
+/** Remove CEP, sala/bloco e ruído comum em endereços Sympla. */
+export function cleanSymplaAddressForGeocode(address: string | null | undefined): {
+  streetLine?: string;
+  suburbLine?: string;
+} {
+  const raw = (address || '').trim();
+  if (!raw) return {};
+
+  let normalized = raw
+    .replace(/\b\d{5}-?\d{3}\b/g, ' ')
+    .replace(/\b(sala|sl\.?|bloco|bl\.?|apt|apto|andar|conj\.?)\b[^,]*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const parts = normalized
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 2);
+
+  const streetLine = parts[0];
+  const suburbLine =
+    parts.length >= 2 && !/^\d+$/.test(parts[1]!) ? parts[1] : undefined;
+
+  return {
+    ...(streetLine && streetLine.length >= 3 ? { streetLine } : {}),
+    ...(suburbLine && suburbLine.length >= 2 ? { suburbLine } : {}),
+  };
+}
+
 /** Primeira linha do endereço (evita string única ambígua no Nominatim). */
 export function parseStreetLineForGeocode(
   address: string | null | undefined,
   venueName: string | null | undefined
 ): string | undefined {
-  const a = (address || '').trim();
-  if (a) {
-    const first = a.split(',')[0]?.trim();
-    if (first && first.length >= 3) return first;
-  }
+  const cleaned = cleanSymplaAddressForGeocode(address);
+  if (cleaned.streetLine) return cleaned.streetLine;
   const v = (venueName || '').trim();
   return v.length >= 3 ? v : undefined;
+}
+
+export function buildFreeformGeocodeQueries(
+  event: { address: string | null; venue_name: string | null },
+  target: CityGeoTarget
+): string[] {
+  const out: string[] = [];
+  const { streetLine, suburbLine } = cleanSymplaAddressForGeocode(event.address);
+  const city = target.cityName;
+  const state = target.stateName;
+  const tail = `${city}, ${state}, Brasil`;
+
+  if (streetLine && suburbLine) {
+    out.push(`${streetLine}, ${suburbLine}, ${tail}`);
+  }
+  if (streetLine) {
+    out.push(`${streetLine}, ${tail}`);
+  }
+  const venue = (event.venue_name || '').trim();
+  if (venue.length >= 3) {
+    out.push(`${venue}, ${tail}`);
+  }
+  return out;
 }

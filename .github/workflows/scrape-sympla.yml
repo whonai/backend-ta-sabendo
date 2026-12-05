@@ -18,6 +18,10 @@ on:
         description: 'Vazio = uma cidade (CITY). 1 = TIER_1_DAILY, 2 = TIER_2_WEEKLY'
         required: false
         default: ''
+      batch:
+        description: 'Lote do tier (1 = cidades 1–15, 2 = 16–30…). Vazio = todas do tier.'
+        required: false
+        default: '1'
 
 concurrency:
   group: scrape-sympla
@@ -33,6 +37,8 @@ jobs:
       CITY: ${{ github.event.inputs.city }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
+      BATCH: ${{ github.event.inputs.batch || (github.event_name == 'schedule' && '1') || '' }}
+      NOMINATIM_USER_AGENT: TaRolandoMotorSympla/1.0 (sympla-event-geocode; contact@tarolando.app)
 
     steps:
       - name: Checkout

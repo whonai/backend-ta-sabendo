@@ -109,9 +109,10 @@ export function symplaCityCenter(citySlug: string): SymplaCityCenter {
   const known = KNOWN[slug];
   if (known) return known;
   const parts = slugToCityParts(slug);
+  /** Centro desconhecido — `resolveCityGeoTarget` geocodifica antes da validação. */
   return {
-    lat: -12.2664,
-    lng: -38.9663,
+    lat: -14.235,
+    lng: -51.9253,
     geocodeQuery: parts.geocodeQuery,
     cityName: parts.cityName,
     stateName: parts.stateName,

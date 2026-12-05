@@ -34,6 +34,8 @@ export {
   SYMPLA_MAX_EVENT_PAGES_TIER_2,
   resolveCitySlugsForTier,
   resolveMaxEventPagesForTier,
+  sliceCitySlugsForBatch,
+  SYMPLA_TIER_CITIES_PER_BATCH,
 } from './cities.js';
 export {
   computeSymplaEventExpiresAt,

@@ -19,6 +19,7 @@
     "purge:ephemeral": "ts-node --transpile-only src/scripts/purgeEphemeralEvents.ts",
     "backfill:municipalities": "ts-node --transpile-only src/scripts/backfillEventMunicipalities.ts",
     "collect:sympla": "ts-node --transpile-only src/scripts/runSymplaMotorCollect.ts",
+    "migrate:sympla-pending-location": "ts-node --transpile-only src/scripts/republishSymplaPendingLocation.ts",
     "test": "jest -c jest.config.cjs",
     "test:watch": "jest -c jest.config.cjs --watch",
     "test:atlas": "ts-node --transpile-only scripts/testAtlasMongo.ts"

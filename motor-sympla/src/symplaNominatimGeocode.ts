@@ -3,7 +3,7 @@ const DEFAULT_USER_AGENT =
   'TaRolandoMotorSympla/1.0 (sympla-event-geocode; contact@tarolando.app)';
 
 let lastRequestMs = 0;
-const MIN_INTERVAL_MS = 1_000;
+const MIN_INTERVAL_MS = 1_100;
 
 async function throttleNominatim(): Promise<void> {
   const now = Date.now();
@@ -28,6 +28,7 @@ type NominatimRow = {
 
 export async function geocodeStructuredNominatim(params: {
   street?: string;
+  suburb?: string;
   city: string;
   state: string;
   country?: string;
@@ -41,6 +42,8 @@ export async function geocodeStructuredNominatim(params: {
   const url = new URL(NOMINATIM_SEARCH_URL);
   const street = params.street?.trim();
   if (street) url.searchParams.set('street', street);
+  const suburb = params.suburb?.trim();
+  if (suburb) url.searchParams.set('suburb', suburb);
   url.searchParams.set('city', city);
   url.searchParams.set('state', state);
   url.searchParams.set('country', params.country?.trim() || 'Brasil');

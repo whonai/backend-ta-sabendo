@@ -128,6 +128,13 @@ export async function runSymplaMotorCollectBatch(
   const citySlugs = resolveSymplaCollectCitySlugs(motor, env);
   const maxEventPages = motor.resolveMaxEventPagesFromEnv();
 
+  const batchLabel = env.BATCH?.trim() || env.SYMPLA_BATCH?.trim();
+  if (batchLabel) {
+    console.log(
+      `[collect:sympla] lote BATCH=${batchLabel} → ${citySlugs.length} cidade(s): ${citySlugs.slice(0, 5).join(', ')}${citySlugs.length > 5 ? '…' : ''}`
+    );
+  }
+
   const results: RunSymplaMotorCollectResult[] = [];
   let citiesSucceeded = 0;
   let citiesFailed = 0;

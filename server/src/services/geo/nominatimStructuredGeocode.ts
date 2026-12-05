@@ -2,7 +2,7 @@ const NOMINATIM_SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const DEFAULT_USER_AGENT = 'TaRolandoBackend/1.0 (instagram-event-geocode)';
 
 let lastRequestMs = 0;
-const MIN_INTERVAL_MS = 1_000;
+const MIN_INTERVAL_MS = 1_100;
 
 async function throttleNominatim(): Promise<void> {
   const now = Date.now();

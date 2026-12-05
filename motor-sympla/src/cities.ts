@@ -2,8 +2,13 @@
 export const SYMPLA_MAX_EVENT_PAGES_TIER_1 = 6;
 export const SYMPLA_MAX_EVENT_PAGES_TIER_2 = 6;
 
+/** Cidades por execução quando `BATCH`/`SYMPLA_BATCH` está definido. */
+export const SYMPLA_TIER_CITIES_PER_BATCH = 15;
+
 /** ~75 cidades — cron diário (TIER=1). Slugs Sympla: cidade-uf, minúsculo, sem acento. */
 export const TIER_1_DAILY: readonly string[] = [
+  'salvador-ba',
+  'feira-de-santana-ba',
   'aracaju-se',
   'belem-pa',
   'belo-horizonte-mg',
@@ -26,12 +31,10 @@ export const TIER_1_DAILY: readonly string[] = [
   'recife-pe',
   'rio-branco-ac',
   'rio-de-janeiro-rj',
-  'salvador-ba',
   'sao-luis-ma',
   'sao-paulo-sp',
   'teresina-pi',
   'vitoria-es',
-  'feira-de-santana-ba',
   'campinas-sp',
   'guarulhos-sp',
   'sao-bernardo-do-campo-sp',
@@ -148,10 +151,31 @@ export const TIER_2_WEEKLY: readonly string[] = [
 
 export type SymplaCityTier = '1' | '2';
 
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number.parseInt((raw || '').trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** `BATCH=1` → cidades 1–N; `BATCH=2` → N+1–2N (N = SYMPLA_BATCH_SIZE ou 15). */
+export function sliceCitySlugsForBatch(
+  slugs: readonly string[],
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const batch = parsePositiveInt(env.BATCH ?? env.SYMPLA_BATCH, 0);
+  if (batch <= 0) return [...slugs];
+
+  const perBatch = parsePositiveInt(
+    env.SYMPLA_BATCH_SIZE,
+    SYMPLA_TIER_CITIES_PER_BATCH
+  );
+  const start = (batch - 1) * perBatch;
+  return slugs.slice(start, start + perBatch);
+}
+
 export function resolveCitySlugsForTier(env: NodeJS.ProcessEnv = process.env): string[] | null {
   const tier = env.TIER?.trim();
-  if (tier === '1') return [...TIER_1_DAILY];
-  if (tier === '2') return [...TIER_2_WEEKLY];
+  if (tier === '1') return sliceCitySlugsForBatch(TIER_1_DAILY, env);
+  if (tier === '2') return sliceCitySlugsForBatch(TIER_2_WEEKLY, env);
   return null;
 }
 
