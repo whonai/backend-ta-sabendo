@@ -166,8 +166,8 @@ export function formatSymplaScraperRunMarkdown(record: SymplaScraperRunRecord): 
     '',
     '### Totais',
     '',
-    `- Vitrine (links): **${record.totals.listingTotal}**`,
-    `- Descartados (data/janela, não persistidos): **${record.totals.discardedFilter}**`,
+    `- Listagem Sympla (links): **${record.totals.listingTotal}**`,
+    `- Fora da janela de datas (não persistidos): **${record.totals.discardedFilter}**`,
     `- Pulados (Mongo &lt;24h): **${record.totals.skippedFreshMongo}**`,
     `- Publicados (\`published\`): **${record.totals.savedPublished}**`,
     `- Em quarentena (\`filtered_out\`): **${record.totals.savedFilteredOut}**`,
@@ -179,7 +179,7 @@ export function formatSymplaScraperRunMarkdown(record: SymplaScraperRunRecord): 
     lines.push('### Por cidade', '');
     for (const c of record.cities) {
       lines.push(
-        `- **${c.citySlug}**: vitrine ${c.listingTotal}, descartados ${c.discardedFilter}, pulados ${c.skippedFreshMongo}, published ${c.savedPublished}, filtered_out ${c.savedFilteredOut}, pending_location ${c.savedPendingLocation}`
+        `- **${c.citySlug}**: listagem ${c.listingTotal}, fora_janela ${c.discardedFilter}, pulados_24h ${c.skippedFreshMongo}, no_app ${c.savedPublished}, quarentena ${c.savedFilteredOut}, sem_endereco ${c.savedPendingLocation}`
       );
     }
     const allQuarantineTitles = record.cities.flatMap((c) => c.quarantineTitles);
