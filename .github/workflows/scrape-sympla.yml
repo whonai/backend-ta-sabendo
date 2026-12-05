@@ -2,9 +2,8 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
-    # Tier 1 — 2×/dia (capitais + Feira de Santana)
+    # Tier 1 — diário 06:00 BRT (09:00 UTC)
     - cron: '0 9 * * *'
-    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       city:
@@ -12,9 +11,9 @@ on:
         required: false
         default: 'feira-de-santana-ba'
       max_events:
-        description: 'Máximo de páginas de evento'
+        description: 'Máximo de páginas de evento (vazio = padrão do tier/cidade)'
         required: false
-        default: '200'
+        default: ''
       tier:
         description: 'Vazio = uma cidade (CITY). 1 = TIER_1_DAILY, 2 = TIER_2_WEEKLY'
         required: false
@@ -27,12 +26,12 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 480
     env:
       CI: true
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       CITY: ${{ github.event.inputs.city || 'feira-de-santana-ba' }}
-      SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events || '200' }}
+      SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
 
     steps:

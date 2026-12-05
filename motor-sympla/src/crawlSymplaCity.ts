@@ -32,14 +32,18 @@ import {
   SYMPLA_EVENT_PAGE_DELAY_MS,
   SYMPLA_LISTING_PAGE_DELAY_MS,
 } from './symplaCrawlDelays.js';
+import { resolveMaxEventPagesForTier } from './cities.js';
 
 export const DEFAULT_MAX_EVENT_PAGES = 3;
 
 export function resolveMaxEventPagesFromEnv(env: NodeJS.ProcessEnv = process.env): number {
   const maxRaw = env.SYMPPLA_MAX_EVENTS?.trim();
-  if (maxRaw) return Math.min(500, Math.max(1, Number(maxRaw) || DEFAULT_MAX_EVENT_PAGES));
-  const inCi = env.CI === 'true' || env.CI === '1';
-  return inCi ? 200 : DEFAULT_MAX_EVENT_PAGES;
+  if (maxRaw) {
+    return Math.min(500, Math.max(1, Number(maxRaw) || DEFAULT_MAX_EVENT_PAGES));
+  }
+  const tierDefault = resolveMaxEventPagesForTier(env);
+  if (tierDefault != null) return tierDefault;
+  return DEFAULT_MAX_EVENT_PAGES;
 }
 
 export const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';

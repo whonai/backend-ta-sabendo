@@ -20,7 +20,14 @@ export {
   SYMPLA_BLOCKED_CATEGORY_LABELS,
   SYMPLA_TITLE_KEYWORD_BLACKLIST,
 } from './symplaAppCuration.js';
-export { TIER_1_DAILY, TIER_2_WEEKLY, resolveCitySlugsForTier } from './cities.js';
+export {
+  TIER_1_DAILY,
+  TIER_2_WEEKLY,
+  SYMPLA_MAX_EVENT_PAGES_TIER_1,
+  SYMPLA_MAX_EVENT_PAGES_TIER_2,
+  resolveCitySlugsForTier,
+  resolveMaxEventPagesForTier,
+} from './cities.js';
 export { computeSymplaEventExpiresAt } from './saveSymplaEventsMongo.js';
 export { parseSymplaEventPage } from './parseSymplaEventPage.js';
 export {

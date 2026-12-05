@@ -2,7 +2,8 @@ name: Scrape Sympla tier 2 → Mongo
 
 on:
   schedule:
-    - cron: '0 10 * * 0'
+    # Tier 2 — quartas 08:00 BRT (11:00 UTC)
+    - cron: '0 11 * * 3'
 
 concurrency:
   group: scrape-sympla
@@ -11,12 +12,11 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     env:
       CI: true
       TIER: '2'
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
-      SYMPPLA_MAX_EVENTS: '120'
 
     steps:
       - name: Checkout
