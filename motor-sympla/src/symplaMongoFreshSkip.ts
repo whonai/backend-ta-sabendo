@@ -1,0 +1,95 @@
+import { MongoClient } from 'mongodb';
+
+export const SYMPPLA_MONGO_FRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function dbNameFromUri(uri: string): string {
+  const fromEnv = process.env.MONGODB_DB?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const path = new URL(uri.replace('mongodb+srv://', 'https://').replace('mongodb://', 'https://'))
+      .pathname;
+    const name = path.replace(/^\//, '').split('?')[0];
+    if (name) return name;
+  } catch {
+    /* ignore */
+  }
+  return 'ta_rolando';
+}
+
+/** Converte `updatedAt` do documento (ISO string ou Date) para epoch ms. */
+export function symplaEventUpdatedAtMs(raw: unknown): number | null {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.getTime();
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    const t = Date.parse(raw);
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+}
+
+export type FindFreshSymplaIdsOptions = {
+  mongoUri?: string;
+  freshWithinMs?: number;
+  nowMs?: number;
+};
+
+/**
+ * IDs Sympla já presentes em `events` com `updatedAt` dentro da janela (padrão 24h).
+ * Sem `MONGODB_URI`: retorna set vazio (coleta normal).
+ * Falha de conexão: log opcional via `onWarning` e retorna vazio (fallback seguro).
+ */
+export async function findRecentlyUpdatedSymplaExternalIds(
+  externalIds: string[],
+  options?: FindFreshSymplaIdsOptions & { onWarning?: (message: string) => void }
+): Promise<Set<string>> {
+  const uri = (options?.mongoUri ?? process.env.MONGODB_URI ?? '').trim();
+  const unique = [...new Set(externalIds.map((id) => id.trim()).filter(Boolean))];
+  if (!uri || unique.length === 0) {
+    return new Set();
+  }
+
+  const freshWithinMs = options?.freshWithinMs ?? SYMPPLA_MONGO_FRESH_WINDOW_MS;
+  const nowMs = options?.nowMs ?? Date.now();
+  const cutoff = nowMs - freshWithinMs;
+
+  const client = new MongoClient(uri, {
+    serverSelectionTimeoutMS: 15_000,
+  });
+
+  try {
+    await client.connect();
+    const col = client.db(dbNameFromUri(uri)).collection('events');
+    const rows = await col
+      .find(
+        {
+          source: 'sympla',
+          $or: [{ externalId: { $in: unique } }, { external_id: { $in: unique } }],
+        },
+        { projection: { externalId: 1, external_id: 1, updatedAt: 1 } }
+      )
+      .toArray();
+
+    const fresh = new Set<string>();
+    for (const row of rows) {
+      const ms = symplaEventUpdatedAtMs(row.updatedAt);
+      if (ms == null || ms < cutoff) continue;
+      const id =
+        typeof row.externalId === 'string'
+          ? row.externalId
+          : typeof row.external_id === 'string'
+            ? row.external_id
+            : '';
+      if (id) fresh.add(id);
+    }
+    return fresh;
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    options?.onWarning?.(
+      `[Sympla Mongo] Consulta de IDs recentes falhou (${message}) — coletando páginas normalmente.`
+    );
+    return new Set();
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}

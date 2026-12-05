@@ -1,7 +1,9 @@
 import { connectDb, disconnectDb } from '../db';
 import { runSymplaMotorCollectBatch } from '../services/motor/runSymplaMotorCollect';
+import { finalizeSymplaScraperRunReport } from '../services/motor/symplaScraperRunReport';
 
 async function main(): Promise<void> {
+  const startedAt = new Date().toISOString();
   await connectDb(5, { quiet: true, skipBootMaintenance: true });
   try {
     const batch = await runSymplaMotorCollectBatch(process.env);
@@ -22,6 +24,8 @@ async function main(): Promise<void> {
         console.warn(`[collect:sympla] circuit breaker após ${result.citySlug}`);
       }
     }
+
+    await finalizeSymplaScraperRunReport(batch, startedAt, process.env);
 
     if (batch.circuitBreakerStopped) {
       process.exitCode = 2;

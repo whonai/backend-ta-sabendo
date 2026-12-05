@@ -62,7 +62,7 @@ export function eventOverlapsDateWindow(
 }
 
 /** Janela padrão na listagem: hoje → hoje+N dias (America/Bahia). */
-export const SYMPLA_DEFAULT_LISTING_WINDOW_DAYS = 7;
+export const SYMPLA_DEFAULT_LISTING_WINDOW_DAYS = 14;
 
 function addDaysToYmd(ymd: string, days: number): string {
   const { start } = parseYmdBounds(ymd);

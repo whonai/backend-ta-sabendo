@@ -1,3 +1,4 @@
+import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
 import { EventExtractionResult, ExtractedEventDraft } from '../../instagram/types';
 import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import { addDaysToYmd, formatYmdInBahia } from '../../utils/eventSchedule';
@@ -162,18 +163,59 @@ function extractArtists(text: string): string[] {
   return out.slice(0, 8);
 }
 
+function isCaptionNoiseLine(line: string): boolean {
+  const n = normalizeText(line);
+  if (!n) return true;
+  if (/^@[\w.]+$/.test(line.trim())) return true;
+  if (/\b(spotify|deezer|apple music|youtube music|ouça agora|link na bio)\b/.test(n)) {
+    return true;
+  }
+  if (/\b(música|musica|single|álbum|album|lançamento|lancamento)\b/.test(n) && !/\bshow\b/.test(n)) {
+    return true;
+  }
+  return false;
+}
+
+function stripCaptionNoise(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && !isCaptionNoiseLine(l))
+    .join('\n');
+}
+
+function parseVenueFromFlyer(text: string): string | null {
+  const lines = text.split(/\r?\n/).map(l => cleanOcrText(l)).filter(Boolean);
+  for (const line of lines) {
+    const labeled = line.match(/^(?:local|onde|venue|espaço|espaco)\s*[:\-]\s*(.+)$/i);
+    if (labeled?.[1] && labeled[1].length >= 3) {
+      return titleCaseWords(labeled[1].trim());
+    }
+  }
+  const barLike = lines.find(
+    l =>
+      l.length >= 4 &&
+      l.length <= 64 &&
+      !/^\d{1,2}[/.-]/.test(l) &&
+      !/^r\$/i.test(l) &&
+      !/^\d{1,2}\s*h/i.test(l) &&
+      /\b(bar|pub|club|arena|teatro|igreja|largo|praça|praca|andu|pelourinho)\b/i.test(l)
+  );
+  return barLike ? titleCaseWords(barLike) : null;
+}
+
 function buildEventTitle(artists: string[], rawTitle: string | null): string | null {
-  if (artists.length === 1) {
-    return `Show — ${artists[0]}`;
-  }
-  if (artists.length > 1) {
-    return `Show — ${artists.join(', ')}`;
-  }
   if (rawTitle) {
     const cleaned = cleanOcrText(rawTitle);
     if (cleaned.length >= 4) {
       return titleCaseWords(cleaned.replace(/\bshow\s+de\b/i, 'Show de'));
     }
+  }
+  if (artists.length === 1) {
+    return `Show — ${artists[0]}`;
+  }
+  if (artists.length > 1) {
+    return `Show — ${artists.join(', ')}`;
   }
   return rawTitle ? titleCaseWords(cleanOcrText(rawTitle)) : null;
 }
@@ -325,14 +367,24 @@ function scoreEventLikelihood(text: string, reference: Date): number {
   return Math.max(0, Math.min(1, score));
 }
 
+export type ExtractFromTextOptions = {
+  /** Legenda do post — só para data de referência quando o flyer não trouxer dia. */
+  captionText?: string;
+};
+
 export class EventExtractorService {
   extractFromText(
     rawText: string,
     establishmentId: string,
     sourceUrl: string | null,
-    referenceDate: Date = new Date()
+    referenceDate: Date = new Date(),
+    options?: ExtractFromTextOptions
   ): EventExtractionResult {
-    const text = cleanOcrText(rawText.trim());
+    const flyerText = cleanOcrText(stripCaptionNoise(rawText.trim()));
+    const captionOnly = options?.captionText
+      ? cleanOcrText(stripCaptionNoise(options.captionText.trim()))
+      : '';
+    const text = flyerText || captionOnly;
     const confidence = scoreEventLikelihood(text, referenceDate);
 
     if (confidence < 0.35) {
@@ -343,9 +395,18 @@ export class EventExtractorService {
     const artists = extractArtists(text);
     const rawTitle = guessTitle(lines);
     const title = sanitizeEventTitle(buildEventTitle(artists, rawTitle) || 'Evento (revisar)');
-    const { date, ambiguous } = parseDateYmd(text, referenceDate);
-    const startTime = parseTime(text);
+    let { date, ambiguous } = parseDateYmd(text, referenceDate);
+    if (!date && captionOnly && captionOnly !== text) {
+      const fromCaption = parseDateYmd(captionOnly, referenceDate);
+      if (fromCaption.date) {
+        date = fromCaption.date;
+        ambiguous = fromCaption.ambiguous;
+      }
+    }
+    const startTime = parseTime(text) || (captionOnly ? parseTime(captionOnly) : null);
     const price = parsePrice(text);
+    const venue = parseVenueFromFlyer(text);
+    const citySlug = extractCitySlugFromAddressOrText(text);
 
     const storySchedule = referenceDate && !Number.isNaN(referenceDate.getTime());
     const fallbackDate =
@@ -362,17 +423,6 @@ export class EventExtractorService {
       return { isEvent: false, confidence: confidence * 0.6, reason: 'missing_date_or_title' };
     }
 
-    const incompleteFields: string[] = [];
-    if (!title) incompleteFields.push('title');
-    if (!resolvedDate) incompleteFields.push('date');
-    if (ambiguous) incompleteFields.push('date_ambiguous');
-    if (!date && fallbackDate) incompleteFields.push('date_from_story_post');
-    if (!startTime) incompleteFields.push('startTime');
-    if (price == null) incompleteFields.push('price');
-    if (!artists.length) incompleteFields.push('artist');
-
-    const artistJoined = artists.length ? artists.join(', ') : null;
-
     const event: ExtractedEventDraft = {
       title,
       description: buildDescription(lines, artists) || null,
@@ -380,13 +430,14 @@ export class EventExtractorService {
       startTime,
       endTime: null,
       price,
-      venue: null,
-      artist: artistJoined,
+      venue,
+      artist: null,
       artists: artists.length ? artists : undefined,
       category: 'shows',
       source: 'instagram',
       sourceUrl,
       establishmentId,
+      citySlug: citySlug || undefined,
     };
 
     const finalConfidence = Math.min(
@@ -394,7 +445,8 @@ export class EventExtractorService {
       confidence +
         (resolvedDate ? 0.1 : 0) +
         (startTime ? 0.05 : 0) +
-        (artists.length ? 0.08 : 0) -
+        (artists.length ? 0.08 : 0) +
+        (venue ? 0.05 : 0) -
         (ambiguous ? 0.15 : 0) -
         (!date && fallbackDate ? 0.05 : 0)
     );
@@ -407,7 +459,6 @@ export class EventExtractorService {
       isEvent: true,
       confidence: finalConfidence,
       event,
-      incompleteFields,
     };
   }
 }

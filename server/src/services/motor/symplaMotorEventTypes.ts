@@ -37,6 +37,7 @@ export type SymplaMotorCrawlResult = {
   events: SymplaMotorNormalizedEvent[];
   eventsParsed?: number;
   eventsSkippedFilter?: number;
+  eventPagesSkippedFreshMongo?: number;
   circuitBreakerTripped?: boolean;
   listingEarlyStop?: boolean;
 };
@@ -45,6 +46,8 @@ type SymplaMotorMongoUpsert = {
   upserted: number;
   modified: number;
   matched: number;
+  savedPublished: number;
+  savedPendingLocation: number;
 };
 
 export type SymplaMotorCitySwitchDelayRange = { min: number; max: number };

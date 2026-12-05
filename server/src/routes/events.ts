@@ -84,17 +84,42 @@ router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
   res.json(candidates.map(sanitizeEventAttendeesForApi));
 });
 
+function parseBboxQuery(query: Record<string, string | undefined>): {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+} | null {
+  const south = Number(query.south);
+  const west = Number(query.west);
+  const north = Number(query.north);
+  const east = Number(query.east);
+  if (![south, west, north, east].every(Number.isFinite)) return null;
+  if (south >= north) return null;
+  return { south, west, north, east };
+}
+
 router.get('/', async (req, res) => {
-  const { category, date, neighborhood, municipality, municipalityIbgeId } = req.query as Record<
-    string,
-    string | undefined
-  >;
-  const filter: Record<string, string> = {};
+  const query = req.query as Record<string, string | undefined>;
+  const { category, date, neighborhood, municipality, municipalityIbgeId } = query;
+  const filter: Record<string, unknown> = {};
   if (category) filter.category = category;
   if (date) filter.date = date;
   if (neighborhood) filter.neighborhood = neighborhood;
   const municipalityId = (municipalityIbgeId || municipality || '').trim();
   if (municipalityId) filter.municipalityIbgeId = municipalityId;
+
+  const bbox = parseBboxQuery(query);
+  if (bbox) {
+    filter.location = {
+      $geoWithin: {
+        $box: [
+          [bbox.west, bbox.south],
+          [bbox.east, bbox.north],
+        ],
+      },
+    };
+  }
 
   const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER }).lean();
   const userId = getRequestUserId(req);

@@ -90,6 +90,7 @@ export type ExtractedEventDraft = {
   source: 'instagram';
   sourceUrl: string | null;
   establishmentId: string;
+  citySlug?: string;
 };
 
 export type EventExtractionResult =
@@ -97,7 +98,7 @@ export type EventExtractionResult =
       isEvent: true;
       confidence: number;
       event: ExtractedEventDraft;
-      incompleteFields: string[];
+      incompleteFields?: string[];
     }
   | {
       isEvent: false;

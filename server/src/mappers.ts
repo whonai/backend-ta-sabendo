@@ -57,6 +57,7 @@ const LEGACY_EVENT_STATUS: Record<string, EventStatus> = {
   active: 'confirmed',
   ending_soon: 'confirmed',
   ended: 'closed',
+  pending_location: 'unconfirmed',
 };
 
 const LEGACY_ORIGIN: Record<string, EventOrigin> = {
@@ -94,12 +95,30 @@ export function isLegacyEventDoc(raw: Record<string, unknown>): boolean {
   return false;
 }
 
-export function toAppEvent(raw: Record<string, unknown>): AppEvent {
-  const id = String(raw.id || '');
+function scheduleFromRawDocument(raw: Record<string, unknown>): {
+  fromStart: ReturnType<typeof parseIsoToBahiaSchedule>;
+  fromEndTime?: string;
+} {
+  const startDateRaw = raw.startDate ?? raw.start_date;
+  if (startDateRaw instanceof Date && !Number.isNaN(startDateRaw.getTime())) {
+    const fromStart = parseIsoToBahiaSchedule(startDateRaw.toISOString());
+    return { fromStart };
+  }
+  if (typeof startDateRaw === 'string' && startDateRaw.trim()) {
+    const fromStart = parseIsoToBahiaSchedule(startDateRaw);
+    return { fromStart };
+  }
   const startsAt = raw.startsAt as string | undefined;
   const endsAt = raw.endsAt as string | undefined;
   const fromStart = parseIsoToBahiaSchedule(startsAt);
-  const fromEnd = endsAt ? parseIsoToBahiaSchedule(endsAt).startTime : undefined;
+  const fromEndTime = endsAt ? parseIsoToBahiaSchedule(endsAt).startTime : undefined;
+  return { fromStart, fromEndTime };
+}
+
+export function toAppEvent(raw: Record<string, unknown>): AppEvent {
+  const id = String(raw.id || '');
+  const { fromStart, fromEndTime } = scheduleFromRawDocument(raw);
+  const fromEnd = fromEndTime;
 
   let category = (raw.category as EventCategory) || 'espontaneo';
   if (!EVENT_CATEGORIES.has(category)) {
@@ -119,7 +138,14 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     ? createdByRaw
     : DEFAULT_CREATOR;
 
-  const coords = raw.coordinates as { lat: number; lng: number } | undefined;
+  const coords =
+    (raw.coordinates as { lat: number; lng: number } | undefined) ??
+    (raw.location as { coordinates?: [number, number] } | undefined)?.coordinates
+      ? {
+          lat: (raw.location as { coordinates: [number, number] }).coordinates[1],
+          lng: (raw.location as { coordinates: [number, number] }).coordinates[0],
+        }
+      : undefined;
 
   const dateFallback = fromStart.date;
   const schedule = ensureEventScheduleFields({
@@ -129,6 +155,12 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     endTime: (raw.endTime as string | undefined) || fromEnd,
   });
 
+  const hasGeo =
+    coords?.lat != null &&
+    coords?.lng != null &&
+    Number.isFinite(coords.lat) &&
+    Number.isFinite(coords.lng);
+
   return {
     id,
     title: sanitizeEventTitle(String(raw.title || 'Sem título')),
@@ -137,7 +169,9 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     venueName: String(raw.venueName || ''),
     address: String(raw.address || ''),
     neighborhood: String(raw.neighborhood || 'Centro'),
-    coordinates: coords?.lat != null ? { lat: coords.lat, lng: coords.lng ?? 0 } : { lat: -12.2575, lng: -38.9668 },
+    coordinates: hasGeo
+      ? { lat: coords!.lat, lng: coords!.lng }
+      : { lat: Number.NaN, lng: Number.NaN },
     date: schedule.date,
     dayLabel: schedule.dayLabel,
     startTime: schedule.startTime,
@@ -183,11 +217,19 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
 export function toAdminPendingEventListItem(
   raw: Record<string, unknown>
 ): AdminPendingEventListItem {
-  const coords = raw.coordinates as { lat: number; lng: number } | undefined;
+  const { fromStart } = scheduleFromRawDocument(raw);
+  const coords =
+    (raw.coordinates as { lat: number; lng: number } | undefined) ??
+    (raw.location as { coordinates?: [number, number] } | undefined)?.coordinates
+      ? {
+          lat: (raw.location as { coordinates: [number, number] }).coordinates[1],
+          lng: (raw.location as { coordinates: [number, number] }).coordinates[0],
+        }
+      : undefined;
   const schedule = ensureEventScheduleFields({
-    date: coerceEventDateYmd(raw.date, formatYmdInBahia()),
+    date: coerceEventDateYmd(raw.date, fromStart.date || formatYmdInBahia()),
     dayLabel: raw.dayLabel as string | undefined,
-    startTime: (raw.startTime as string | undefined) || '',
+    startTime: (raw.startTime as string | undefined) || fromStart.startTime || '',
     endTime: raw.endTime as string | undefined,
   });
 

@@ -37,6 +37,8 @@ export type CrawlSymplaResult = {
   eventsScraped: number;
   eventsParsed?: number;
   eventsSkippedFilter?: number;
+  /** Páginas individuais não abertas — external_id já no Mongo com updatedAt nas últimas 24h. */
+  eventPagesSkippedFreshMongo?: number;
   filterFromYmd?: string;
   filterToYmd?: string;
   listingFromYmd?: string;

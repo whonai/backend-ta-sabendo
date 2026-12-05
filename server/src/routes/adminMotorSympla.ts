@@ -65,6 +65,43 @@ router.post('/motor/sympla/collect', async (req, res) => {
   }
 });
 
+router.get('/motor/sympla/scraper-runs', async (req, res) => {
+  const limitRaw = Number(req.query.limit);
+  const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 30;
+  const { MongoClient } = await import('mongodb');
+
+  const uri = (process.env.MONGODB_URI ?? '').trim();
+  if (!uri) {
+    return res.json({ items: [], count: 0 });
+  }
+
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 20_000 });
+  try {
+    await client.connect();
+    const dbName =
+      process.env.MONGODB_DB?.trim() ||
+      (() => {
+        try {
+          const path = new URL(uri.replace('mongodb+srv://', 'https://').replace('mongodb://', 'https://'))
+            .pathname;
+          return path.replace(/^\//, '').split('?')[0] || 'ta_rolando';
+        } catch {
+          return 'ta_rolando';
+        }
+      })();
+    const rows = await client
+      .db(dbName)
+      .collection('scraper_runs')
+      .find({ source: 'sympla' })
+      .sort({ finishedAt: -1 })
+      .limit(limit)
+      .toArray();
+    res.json({ items: rows, count: rows.length });
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+});
+
 router.get('/motor/sympla/recent', async (req, res) => {
   const limitRaw = Number(req.query.limit);
   const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 20;

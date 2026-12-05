@@ -1,6 +1,6 @@
 /** Máx. páginas de evento por cidade em cada tier (quando SYMPPLA_MAX_EVENTS não está definido). */
-export const SYMPLA_MAX_EVENT_PAGES_TIER_1 = 3;
-export const SYMPLA_MAX_EVENT_PAGES_TIER_2 = 2;
+export const SYMPLA_MAX_EVENT_PAGES_TIER_1 = 6;
+export const SYMPLA_MAX_EVENT_PAGES_TIER_2 = 6;
 
 /** ~75 cidades — cron diário (TIER=1). Slugs Sympla: cidade-uf, minúsculo, sem acento. */
 export const TIER_1_DAILY: readonly string[] = [

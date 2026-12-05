@@ -10,17 +10,22 @@ import {
   extractAgendaEventsWithGemini,
   type ParsedAgendaEvent,
 } from '../eventExtractor/geminiAgendaEventExtraction';
-import { formatYmdInBahia } from '../../utils/eventSchedule';
+import { formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import { OcrService } from '../../instagram/types';
 import { StoriesService } from './StoriesService';
 import { findLikelyDuplicateEvent } from './eventDuplicateDetection';
 import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
-import { dayLabelForEvent, isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
-import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 import { resolveEventVenueNameFromExtraction } from './flyerVenueDisplay';
 import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
+import {
+  buildInstagramEventsCollectionDoc,
+  flyerPrimaryExtractionText,
+  instagramExternalIdFromMediaId,
+  instagramIngestMongoUpdate,
+  storeOcrTextForReview,
+} from '../events/instagramEventsCollectionDoc';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -56,15 +61,6 @@ export class StoryProcessingPipeline {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
   }
 
-  private mergeCaptionWithOcrText(ocrText: string, captionHint?: string): string {
-    const caption = (captionHint || '').trim();
-    const ocr = (ocrText || '').trim();
-    if (!caption) return ocr;
-    if (!ocr) return caption;
-    if (ocr.includes(caption) || caption.includes(ocr)) return ocr;
-    return `${caption}\n\n---\n\n${ocr}`;
-  }
-
   private storyImageUrl(story: StoryPipelineInput): string | undefined {
     return story.mediaType === 'video'
       ? story.thumbnailUrl || story.mediaUrl
@@ -85,7 +81,6 @@ export class StoryProcessingPipeline {
     permalink: string,
     input: {
       title: string;
-      description: string;
       date: string;
       startTime: string;
       endTime?: string;
@@ -94,10 +89,10 @@ export class StoryProcessingPipeline {
       address: string;
       neighborhood: string;
       coordinates: { lat: number; lng: number };
-      extractionConfidence: number;
-      incompleteFields: string[];
-      artist?: string | null;
       artists?: string[];
+      citySlugHint?: string | null;
+      municipalityName?: string | null;
+      municipalityUf?: string | null;
     }
   ): Promise<
     | { kind: 'created'; eventId: string }
@@ -115,6 +110,7 @@ export class StoryProcessingPipeline {
       startTime: input.startTime,
       venueName: input.venueName,
       neighborhood: input.neighborhood,
+      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
     });
 
     if (dup.isLikelyDuplicate && dup.existingEventId) {
@@ -125,47 +121,38 @@ export class StoryProcessingPipeline {
 
     const nowIso = new Date().toISOString();
     const eventId = uuidv4();
-    const schedule = {
-      date: isValidYmd(input.date) ? input.date : '',
-      dayLabel: isValidYmd(input.date)
-        ? dayLabelForEvent(input.date, new Date())
-        : 'Data a confirmar',
-      startTime: input.startTime ? normalizeHm(input.startTime) : '',
-      endTime: input.endTime ? normalizeHm(input.endTime) : undefined,
-    };
+    const dateYmd = isValidYmd(input.date) ? input.date : '';
 
-    const doc: Record<string, unknown> = {
+    const doc = buildInstagramEventsCollectionDoc({
       id: eventId,
-      status: 'pending',
+      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
       title,
-      description: input.description || textForExtraction.slice(0, 400),
-      category: 'shows',
-      venueId: story.venueId,
+      artists: input.artists,
+      dateYmd,
+      startTimeHm: input.startTime || '',
+      endTimeHm: input.endTime,
       venueName: input.venueName,
       address: input.address,
       neighborhood: input.neighborhood,
-      coordinates: input.coordinates,
-      date: schedule.date,
-      dayLabel: schedule.dayLabel,
-      startTime: schedule.startTime || '',
-      endTime: schedule.endTime,
-      price: input.priceStr,
+      lat: input.coordinates.lat,
+      lng: input.coordinates.lng,
+      priceStr: input.priceStr,
       imageUrl: story.mediaUrl || '',
       externalLink: permalink,
-      source: 'instagram',
-      extractionConfidence: input.extractionConfidence,
-      sourceInstagramUsername: story.username,
-      sourceMediaId: story.instagramMediaId,
-      detectedAt: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      artist: input.artist ?? undefined,
-      artists: input.artists,
-      incompleteFields: input.incompleteFields,
-    };
+      status: 'pending',
+      citySlugHint: input.citySlugHint,
+      municipalityName:
+        input.municipalityName ?? (venue?.municipalityName as string | undefined) ?? null,
+      municipalityUf: input.municipalityUf ?? (venue?.municipalityUf as string | undefined) ?? null,
+      nowIso,
+    });
 
-    ensureMunicipalityOnRecord(doc, venue);
-    await EventModel.findOneAndUpdate({ id: eventId }, doc, { upsert: true });
+    const { $set, $unset } = instagramIngestMongoUpdate(doc);
+    await EventModel.findOneAndUpdate(
+      { id: eventId },
+      { $set, $unset },
+      { upsert: true }
+    );
     return { kind: 'created', eventId };
   }
 
@@ -184,7 +171,6 @@ export class StoryProcessingPipeline {
 
     const items = await extractAgendaEventsWithGemini(textForExtraction, {
       referenceIsoDate: refYmd,
-      sourceUsername: story.username,
     });
 
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
@@ -235,10 +221,6 @@ export class StoryProcessingPipeline {
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
   > {
-    const incompleteFields: string[] = ['coordinates_review'];
-    if (!item.date) incompleteFields.push('date');
-    if (!item.startTime) incompleteFields.push('startTime');
-
     const venueName = resolveEventVenueNameFromExtraction(
       item.venueName,
       String(venue?.name || '')
@@ -249,7 +231,6 @@ export class StoryProcessingPipeline {
 
     return this.persistPendingEvent(story, [story.instagramMediaId], textForExtraction, permalink, {
       title: item.title,
-      description: item.description || item.title,
       date: item.date || '',
       startTime: item.startTime || '',
       priceStr,
@@ -257,8 +238,8 @@ export class StoryProcessingPipeline {
       address,
       neighborhood,
       coordinates: defaultCoords,
-      extractionConfidence: 0.9,
-      incompleteFields,
+      municipalityName: venue?.municipalityName as string | undefined,
+      municipalityUf: venue?.municipalityUf as string | undefined,
     });
   }
 
@@ -318,11 +299,13 @@ export class StoryProcessingPipeline {
       }
     }
 
+    const flyerText = flyerPrimaryExtractionText(textForExtraction, story.captionHint);
     const extraction = this.extractor.extractFromText(
-      textForExtraction,
+      flyerText,
       story.venueId,
       permalink,
-      story.timestamp ? new Date(story.timestamp) : new Date()
+      story.timestamp ? new Date(story.timestamp) : new Date(),
+      { captionText: story.captionHint }
     );
 
     if (!extraction.isEvent) {
@@ -369,9 +352,6 @@ export class StoryProcessingPipeline {
       console.log(
         `[EventExtractor] Baixa confiança (${extraction.confidence.toFixed(2)} < ${MIN_CONFIDENCE_TO_CREATE}) — criando pending para revisão humana`
       );
-      if (!extraction.incompleteFields.includes('low_confidence_review')) {
-        extraction.incompleteFields.push('low_confidence_review');
-      }
     }
 
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
@@ -389,7 +369,6 @@ export class StoryProcessingPipeline {
       extraction.event.sourceUrl || permalink,
       {
         title: extraction.event.title || 'Evento (revisar)',
-        description: extraction.event.description || textForExtraction.slice(0, 400),
         date: extraction.event.date || '',
         startTime: extraction.event.startTime || '',
         endTime: extraction.event.endTime || undefined,
@@ -401,10 +380,10 @@ export class StoryProcessingPipeline {
         address: String(venue?.address || ''),
         neighborhood: String(venue?.neighborhood || 'Centro'),
         coordinates: defaultCoords,
-        extractionConfidence: extraction.confidence,
-        incompleteFields: extraction.incompleteFields,
-        artist: extraction.event.artist,
         artists: extraction.event.artists,
+        citySlugHint: extraction.event.citySlug,
+        municipalityName: venue?.municipalityName as string | undefined,
+        municipalityUf: venue?.municipalityUf as string | undefined,
       }
     );
 
@@ -515,8 +494,10 @@ export class StoryProcessingPipeline {
         `[OCR] Texto carrossel ${parentKey}: ${ocrResult.text.length} chars · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
       );
 
-      const textForExtraction = this.mergeCaptionWithOcrText(ocrResult.text, primary.captionHint);
-      await this.updateStoriesGroup(groupMediaIds, { ocrText: textForExtraction });
+      const textForExtraction = flyerPrimaryExtractionText(ocrResult.text, primary.captionHint);
+      await this.updateStoriesGroup(groupMediaIds, {
+        ocrText: storeOcrTextForReview(ocrResult.text, primary.captionHint),
+      });
 
       return await this.runExtractionAfterOcr(primary, textForExtraction, groupMediaIds);
     } catch (err: unknown) {
@@ -613,8 +594,10 @@ export class StoryProcessingPipeline {
         `[OCR] Texto extraído story=${mediaId}: ${ocrResult.text.length} chars, conf=${(ocrResult.confidence ?? 0).toFixed(1)} · "${preview}${ocrResult.text.length > 120 ? '…' : ''}"`
       );
 
-      const textForExtraction = this.mergeCaptionWithOcrText(ocrResult.text, story.captionHint);
-      await this.storiesService.updateStory(mediaId, { ocrText: textForExtraction });
+      const textForExtraction = flyerPrimaryExtractionText(ocrResult.text, story.captionHint);
+      await this.storiesService.updateStory(mediaId, {
+        ocrText: storeOcrTextForReview(ocrResult.text, story.captionHint),
+      });
 
       return await this.runExtractionAfterOcr(story, textForExtraction, [mediaId]);
     } catch (err: unknown) {

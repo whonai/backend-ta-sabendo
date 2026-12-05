@@ -30,6 +30,7 @@ Regras:
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
 - title: português claro, SEM emojis e SEM hashtags; corrija erros óbvios de OCR em nomes (artistas, festas religiosas, locais).
+- Use APENAS o bloco "TEXTO OCR" (flyer/imagem). NÃO use @ do perfil, músicas citadas na legenda nem "ouça no Spotify" como artista, venue ou título.
 - Máximo 25 eventos.`;
 
 function stripJsonFence(raw: string): string {
@@ -93,14 +94,10 @@ export async function extractAgendaEventsWithGemini(
   if (context?.referenceIsoDate) {
     contextLines.push(`Data de referência do post: ${context.referenceIsoDate}`);
   }
-  if (context?.sourceUsername) {
-    contextLines.push(`Perfil Instagram (fonte): @${context.sourceUsername}`);
-  }
-
   const userBlock = [
     contextLines.join('\n'),
     '---',
-    'TEXTO OCR:',
+    'TEXTO OCR (flyer — única fonte para título, artistas, local e cidade):',
     ocrText.slice(0, 12_000),
   ]
     .filter(Boolean)

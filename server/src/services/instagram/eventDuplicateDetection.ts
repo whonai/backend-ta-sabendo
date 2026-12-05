@@ -1,5 +1,6 @@
 import EventModel from '../../models/event';
-import { normalizeHm } from '../../utils/eventSchedule';
+import { bahiaYmdHmToStartDate } from '../../utils/eventsIngestSchedule';
+import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 
 function normalizeTitle(title: string): string {
   return title
@@ -16,16 +17,30 @@ export type DuplicateCheckResult = {
   existingEventId?: string;
 };
 
+const ACTIVE_STATUSES = ['pending', 'published', 'unconfirmed', 'confirmed', 'high_confidence', 'active'];
+
 export async function findLikelyDuplicateEvent(params: {
-  venueId: string;
+  venueId?: string;
   title: string | null;
   date: string | null;
   startTime: string | null;
   venueName?: string | null;
   neighborhood?: string | null;
+  externalId?: string;
 }): Promise<DuplicateCheckResult> {
-  const { venueId, title, date, startTime, venueName, neighborhood } = params;
-  if (!date || !venueId) {
+  const { title, date, startTime, venueName, neighborhood, externalId } = params;
+  if (externalId) {
+    const existing = await EventModel.findOne({
+      source: 'instagram',
+      externalId,
+      status: { $in: ACTIVE_STATUSES },
+    }).lean();
+    if (existing) {
+      return { isLikelyDuplicate: true, existingEventId: String((existing as { id: string }).id) };
+    }
+  }
+
+  if (!date) {
     return { isLikelyDuplicate: false };
   }
 
@@ -38,14 +53,20 @@ export async function findLikelyDuplicateEvent(params: {
     return { isLikelyDuplicate: false };
   }
 
-  const query: Record<string, unknown> = {
-    venueId,
-    date,
-    status: { $in: ['pending', 'published', 'unconfirmed', 'confirmed', 'high_confidence'] },
-  };
-  if (normTime) {
-    query.startTime = normTime;
+  let startWindow: { $gte: Date; $lt: Date } | undefined;
+  if (isValidYmd(date) && normTime) {
+    const start = bahiaYmdHmToStartDate(date, normTime);
+    startWindow = {
+      $gte: new Date(start.getTime() - 30 * 60 * 1000),
+      $lt: new Date(start.getTime() + 30 * 60 * 1000),
+    };
   }
+
+  const query: Record<string, unknown> = {
+    source: 'instagram',
+    status: { $in: ACTIVE_STATUSES },
+    $or: [{ date }, ...(startWindow ? [{ startDate: startWindow }] : [])],
+  };
 
   const candidates = await EventModel.find(query).lean();
 

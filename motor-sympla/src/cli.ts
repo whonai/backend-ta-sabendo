@@ -40,8 +40,9 @@ async function main(): Promise<void> {
         ? `filtro data ${result.filterFromYmd} → ${result.filterToYmd}`
         : 'sem filtro env (curadoria padrão ativa)';
     console.log(`[motor-sympla] ${filterLabel}`);
+    const skippedFresh = result.eventPagesSkippedFreshMongo ?? 0;
     console.log(
-      `[motor-sympla] Listagem: ${result.eventLinksFound} links | Lidos: ${result.eventsParsed ?? 0} | Salvos: ${result.eventsScraped} | Ignorados: ${result.eventsSkippedFilter ?? 0}`
+      `[motor-sympla] Listagem: ${result.eventLinksFound} links | Lidos: ${result.eventsParsed ?? 0} | Salvos: ${result.eventsScraped} | Ignorados: ${result.eventsSkippedFilter ?? 0}${skippedFresh > 0 ? ` | Pulados Mongo <24h: ${skippedFresh}` : ''}`
     );
     console.log(`[motor-sympla] Arquivo: ${result.outputFile}`);
 

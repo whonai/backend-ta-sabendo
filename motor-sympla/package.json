@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.json",
     "collect": "node dist/cli.js",
     "precollect": "npm run build",
-    "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js dist/symplaAppCategory.test.js dist/symplaAppCuration.test.js dist/symplaCircuitBreaker.test.js dist/symplaApiEventParser.test.js dist/symplaListingIngest.test.js dist/symplaListingEarlyStop.test.js"
+    "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js dist/symplaAppCategory.test.js dist/symplaAppCuration.test.js dist/symplaCircuitBreaker.test.js dist/symplaApiEventParser.test.js dist/symplaListingIngest.test.js dist/symplaListingEarlyStop.test.js dist/eventsCollectionSchema.test.js dist/symplaMongoFreshSkip.test.js"
   },
   "dependencies": {
     "@types/node": "^20.17.10",

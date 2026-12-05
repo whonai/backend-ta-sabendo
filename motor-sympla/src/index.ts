@@ -10,8 +10,10 @@ export { saveEvents, dedupeSymplaEventsByExternalId, defaultOutputPath } from '.
 export {
   upsertSymplaEventsToMongo,
   ensureSymplaEventsIndexes,
+  ensureScraperRunsIndexes,
   symplaEventToEventsCollectionDoc,
 } from './saveSymplaEventsMongo.js';
+export { enrichSymplaEventGeo } from './symplaGeocodeEnrich.js';
 export { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 export type { SymplaAppCategory } from './symplaAppCategory.js';
 export {
@@ -28,7 +30,16 @@ export {
   resolveCitySlugsForTier,
   resolveMaxEventPagesForTier,
 } from './cities.js';
-export { computeSymplaEventExpiresAt } from './saveSymplaEventsMongo.js';
+export {
+  computeSymplaEventExpiresAt,
+  bahiaYmdHmToStartDate,
+  computeExpiresAtFromStart,
+  extractCitySlugFromAddressOrText,
+  municipalityToCitySlug,
+  legacyUnsetPayload,
+  EVENTS_INGEST_LEGACY_UNSET,
+} from './eventsCollectionSchema.js';
+export type { IngestEventsCollectionDoc } from './eventsCollectionSchema.js';
 export {
   resolveSymplaListingWeekDateWindow,
   eventStartWithinListingWeekWindow,
@@ -47,3 +58,8 @@ export {
   isSymplaEventRequestUrl,
 } from './symplaUrl.js';
 export { jitterSleep, SYMPLA_CITY_SWITCH_DELAY_MS } from './symplaCrawlDelays.js';
+export {
+  findRecentlyUpdatedSymplaExternalIds,
+  symplaEventUpdatedAtMs,
+  SYMPPLA_MONGO_FRESH_WINDOW_MS,
+} from './symplaMongoFreshSkip.js';

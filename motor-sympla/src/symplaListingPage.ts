@@ -128,7 +128,7 @@ export type ScrollSymplaListingOptions = {
   onListingEvents?: (events: NormalizedSymplaEvent[]) => void;
 };
 
-/** Scroll da listagem com early stop (3 eventos seguidos após a janela de 7 dias). */
+/** Scroll da listagem com early stop (12 eventos seguidos fora da janela, após 1º pass). */
 export async function scrollSymplaListingWithEarlyStop(
   page: Page,
   options: ScrollSymplaListingOptions
@@ -136,6 +136,10 @@ export async function scrollSymplaListingWithEarlyStop(
   let lastCount = 0;
   for (let scroll = 0; scroll < options.maxScrolls; scroll += 1) {
     if (options.earlyStop.tripped) break;
+
+    if (scroll >= 1) {
+      options.earlyStop.enableAfterFirstListingPass();
+    }
 
     await page.evaluate(async () => {
       const step = Math.max(320, window.innerHeight * 0.7);

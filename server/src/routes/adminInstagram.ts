@@ -6,7 +6,13 @@ import MonitoredInstagramProfileModel from '../models/monitoredInstagramProfile'
 import VenueModel from '../models/venue';
 import { toAdminPendingEventListItem, toAppEvent } from '../mappers';
 import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
-import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
+import { bahiaYmdHmToStartDate } from '../utils/eventsIngestSchedule';
+import {
+  dayLabelForEvent,
+  ensureEventScheduleFields,
+  formatYmdInBahia,
+  isValidYmd,
+} from '../utils/eventSchedule';
 import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
@@ -30,7 +36,7 @@ router.get('/events/pending', async (req, res) => {
   });
   const filter = { status: 'pending' as const };
   const [rows, total] = await Promise.all([
-    EventModel.find(filter).sort({ detectedAt: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
+    EventModel.find(filter).sort({ startDate: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
     EventModel.countDocuments(filter),
   ]);
   res.json({
@@ -240,6 +246,9 @@ router.patch('/events/:id', async (req, res) => {
     Object.assign(patch, schedule);
     if (body.date && !body.dayLabel) {
       patch.dayLabel = dayLabelForEvent(schedule.date, new Date());
+    }
+    if (isValidYmd(schedule.date)) {
+      patch.startDate = bahiaYmdHmToStartDate(schedule.date, schedule.startTime || '20:00');
     }
   }
 

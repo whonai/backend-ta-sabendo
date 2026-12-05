@@ -2,6 +2,7 @@ import EventModel from '../../models/event';
 import InstagramStoryModel from '../../models/instagramStory';
 import { formatYmdInBahia } from '../../utils/eventSchedule';
 import { canRevertEventToPending } from '../eventRevertToPending';
+import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
 
 export type InstagramSourceEventSnapshotItem = {
   id: string;
@@ -60,13 +61,20 @@ export async function findInstagramSourceEventsForDay(
     .map((r) => String((r as Record<string, unknown>).instagramMediaId || ''))
     .filter(Boolean);
 
+  const externalIds = mediaIds.map((id) => instagramExternalIdFromMediaId(id));
   const sourceFilter =
-    mediaIds.length > 0
-      ? { $or: [{ sourceInstagramUsername: username }, { sourceMediaId: { $in: mediaIds } }] }
-      : { sourceInstagramUsername: username };
+    externalIds.length > 0
+      ? {
+          $or: [
+            { externalId: { $in: externalIds } },
+            { sourceMediaId: { $in: mediaIds } },
+            { sourceInstagramUsername: username },
+          ],
+        }
+      : { source: 'instagram' };
 
   const rows = await EventModel.find(sourceFilter)
-    .sort({ detectedAt: -1, createdAt: -1 })
+    .sort({ createdAt: -1, startDate: -1 })
     .limit(80)
     .lean();
 
@@ -76,8 +84,7 @@ export async function findInstagramSourceEventsForDay(
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
     const createdAt = row.createdAt as string | undefined;
-    const detectedAt = row.detectedAt as string | undefined;
-    if (!isOnDay(createdAt, dayYmd) && !isOnDay(detectedAt, dayYmd)) continue;
+    if (!isOnDay(createdAt, dayYmd)) continue;
 
     const status = String(row.status || '');
     const id = String(row.id || '');

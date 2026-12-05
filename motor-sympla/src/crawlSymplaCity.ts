@@ -16,7 +16,10 @@ import {
   loadSymplaCityListing,
   scrollSymplaListingWithEarlyStop,
 } from './symplaListingPage.js';
-import { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
+import {
+  SymplaListingEarlyStop,
+  SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE,
+} from './symplaListingEarlyStop.js';
 import { sortSymplaEventsByStartDate } from './symplaApiEventParser.js';
 import { mergeSymplaListingEventIntoCatalog } from './symplaListingIngest.js';
 import { buildSymplaLaunchOptions } from './symplaLaunchContext.js';
@@ -43,8 +46,9 @@ import {
   SYMPLA_LISTING_PAGE_DELAY_MS,
 } from './symplaCrawlDelays.js';
 import { resolveMaxEventPagesForTier } from './cities.js';
+import { findRecentlyUpdatedSymplaExternalIds } from './symplaMongoFreshSkip.js';
 
-export const DEFAULT_MAX_EVENT_PAGES = 3;
+export const DEFAULT_MAX_EVENT_PAGES = 6;
 
 export function resolveMaxEventPagesFromEnv(env: NodeJS.ProcessEnv = process.env): number {
   const maxRaw = env.SYMPPLA_MAX_EVENTS?.trim();
@@ -168,6 +172,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   let eventLinksFound = 0;
   let eventsParsed = 0;
   let eventsSkippedFilter = 0;
+  let eventPagesSkippedFreshMongo = 0;
   const runStartedAt = new Date().toISOString();
 
   const config = Configuration.getGlobalConfig();
@@ -295,7 +300,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         });
         if (listingEarlyStop.tripped) {
           log.info(
-            `[Sympla early stop] 3 eventos seguidos após ${listingDateWindow.toYmd} — parando listagem.`
+            `[Sympla early stop] ${SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE} eventos seguidos após ${listingDateWindow.toYmd} — parando listagem.`
           );
         }
 
@@ -310,12 +315,6 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           const id = symplaExternalIdFromUrl(url);
           return !id || !listingRejectedIds.has(id);
         });
-
-        for (const ev of apiEventsById.values()) {
-          if (!isSymplaApiEventDetailComplete(ev)) continue;
-          await acceptSymplaEvent(runtime, ev);
-        }
-        syncCounters();
 
         if (!listingEarlyStop.tripped && uniqueUrls.length === 0 && maxEventPages > 5) {
           log.warning(
@@ -355,6 +354,32 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           });
         }
 
+        const listingExternalIds = [
+          ...new Set(
+            [
+              ...uniqueUrls.map((url) => symplaExternalIdFromUrl(url)),
+              ...apiEventsById.keys(),
+            ].filter((id): id is string => Boolean(id))
+          ),
+        ];
+
+        const freshMongoIds = await findRecentlyUpdatedSymplaExternalIds(listingExternalIds, {
+          onWarning: (message) => log.warning(message),
+        });
+
+        if (freshMongoIds.size > 0) {
+          log.info(
+            `[Sympla Mongo] ${freshMongoIds.size} external_id(s) atualizados nas últimas 24h — pulando scrape de página individual.`
+          );
+        }
+
+        for (const ev of apiEventsById.values()) {
+          if (!isSymplaApiEventDetailComplete(ev)) continue;
+          if (freshMongoIds.has(ev.external_id)) continue;
+          await acceptSymplaEvent(runtime, ev);
+        }
+        syncCounters();
+
         eventLinksFound = uniqueUrls.length;
         if (eventLinksFound === 0) {
           log.warning(
@@ -372,16 +397,28 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         }
 
         const remainingEventPageSlots = Math.max(0, maxEventPages - collected.length);
+        let skippedFreshThisBatch = 0;
         const toEnqueue = uniqueUrls
           .filter((url) => {
             if (remainingEventPageSlots === 0) return false;
             const id = symplaExternalIdFromUrl(url);
             if (!id || collectedIds.has(id) || listingRejectedIds.has(id)) return false;
+            if (freshMongoIds.has(id)) {
+              skippedFreshThisBatch += 1;
+              return false;
+            }
             const fromApi = apiEventsById.get(id);
             if (fromApi && isSymplaApiEventDetailComplete(fromApi)) return false;
             return true;
           })
           .slice(0, remainingEventPageSlots);
+
+        eventPagesSkippedFreshMongo += skippedFreshThisBatch;
+        if (skippedFreshThisBatch > 0) {
+          log.info(
+            `[Sympla Mongo] ${skippedFreshThisBatch} link(s) de página individual ignorado(s) (já atualizados <24h).`
+          );
+        }
 
         if (toEnqueue.length > 0) {
           await enqueueLinks({
@@ -448,6 +485,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     eventsScraped: saved.count,
     eventsParsed,
     eventsSkippedFilter,
+    eventPagesSkippedFreshMongo,
     circuitBreakerTripped: circuitBreaker.tripped,
     filterFromYmd: filterMode.filterByDate ? filterMode.window.fromYmd : undefined,
     filterToYmd: filterMode.filterByDate ? filterMode.window.toYmd : undefined,

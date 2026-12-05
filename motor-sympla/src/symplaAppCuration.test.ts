@@ -44,3 +44,30 @@ test('rejeita religiao e workshop', () => {
 test('rejeita online', () => {
   assert.equal(rejectSymplaEventForAppCuration(base({ is_online: true })), 'online_event');
 });
+
+test('aceita show com categoria fora da antiga whitelist', () => {
+  assert.equal(
+    rejectSymplaEventForAppCuration(
+      base({
+        title: 'MARIA RITA: REDESCOBRIR VOL.2',
+        sympla_category: 'Música ao vivo',
+      })
+    ),
+    null
+  );
+  assert.equal(
+    rejectSymplaEventForAppCuration(
+      base({
+        title: "Harry's Club - Forever Young Party",
+        sympla_category: null,
+      })
+    ),
+    null
+  );
+  assert.equal(
+    rejectSymplaEventForAppCuration(
+      base({ title: 'Espetáculo Teatral', sympla_category: 'Entretenimento' })
+    ),
+    null
+  );
+});

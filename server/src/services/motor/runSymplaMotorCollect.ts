@@ -18,10 +18,18 @@ export type RunSymplaMotorCollectResult = {
   eventsScraped: number;
   outputFile: string;
   events: SymplaMotorNormalizedEvent[];
-  mongo: { upserted: number; modified: number; matched: number };
+  mongo: {
+    upserted: number;
+    modified: number;
+    matched: number;
+    savedPublished: number;
+    savedPendingLocation: number;
+  };
   motorMirror?: { upserted: number; matched: number };
   circuitBreakerTripped?: boolean;
   listingEarlyStop?: boolean;
+  eventsSkippedFilter?: number;
+  eventPagesSkippedFreshMongo?: number;
 };
 
 export type RunSymplaMotorCollectBatchSummary = {
@@ -53,7 +61,13 @@ export async function runSymplaMotorCollect(
   const mongo =
     crawl.events.length > 0
       ? await motor.upsertSymplaEventsToMongo(crawl.events)
-      : { upserted: 0, modified: 0, matched: 0 };
+      : {
+          upserted: 0,
+          modified: 0,
+          matched: 0,
+          savedPublished: 0,
+          savedPendingLocation: 0,
+        };
 
   let motorMirror: { upserted: number; matched: number } | undefined;
   if (params.persistMotorMirror) {
@@ -89,6 +103,8 @@ export async function runSymplaMotorCollect(
     motorMirror,
     circuitBreakerTripped: crawl.circuitBreakerTripped,
     listingEarlyStop: crawl.listingEarlyStop,
+    eventsSkippedFilter: crawl.eventsSkippedFilter,
+    eventPagesSkippedFreshMongo: crawl.eventPagesSkippedFreshMongo,
   };
 }
 
