@@ -10,6 +10,7 @@
     "start": "npm run db:up && cd server && npm run dev",
     "start:server": "cd server && npm run dev",
     "build:server": "cd server && npm ci && npm run build",
+    "migrate:normalize-events": "cd server && npm run migrate:normalize-events",
     "start:prod": "cd server && npm start",
     "build": "nest build",
     "prisma:generate": "prisma generate",
