@@ -1,5 +1,6 @@
 import { geminiGenerateContent, extractGeminiResponseText } from '../vision/geminiGenerateContent';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
+import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 
 export type ParsedAgendaEvent = {
   title: string;
@@ -28,6 +29,7 @@ Regras:
 - Inclua trecho de endereço/bairro quando existir no texto.
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
+- title: português claro, SEM emojis e SEM hashtags; corrija erros óbvios de OCR em nomes (artistas, festas religiosas, locais).
 - Máximo 25 eventos.`;
 
 function stripJsonFence(raw: string): string {
@@ -70,7 +72,7 @@ function parseAgendaPayload(raw: string): ParsedAgendaEvent[] {
     if (typeof r.price === 'number' && Number.isFinite(r.price)) price = r.price;
 
     out.push({
-      title: title.slice(0, 200),
+      title: sanitizeEventTitle(title.slice(0, 200)),
       date,
       startTime,
       venueName: venueName || null,

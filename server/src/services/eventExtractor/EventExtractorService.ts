@@ -1,4 +1,5 @@
 import { EventExtractionResult, ExtractedEventDraft } from '../../instagram/types';
+import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import { addDaysToYmd, formatYmdInBahia } from '../../utils/eventSchedule';
 
 const EVENT_KEYWORDS = [
@@ -341,7 +342,7 @@ export class EventExtractorService {
     const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     const artists = extractArtists(text);
     const rawTitle = guessTitle(lines);
-    const title = buildEventTitle(artists, rawTitle);
+    const title = sanitizeEventTitle(buildEventTitle(artists, rawTitle) || 'Evento (revisar)');
     const { date, ambiguous } = parseDateYmd(text, referenceDate);
     const startTime = parseTime(text);
     const price = parsePrice(text);

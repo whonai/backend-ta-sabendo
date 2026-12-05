@@ -20,6 +20,7 @@ import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 import { resolveEventVenueNameFromExtraction } from './flyerVenueDisplay';
+import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -103,9 +104,11 @@ export class StoryProcessingPipeline {
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
 
+    const title = sanitizeEventTitle(input.title || 'Evento (revisar)');
+
     const dup = await findLikelyDuplicateEvent({
       venueId: story.venueId,
-      title: input.title,
+      title,
       date: input.date,
       startTime: input.startTime,
       venueName: input.venueName,
@@ -114,7 +117,7 @@ export class StoryProcessingPipeline {
 
     if (dup.isLikelyDuplicate && dup.existingEventId) {
       // eslint-disable-next-line no-console
-      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId} (${input.title})`);
+      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId} (${title})`);
       return { kind: 'duplicate', eventId: dup.existingEventId };
     }
 
@@ -132,7 +135,7 @@ export class StoryProcessingPipeline {
     const doc: Record<string, unknown> = {
       id: eventId,
       status: 'pending',
-      title: input.title || 'Evento (revisar)',
+      title,
       description: input.description || textForExtraction.slice(0, 400),
       category: 'shows',
       venueId: story.venueId,

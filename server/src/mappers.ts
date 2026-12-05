@@ -17,6 +17,7 @@ import {
   isValidYmd,
   parseIsoToBahiaSchedule,
 } from './utils/eventSchedule';
+import { sanitizeEventTitle } from './utils/sanitizePublicEventText';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -130,7 +131,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
 
   return {
     id,
-    title: String(raw.title || 'Sem título'),
+    title: sanitizeEventTitle(String(raw.title || 'Sem título')),
     description: String(raw.description || ''),
     category,
     venueName: String(raw.venueName || ''),
@@ -200,7 +201,7 @@ export function toAdminPendingEventListItem(
   return {
     id: String(raw.id || ''),
     status: 'pending',
-    title: String(raw.title || 'Sem título'),
+    title: sanitizeEventTitle(String(raw.title || 'Sem título')),
     description: String(raw.description || '').slice(0, 280),
     category,
     venueId: raw.venueId as string | undefined,
