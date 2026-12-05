@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
 import { toAppEvent } from '../mappers';
 import { extractFlyerEventsWithGemini } from '../services/eventExtractor/geminiFlyerFieldExtraction';
-import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
+import { buildFlyerIaGeoPreview, resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import {
   buildFlyerIaEventsCollectionDoc,
   flyerIaMongoUpsert,
@@ -115,7 +115,7 @@ router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
           found: false,
         };
       } else {
-        const geo = await resolveFlyerIaGeo({
+        const geo = buildFlyerIaGeoPreview({
           suggestedAddress: extracted.suggestedAddress,
           venueName: extracted.venueName,
           neighborhood: extracted.neighborhood,
@@ -168,9 +168,15 @@ router.post('/events/publish-flyer', async (req, res) => {
     let geoPrecision = body.geoPrecision;
     let address = body.address?.trim();
 
+    const confidentPin =
+      body.geoPrecision === 'exact' ||
+      body.geoPrecision === 'approximate' ||
+      body.geoPrecision === 'neighborhood';
+
     const needsGeo =
       !body.isOnline &&
-      (lat == null ||
+      (!confidentPin ||
+        lat == null ||
         lng == null ||
         !Number.isFinite(lat) ||
         !Number.isFinite(lng));

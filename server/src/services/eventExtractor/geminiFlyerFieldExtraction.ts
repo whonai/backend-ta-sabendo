@@ -203,6 +203,7 @@ export async function extractFlyerEventsWithGemini(input: {
   parts.push({ inline_data: { mime_type: mimeType, data: base64 } });
 
   const payload = await geminiGenerateContent(parts, {
+    throttleMode: 'interactive',
     generationConfig: {
       temperature: 0.12,
       maxOutputTokens: 4096,

@@ -31,9 +31,15 @@ export type GeminiGenerationConfig = {
   responseSchema?: Record<string, unknown>;
 };
 
+export type GeminiGenerateContentOptions = {
+  generationConfig?: GeminiGenerationConfig;
+  /** Coleta Instagram: fila ~5,5s. Flyer IA manual: sem espera artificial. */
+  throttleMode?: 'batch' | 'interactive';
+};
+
 export async function geminiGenerateContent(
   parts: object[],
-  options?: { generationConfig?: GeminiGenerationConfig }
+  options?: GeminiGenerateContentOptions
 ): Promise<unknown> {
   assertGeminiReadyForVision();
   const apiKey = getGeminiApiKey()!;
@@ -55,7 +61,9 @@ export async function geminiGenerateContent(
   const MAX_NETWORK_ATTEMPTS = 3;
 
   const attempt = async (): Promise<Response> => {
-    await waitGeminiVisionSlot();
+    if (options?.throttleMode !== 'interactive') {
+      await waitGeminiVisionSlot();
+    }
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT_MS);
     try {

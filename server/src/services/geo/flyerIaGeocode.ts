@@ -88,6 +88,38 @@ export function buildFlyerIaGeocodeCascade(input: {
   return steps;
 }
 
+/** Resposta imediata na extração — pin refinado na publicação. */
+export function buildFlyerIaGeoPreview(input: {
+  suggestedAddress?: string;
+  venueName: string;
+  neighborhood?: string;
+  city: string;
+  state: string;
+}): FlyerIaResolvedGeo {
+  const city = input.city.trim() || 'Feira de Santana';
+  const state = input.state.trim().toUpperCase().slice(0, 2) || 'BA';
+  const citySlug = municipalityToCitySlug(city, state);
+  const target = cityGeoTargetFromSlug(citySlug);
+  const suburb = (input.neighborhood || '').trim();
+  const venue = (input.venueName || '').trim();
+  const suggested = (input.suggestedAddress || '').trim();
+
+  return {
+    lat: target.centerLat,
+    lng: target.centerLng,
+    geoPrecision: 'city_center',
+    citySlug,
+    location: { type: 'Point', coordinates: [target.centerLng, target.centerLat] },
+    resolvedAddress: formatResolvedAddress({
+      suggestedAddress: suggested,
+      venueName: venue,
+      neighborhood: suburb,
+      city: target.cityName,
+      state: target.stateCode,
+    }),
+  };
+}
+
 export async function resolveFlyerIaGeo(input: {
   suggestedAddress?: string;
   venueName: string;
