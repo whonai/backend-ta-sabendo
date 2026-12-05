@@ -82,11 +82,24 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
   };
 }
 
+const SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
+
 export async function ensureSymplaEventsIndexes(client: MongoClient, dbName: string): Promise<void> {
   const col = client.db(dbName).collection('events');
+
+  try {
+    await col.dropIndex(SOURCE_EXTERNAL_ID_INDEX);
+  } catch {
+    /* índice antigo inexistente ou nome diferente — segue */
+  }
+
   await col.createIndex(
     { source: 1, external_id: 1 },
-    { unique: true, name: 'events_source_external_id_unique' }
+    {
+      unique: true,
+      name: SOURCE_EXTERNAL_ID_INDEX,
+      partialFilterExpression: { external_id: { $type: 'string' } },
+    }
   );
   await col.createIndex({ location: '2dsphere' }, { name: 'events_location_2dsphere', sparse: true });
 }
