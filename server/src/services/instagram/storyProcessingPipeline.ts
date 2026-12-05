@@ -41,6 +41,8 @@ export type StoryPipelineInput = {
   permalink?: string;
   /** Reels: frame de agenda já extraído do vídeo (pula download da thumbnail). */
   prefetchedLocalImagePath?: string;
+  /** Reels: vários quadros informativos do mesmo vídeo → 1 OCR Gemini. */
+  prefetchedLocalImagePaths?: string[];
 };
 
 export class StoryProcessingPipeline {
@@ -479,6 +481,7 @@ export class StoryProcessingPipeline {
         if (this.ocr.extractTextFromImages) {
           return this.ocr.extractTextFromImages(localPaths, {
             captionHint: primary.captionHint,
+            multiImageKind: 'carousel',
           });
         }
         return this.ocr.extractTextFromImage(localPaths[0]);
@@ -546,10 +549,18 @@ export class StoryProcessingPipeline {
     const ext = story.mediaType === 'video' ? 'jpg' : 'jpg';
     const localPath = path.join(this.mediaDir(), story.username, `${mediaId}.${ext}`);
 
+    const prefetchedFrames = [
+      ...(story.prefetchedLocalImagePaths?.length
+        ? story.prefetchedLocalImagePaths
+        : story.prefetchedLocalImagePath
+          ? [story.prefetchedLocalImagePath]
+          : []),
+    ];
+
     try {
       await ensureDir(path.dirname(localPath));
-      if (story.prefetchedLocalImagePath) {
-        await fs.copyFile(story.prefetchedLocalImagePath, localPath);
+      if (prefetchedFrames.length > 0) {
+        await fs.copyFile(prefetchedFrames[0], localPath);
       } else {
         await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
       }
@@ -558,10 +569,21 @@ export class StoryProcessingPipeline {
       const { size: bytes } = await fs.stat(localPath);
       // eslint-disable-next-line no-console
       console.log(
-        `[OCR] Mídia salva ${localPath} (${bytes} bytes) story=${mediaId} @${story.username}`
+        `[OCR] Mídia salva ${localPath} (${bytes} bytes) story=${mediaId} @${story.username}` +
+          (prefetchedFrames.length > 1 ? ` · ${prefetchedFrames.length} frames do reel` : '')
       );
 
-      const ocrResult = await withRetry(() => this.ocr.extractTextFromImage(localPath), {
+      const runOcr = () => {
+        if (prefetchedFrames.length > 1 && this.ocr.extractTextFromImages) {
+          return this.ocr.extractTextFromImages(prefetchedFrames, {
+            captionHint: story.captionHint,
+            multiImageKind: 'reel',
+          });
+        }
+        return this.ocr.extractTextFromImage(prefetchedFrames[0] ?? localPath);
+      };
+
+      const ocrResult = await withRetry(runOcr, {
         maxAttempts: 2,
       });
       const preview = ocrResult.text.replace(/\s+/g, ' ').trim().slice(0, 120);

@@ -6,6 +6,9 @@ import { downloadToFile, ensureDir } from '../../utils/mediaDownload';
 import { buildReelFrameTimestamps } from './reelFrameSampling';
 
 const DEFAULT_REEL_FRAME_SAMPLE_COUNT = 12;
+const DEFAULT_REEL_FRAME_TOP_COUNT = 3;
+const DEFAULT_REEL_FRAME_MIN_SCORE_RATIO = 0.72;
+const DEFAULT_REEL_FRAME_MIN_INDEX_GAP = 2;
 const DEFAULT_REEL_MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const DEFAULT_REEL_FRAME_EDGE_PX = 720;
 
@@ -17,6 +20,10 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
 
 export function reelFrameSampleCount(): number {
   return envInt('REEL_FRAME_SAMPLE_COUNT', DEFAULT_REEL_FRAME_SAMPLE_COUNT, 4, 24);
+}
+
+export function reelFrameTopCount(): number {
+  return envInt('REEL_FRAME_TOP_COUNT', DEFAULT_REEL_FRAME_TOP_COUNT, 1, 6);
 }
 
 export function reelMaxVideoBytes(): number {
@@ -109,32 +116,89 @@ export async function scoreAgendaFrameCandidate(imagePath: string): Promise<numb
   return stdev * 1.4 + edgeNorm * 40;
 }
 
-export async function pickBestAgendaFramePath(framePaths: string[]): Promise<string | undefined> {
-  const existing = (
-    await Promise.all(
-      framePaths.map(async (p) => {
-        try {
-          await fs.access(p);
-          return p;
-        } catch {
-          return null;
-        }
-      })
-    )
-  ).filter((p): p is string => p != null);
+type ScoredFrame = { path: string; index: number; timestampSec: number; score: number };
 
-  if (existing.length === 0) return undefined;
-
-  let bestPath = existing[0];
-  let bestScore = -1;
-  for (const candidate of existing) {
-    const score = await scoreAgendaFrameCandidate(candidate);
-    if (score > bestScore) {
-      bestScore = score;
-      bestPath = candidate;
+async function scoreExistingFrames(
+  framePaths: string[],
+  timestamps: number[]
+): Promise<ScoredFrame[]> {
+  const scored: ScoredFrame[] = [];
+  for (let i = 0; i < framePaths.length; i += 1) {
+    const p = framePaths[i];
+    try {
+      await fs.access(p);
+      const score = await scoreAgendaFrameCandidate(p);
+      scored.push({ path: p, index: i, timestampSec: timestamps[i] ?? 0, score });
+    } catch {
+      /* frame ausente */
     }
   }
-  return bestPath;
+  return scored;
+}
+
+/** Mantém o frame com maior score de “flyer/agenda”. */
+export async function pickBestAgendaFramePath(framePaths: string[]): Promise<string | undefined> {
+  const timestamps = framePaths.map((_, i) => i);
+  const scored = await scoreExistingFrames(framePaths, timestamps);
+  if (scored.length === 0) return undefined;
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].path;
+}
+
+export type TopAgendaFramesPick = {
+  framePaths: string[];
+  pickedTimestampSecs: number[];
+  sampledFrameCount: number;
+};
+
+/**
+ * Escolhe até N frames informativos (texto denso), espaçados no tempo — não só o melhor quadro.
+ */
+export async function pickTopAgendaFramePaths(
+  framePaths: string[],
+  timestamps: number[]
+): Promise<TopAgendaFramesPick> {
+  const maxFrames = reelFrameTopCount();
+  const minRatio = envInt(
+    'REEL_FRAME_MIN_SCORE_RATIO',
+    Math.round(DEFAULT_REEL_FRAME_MIN_SCORE_RATIO * 100),
+    50,
+    95
+  );
+  const minScoreRatio = minRatio / 100;
+  const minIndexGap = envInt(
+    'REEL_FRAME_MIN_INDEX_GAP',
+    DEFAULT_REEL_FRAME_MIN_INDEX_GAP,
+    1,
+    8
+  );
+
+  const scored = await scoreExistingFrames(framePaths, timestamps);
+  if (scored.length === 0) {
+    return { framePaths: [], pickedTimestampSecs: [], sampledFrameCount: framePaths.length };
+  }
+
+  const byScore = [...scored].sort((a, b) => b.score - a.score);
+  const bestScore = byScore[0].score;
+  const minScore = bestScore * minScoreRatio;
+
+  const picked: ScoredFrame[] = [];
+  for (const cand of byScore) {
+    if (cand.score < minScore) continue;
+    if (picked.some((p) => Math.abs(p.index - cand.index) < minIndexGap)) continue;
+    picked.push(cand);
+    if (picked.length >= maxFrames) break;
+  }
+  if (picked.length === 0) {
+    picked.push(byScore[0]);
+  }
+
+  picked.sort((a, b) => a.index - b.index);
+  return {
+    framePaths: picked.map((p) => p.path),
+    pickedTimestampSecs: picked.map((p) => p.timestampSec),
+    sampledFrameCount: framePaths.length,
+  };
 }
 
 async function extractFrameAtTimestamp(
@@ -160,14 +224,14 @@ async function extractFrameAtTimestamp(
   ]);
 }
 
-export type ReelAgendaFrameResult = {
+export type ReelAgendaFrameResult = TopAgendaFramesPick & {
+  /** @deprecated use framePaths[0] */
   framePath: string;
-  sampledFrameCount: number;
   pickedTimestampSec?: number;
 };
 
 /**
- * Baixa o vídeo do reel, amostra frames e escolhe o que mais parece flyer/agenda (texto denso).
+ * Baixa o vídeo do reel, amostra frames e escolhe até N quadros com texto (flyer/agenda).
  */
 export async function extractAgendaFrameFromReelVideo(
   videoUrl: string,
@@ -196,15 +260,14 @@ export async function extractAgendaFrameFromReelVideo(
     framePaths.push(framePath);
   }
 
-  const best = await pickBestAgendaFramePath(framePaths);
-  if (!best) {
+  const pick = await pickTopAgendaFramePaths(framePaths, timestamps);
+  if (pick.framePaths.length === 0) {
     throw new Error('Não foi possível extrair frames do vídeo do reel (ffmpeg).');
   }
 
-  const pickedIndex = framePaths.indexOf(best);
   return {
-    framePath: best,
-    sampledFrameCount: framePaths.length,
-    pickedTimestampSec: pickedIndex >= 0 ? timestamps[pickedIndex] : undefined,
+    ...pick,
+    framePath: pick.framePaths[0],
+    pickedTimestampSec: pick.pickedTimestampSecs[0],
   };
 }

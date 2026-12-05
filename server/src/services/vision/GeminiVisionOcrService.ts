@@ -16,11 +16,21 @@ const VISION_CAROUSEL_PROMPT = [
   'Leia todas na ordem e una o texto em uma única transcrição coerente.',
 ].join(' ');
 
+const VISION_REEL_FRAMES_PROMPT = [
+  VISION_TRANSCRIPTION_PROMPT,
+  'As imagens seguintes são quadros diferentes do MESMO reel (vídeo do Instagram), em ordem cronológica.',
+  'Alguns quadros podem repetir informação — una todo o texto visível sem duplicar linhas idênticas.',
+].join(' ');
+
 async function buildInlineParts(
   imagePaths: string[],
-  captionHint?: string
+  options?: { captionHint?: string; multiImageKind?: 'carousel' | 'reel' }
 ): Promise<object[]> {
-  const prompt = imagePaths.length > 1 ? VISION_CAROUSEL_PROMPT : VISION_TRANSCRIPTION_PROMPT;
+  const captionHint = options?.captionHint;
+  let prompt = VISION_TRANSCRIPTION_PROMPT;
+  if (imagePaths.length > 1) {
+    prompt = options?.multiImageKind === 'reel' ? VISION_REEL_FRAMES_PROMPT : VISION_CAROUSEL_PROMPT;
+  }
   const parts: object[] = [{ text: prompt }];
   if (captionHint?.trim()) {
     parts.push({
@@ -42,7 +52,7 @@ export class GeminiVisionOcrService implements OcrService {
 
   async extractTextFromImages(
     imagePaths: string[],
-    options?: { captionHint?: string }
+    options?: { captionHint?: string; multiImageKind?: 'carousel' | 'reel' }
   ): Promise<OcrResult> {
     if (imagePaths.length === 0) {
       throw new Error('extractTextFromImages: nenhuma imagem');
@@ -51,7 +61,7 @@ export class GeminiVisionOcrService implements OcrService {
     const normalized = imagePaths.map((p) =>
       path.isAbsolute(p) ? p : path.resolve(p)
     );
-    const parts = await buildInlineParts(normalized, options?.captionHint);
+    const parts = await buildInlineParts(normalized, options);
     const data = await geminiGenerateContent(parts);
     const extracted = extractGeminiResponseText(data);
     if (!extracted) {

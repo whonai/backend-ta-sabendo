@@ -116,6 +116,6 @@ export interface OcrService {
   /** Carrossel Apify: várias fotos do mesmo post em 1 requisição Gemini (ponto2). */
   extractTextFromImages?(
     imagePaths: string[],
-    options?: { captionHint?: string }
+    options?: { captionHint?: string; multiImageKind?: 'carousel' | 'reel' }
   ): Promise<OcrResult>;
 }

@@ -140,12 +140,15 @@ export class InstagramReelsApifyGeminiCollectService {
       try {
         const frame = await extractAgendaFrameFromReelVideo(reel.videoUrl, workDir);
         summary.reelsGemini!.reelsFrameExtracted += 1;
-        if (frame.pickedTimestampSec != null) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[Instagram][Reels] Frame agenda reel=${reel.mediaId} t≈${frame.pickedTimestampSec}s (${frame.sampledFrameCount} amostras)`
-          );
-        }
+        summary.reelsGemini!.reelsOcrImageCount += frame.framePaths.length;
+        const frameCount = frame.framePaths.length;
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Reels] Frames agenda reel=${reel.mediaId}: ${frameCount} quadro(s) de ${frame.sampledFrameCount} amostras` +
+            (frame.pickedTimestampSecs.length
+              ? ` (t≈${frame.pickedTimestampSecs.map((t) => t.toFixed(1)).join('s, ')}s)`
+              : '')
+        );
 
         const pipelineInput: StoryPipelineInput = {
           instagramMediaId: reel.mediaId,
@@ -157,7 +160,9 @@ export class InstagramReelsApifyGeminiCollectService {
           timestamp: reel.timestamp,
           captionHint: reel.caption,
           permalink: reel.permalink,
-          prefetchedLocalImagePath: frame.framePath,
+          prefetchedLocalImagePath: frame.framePaths[0],
+          prefetchedLocalImagePaths:
+            frame.framePaths.length > 1 ? frame.framePaths : undefined,
         };
 
         const outcome = await this.pipeline.processStoryRecord(pipelineInput);

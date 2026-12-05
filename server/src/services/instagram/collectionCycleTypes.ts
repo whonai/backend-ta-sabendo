@@ -11,6 +11,8 @@ export type ApifyGeminiReelsCollectMeta = {
   sourceUsername: string;
   reelsFromApi: number;
   reelsFrameExtracted: number;
+  /** Total de imagens enviadas ao Gemini (vários quadros por reel). */
+  reelsOcrImageCount: number;
   reelsSkippedAlreadyKnown: number;
   reelsSkippedNoVideo: number;
   reelsFrameExtractionErrors: number;
@@ -161,6 +163,7 @@ export function emptyApifyGeminiReelsCollectMeta(
     sourceUsername,
     reelsFromApi: 0,
     reelsFrameExtracted: 0,
+    reelsOcrImageCount: 0,
     reelsSkippedAlreadyKnown: 0,
     reelsSkippedNoVideo: 0,
     reelsFrameExtractionErrors: 0,
