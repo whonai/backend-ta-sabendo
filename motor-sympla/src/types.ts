@@ -1,3 +1,5 @@
+import type { SymplaAppCategory } from './symplaAppCategory.js';
+
 export type NormalizedSymplaEvent = {
   external_id: string;
   source: 'sympla';
@@ -8,8 +10,13 @@ export type NormalizedSymplaEvent = {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** GeoJSON order: [longitude, latitude] */
+  coordinates: [number, number] | null;
   image_url: string | null;
   is_free: boolean;
+  is_online: boolean;
+  sympla_category: string | null;
+  app_category: SymplaAppCategory;
   ticket_url: string;
   scraped_at: string;
   city_slug: string;
@@ -27,14 +34,12 @@ export type CrawlSymplaResult = {
   citySlug: string;
   listingUrl: string;
   eventLinksFound: number;
-  /** Eventos que passaram no filtro (data + festa) e foram salvos. */
   eventsScraped: number;
-  /** Páginas de evento lidas com sucesso antes do filtro. */
   eventsParsed?: number;
-  /** Descartados por data ou tipo (não festa). */
   eventsSkippedFilter?: number;
   filterFromYmd?: string;
   filterToYmd?: string;
   outputFile: string;
   events: NormalizedSymplaEvent[];
+  mongo?: { upserted: number; modified: number; matched: number };
 };

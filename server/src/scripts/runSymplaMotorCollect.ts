@@ -13,7 +13,7 @@ async function main(): Promise<void> {
     console.log(`[collect:sympla] cidade=${citySlug} maxEventPages=${maxEventPages}`);
     const result = await runSymplaMotorCollect({ citySlug, maxEventPages });
     console.log(
-      `[collect:sympla] links=${result.eventLinksFound} salvos=${result.eventsScraped} mongo upsert=${result.mongo.upserted} matched=${result.mongo.matched}`
+      `[collect:sympla] links=${result.eventLinksFound} salvos=${result.eventsScraped} events.upsert=${result.mongo.upserted} modified=${result.mongo.modified}`
     );
     console.log(`[collect:sympla] arquivo=${result.outputFile}`);
   } finally {

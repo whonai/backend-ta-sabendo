@@ -15,10 +15,11 @@
     "build": "tsc -p tsconfig.json",
     "collect": "node dist/cli.js",
     "precollect": "npm run build",
-    "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js"
+    "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js dist/symplaAppCategory.test.js"
   },
   "dependencies": {
     "crawlee": "^3.13.10",
+    "mongodb": "^6.12.0",
     "playwright": "^1.49.1"
   },
   "devDependencies": {

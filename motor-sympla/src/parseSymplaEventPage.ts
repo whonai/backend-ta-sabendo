@@ -1,8 +1,21 @@
 import type { Page } from 'playwright';
 import type { NormalizedSymplaEvent } from './types.js';
 import { symplaExternalIdFromUrl } from './symplaUrl.js';
+import { readSymplaCategoryFromDom } from './symplaDomCategory.js';
+import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+const EVENT_TYPES = new Set([
+  'Event',
+  'SocialEvent',
+  'MusicEvent',
+  'Festival',
+  'TheaterEvent',
+  'SportsEvent',
+  'EducationEvent',
+  'BusinessEvent',
+]);
 
 function findEventNode(data: JsonValue): Record<string, JsonValue> | null {
   if (data == null || typeof data !== 'object') return null;
@@ -20,7 +33,9 @@ function findEventNode(data: JsonValue): Record<string, JsonValue> | null {
   }
   const typeField = obj['@type'];
   const types = Array.isArray(typeField) ? typeField : typeField ? [typeField] : [];
-  if (types.some((t) => t === 'Event' || t === 'SocialEvent')) return obj;
+  for (const t of types) {
+    if (typeof t === 'string' && (EVENT_TYPES.has(t) || t.endsWith('Event'))) return obj;
+  }
   return null;
 }
 
@@ -73,17 +88,38 @@ function geoFromLocation(location: JsonValue | undefined): {
   return { lat: null, lng: null, venueName, address };
 }
 
-function priceIsFree(offers: JsonValue | undefined): boolean {
-  if (offers == null) return false;
+function lowestOfferPrice(offers: JsonValue | undefined): number | null {
+  if (offers == null) return null;
   const list = Array.isArray(offers) ? offers : [offers];
+  const prices: number[] = [];
   for (const item of list) {
     if (item == null || typeof item !== 'object' || Array.isArray(item)) continue;
     const o = item as Record<string, JsonValue>;
-    const price = o.price ?? o.lowPrice ?? o.highPrice;
-    if (price === 0 || price === '0') return true;
-    const num = typeof price === 'number' ? price : price != null ? Number(price) : NaN;
-    if (Number.isFinite(num) && num === 0) return true;
+    for (const key of ['price', 'lowPrice', 'highPrice'] as const) {
+      const p = o[key];
+      if (p === 0 || p === '0') prices.push(0);
+      else if (typeof p === 'number' && Number.isFinite(p)) prices.push(p);
+      else if (typeof p === 'string' && p.trim()) {
+        const n = Number(p);
+        if (Number.isFinite(n)) prices.push(n);
+      }
+    }
   }
+  if (!prices.length) return null;
+  return Math.min(...prices);
+}
+
+function isFreeFromOffers(offers: JsonValue | undefined): boolean {
+  const low = lowestOfferPrice(offers);
+  return low === 0;
+}
+
+function isOnlineFromJsonLd(jsonLd: Record<string, JsonValue> | null): boolean {
+  if (!jsonLd) return false;
+  const mode = asString(jsonLd.eventAttendanceMode) ?? '';
+  if (/OnlineEventAttendanceMode|online/i.test(mode)) return true;
+  const loc = jsonLd.location;
+  if (typeof loc === 'string' && /online/i.test(loc)) return true;
   return false;
 }
 
@@ -112,10 +148,12 @@ async function domFallback(page: Page): Promise<{
   end_date: string | null;
   venue_name: string | null;
   address: string | null;
+  is_online: boolean;
 }> {
   return page.evaluate(() => {
     const meta = (prop: string) =>
       document.querySelector(`meta[property="${prop}"]`)?.getAttribute('content')?.trim() || null;
+    const bodyText = document.body?.innerText ?? '';
     const title =
       document.querySelector('h1')?.textContent?.trim() ||
       meta('og:title') ||
@@ -134,6 +172,7 @@ async function domFallback(page: Page): Promise<{
       document.querySelector('[data-testid="event-location-address"]')?.textContent?.trim() ||
       document.querySelector('[class*="address"]')?.textContent?.trim() ||
       null;
+    const is_online = /evento\s*online|transmiss[aã]o\s*online|\bonline\b/i.test(bodyText.slice(0, 4000));
     return {
       title,
       image_url,
@@ -141,8 +180,15 @@ async function domFallback(page: Page): Promise<{
       end_date: datetimes[1] ?? null,
       venue_name,
       address,
+      is_online,
     };
   });
+}
+
+function toIsoDate(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toISOString();
 }
 
 export async function parseSymplaEventPage(
@@ -156,12 +202,17 @@ export async function parseSymplaEventPage(
 
   const jsonLd = await readJsonLdEvent(page);
   const dom = await domFallback(page);
+  const sympla_category = await readSymplaCategoryFromDom(page);
+  const app_category = mapSymplaCategoryToApp(sympla_category);
 
   const title = asString(jsonLd?.name) ?? dom.title;
-  const start_date = asString(jsonLd?.startDate) ?? dom.start_date;
-  if (!title || !start_date) return null;
+  const startRaw = asString(jsonLd?.startDate) ?? dom.start_date;
+  if (!title || !startRaw) return null;
 
-  const end_date = asString(jsonLd?.endDate) ?? dom.end_date;
+  const start_date = toIsoDate(startRaw);
+  const endRaw = asString(jsonLd?.endDate) ?? dom.end_date;
+  const end_date = endRaw ? toIsoDate(endRaw) : null;
+
   const imageFromLd = jsonLd?.image;
   let image_url: string | null = null;
   if (typeof imageFromLd === 'string') image_url = imageFromLd;
@@ -175,18 +226,26 @@ export async function parseSymplaEventPage(
   const venue_name = venueName ?? dom.venue_name;
   const addressFormatted = address ?? dom.address;
 
+  const is_online = isOnlineFromJsonLd(jsonLd) || dom.is_online;
+  const coordinates: [number, number] | null =
+    lat != null && lng != null ? [lng, lat] : null;
+
   return {
     external_id,
     source: 'sympla',
     title,
     start_date,
-    end_date: end_date ?? null,
+    end_date,
     venue_name,
     address: addressFormatted,
     latitude: lat,
     longitude: lng,
+    coordinates,
     image_url,
-    is_free: priceIsFree(jsonLd?.offers),
+    is_free: isFreeFromOffers(jsonLd?.offers),
+    is_online,
+    sympla_category,
+    app_category,
     ticket_url: ticketUrl,
     scraped_at: scrapedAtIso,
     city_slug: citySlug,

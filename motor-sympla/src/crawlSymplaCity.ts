@@ -14,6 +14,7 @@ import { buildSymplaLaunchOptions } from './symplaLaunchContext.js';
 import { detectSymplaBlock } from './symplaBlockDetection.js';
 import { attachSymplaListingResponseListener } from './symplaListingApiCapture.js';
 import { filterSymplaEvent, resolveSymplaCollectFilterMode } from './symplaCollectFilter.js';
+import { rejectSymplaEventForPresencialApp } from './symplaEventQuality.js';
 
 export const DEFAULT_MAX_EVENT_PAGES = 3;
 
@@ -29,10 +30,15 @@ export const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 const LISTING_LABEL = 'SYMPPLA_LISTING';
 const EVENT_LABEL = 'SYMPPLA_EVENT';
 
-const EVENT_PAGE_DELAY_MS = 3000;
+const PAGE_DELAY_MS = { min: 2000, max: 4000 };
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function humanPageDelay(): Promise<void> {
+  const ms = PAGE_DELAY_MS.min + Math.floor(Math.random() * (PAGE_DELAY_MS.max - PAGE_DELAY_MS.min + 1));
+  await sleep(ms);
 }
 
 function mergeUniqueEventUrls(...lists: string[][]): string[] {
@@ -103,7 +109,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       const label = request.label;
 
       if (label === LISTING_LABEL || request.url === listingUrl) {
-        await sleep(EVENT_PAGE_DELAY_MS);
+        await humanPageDelay();
 
         const { response } = await loadSymplaCityListing(page, listingUrl);
         const block = await detectSymplaBlock(page, response);
@@ -156,7 +162,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       }
 
       if (label === EVENT_LABEL || isSymplaEventRequestUrl(request.url)) {
-        await sleep(EVENT_PAGE_DELAY_MS);
+        await humanPageDelay();
         await page.waitForLoadState('domcontentloaded', { timeout: 60_000 }).catch(() => undefined);
 
         const block = await detectSymplaBlock(page);
@@ -174,6 +180,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         }
 
         eventsParsed += 1;
+
+        const qualityReject = rejectSymplaEventForPresencialApp(parsed);
+        if (qualityReject) {
+          eventsSkippedFilter += 1;
+          log.info(`Ignorado (${qualityReject}): ${parsed.title}`);
+          return;
+        }
+
         const verdict = filterSymplaEvent(parsed, filterMode);
         if (!verdict.accept) {
           eventsSkippedFilter += 1;

@@ -12,6 +12,14 @@ async function main(): Promise<void> {
   console.log(`[motor-sympla] Coletando Sympla — cidade: ${citySlug} (máx. ${maxEventPages} eventos)`);
   const result = await crawlSymplaCity({ citySlug, maxEventPages });
 
+  if (process.env.MONGODB_URI?.trim() && result.events.length > 0) {
+    const { upsertSymplaEventsToMongo } = await import('./saveSymplaEventsMongo.js');
+    const mongo = await upsertSymplaEventsToMongo(result.events);
+    console.log(
+      `[motor-sympla] Mongo events: upsert=${mongo.upserted} modified=${mongo.modified}`
+    );
+  }
+
   const filterLabel =
     result.filterFromYmd && result.filterToYmd
       ? `filtro data ${result.filterFromYmd} → ${result.filterToYmd}`

@@ -65,7 +65,7 @@ O JSON é **atualizado a cada evento** salvo (não precisa esperar o fim da fila
 - Dataset temporário do Crawlee (memória, `persistStorage` desligado).
 - Arquivo consolidado: `output/eventos-{cidade}.json`.
 
-Cada evento segue o schema normalizado (`external_id`, `source`, `title`, `start_date`, `end_date`, `venue_name`, `address`, `latitude`, `longitude`, `image_url`, `is_free`, `ticket_url`, `scraped_at`, `city_slug`).
+Cada evento inclui JSON-LD + `sympla_category` / `app_category`, ignora online sem endereço físico, e no Mongo grava em **`events`** com `location` GeoJSON (`2dsphere`) e `coordinates` para o app.
 
 ## Banco de dados
 
