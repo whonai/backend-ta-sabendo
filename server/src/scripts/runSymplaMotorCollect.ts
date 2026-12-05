@@ -1,10 +1,10 @@
 import { connectDb, disconnectDb } from '../db';
 import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
+import { loadSymplaMotorPackage } from '../services/motor/symplaMotorEventTypes';
 
 async function main(): Promise<void> {
-  const { resolveCitySlugFromEnvOrArgv, resolveMaxEventPagesFromEnv } = await import(
-    '@ta-rolando/motor-sympla'
-  );
+  const { resolveCitySlugFromEnvOrArgv, resolveMaxEventPagesFromEnv } =
+    await loadSymplaMotorPackage();
   const citySlug = resolveCitySlugFromEnvOrArgv();
   const maxEventPages = resolveMaxEventPagesFromEnv();
 

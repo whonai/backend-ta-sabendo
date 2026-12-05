@@ -7,7 +7,7 @@ services:
     plan: free
     rootDir: server
     # NODE_ENV=production faz o npm omitir devDependencies; @types/* são necessários no tsc.
-    buildCommand: npm ci --include=dev && python3 -m venv python/.venv && python/.venv/bin/pip install -r python/requirements.txt && npm run build
+    buildCommand: cd ../motor-sympla && npm ci && npm run build && cd ../server && npm ci --include=dev && python3 -m venv python/.venv && python/.venv/bin/pip install -r python/requirements.txt && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:

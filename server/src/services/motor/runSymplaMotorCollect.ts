@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { upsertMotorSymplaEvents } from './upsertMotorSymplaEvents';
+import type { SymplaMotorNormalizedEvent } from './symplaMotorEventTypes';
+import { loadSymplaMotorPackage } from './symplaMotorEventTypes';
 
 export type RunSymplaMotorCollectParams = {
   citySlug: string;
@@ -14,7 +16,7 @@ export type RunSymplaMotorCollectResult = {
   eventLinksFound: number;
   eventsScraped: number;
   outputFile: string;
-  events: import('@ta-rolando/motor-sympla').NormalizedSymplaEvent[];
+  events: SymplaMotorNormalizedEvent[];
   mongo: { upserted: number; modified: number; matched: number };
   motorMirror?: { upserted: number; matched: number };
 };
@@ -23,26 +25,25 @@ export type RunSymplaMotorCollectResult = {
 export async function runSymplaMotorCollect(
   params: RunSymplaMotorCollectParams
 ): Promise<RunSymplaMotorCollectResult> {
-  const { crawlSymplaCity, DEFAULT_CITY_SLUG, upsertSymplaEventsToMongo } = await import(
-    '@ta-rolando/motor-sympla'
-  );
-  const citySlug = params.citySlug.trim() || DEFAULT_CITY_SLUG;
+  const motor = await loadSymplaMotorPackage();
+
+  const citySlug = params.citySlug.trim() || motor.DEFAULT_CITY_SLUG;
   const outputDir =
     params.outputDir?.trim() || path.join(process.cwd(), 'motor-sympla-output');
 
-  const crawl = await crawlSymplaCity({
+  const crawl = await motor.crawlSymplaCity({
     citySlug,
     maxEventPages: params.maxEventPages,
     outputDir,
     maxConcurrency: 1,
   });
 
-  const mongo = await upsertSymplaEventsToMongo(crawl.events);
+  const mongo = await motor.upsertSymplaEventsToMongo(crawl.events);
 
   let motorMirror: { upserted: number; matched: number } | undefined;
   if (params.persistMotorMirror) {
     const mirrored = await upsertMotorSymplaEvents(
-      crawl.events.map((ev) => ({
+      crawl.events.map((ev: SymplaMotorNormalizedEvent) => ({
         external_id: ev.external_id,
         source: 'sympla',
         city_slug: ev.city_slug,
