@@ -326,6 +326,27 @@ export class StoryProcessingPipeline {
     );
 
     if (!extraction.isEvent) {
+      const reelAgendaFallback =
+        story.mediaType === 'video' &&
+        textForExtraction.trim().length >= 50 &&
+        (flyerMode.mode === 'multi_agenda' ||
+          flyerMode.agendaStyleRows >= 2 ||
+          flyerMode.uniqueTimeSlots >= 2);
+
+      if (reelAgendaFallback && agendaMultiExtractEnabled()) {
+        // eslint-disable-next-line no-console
+        console.log(
+          '[EventExtractor] Reel: extrator single disse não-evento, mas OCR parece agenda — tentando multi'
+        );
+        try {
+          return await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          // eslint-disable-next-line no-console
+          console.warn(`[EventExtractor] Reel agenda fallback falhou (${message})`);
+        }
+      }
+
       // eslint-disable-next-line no-console
       console.log(
         `[EventExtractor] Not an event (confidence ${extraction.confidence.toFixed(2)})`

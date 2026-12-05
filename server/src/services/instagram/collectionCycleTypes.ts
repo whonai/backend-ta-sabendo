@@ -350,10 +350,15 @@ export function apifyGeminiReelsCollectionResponseFromSummary(
   }
 
   if (summary.storiesProcessed > 0) {
+    const notEv = summary.storiesIgnoredNotEvent;
+    const reason =
+      notEv > 0
+        ? ` Gemini leu o vídeo, mas ${notEv} reel(s) não viraram evento (frame sem agenda, OCR vazio ou extrator rejeitou).`
+        : '';
     return {
       success: true,
       code: 'collection_apify_reels_filtered',
-      message: `${roleLabel} ${summary.storiesProcessed} reel(s) processado(s), 0 evento em revisão.${detail}`,
+      message: `${roleLabel} ${summary.storiesProcessed} reel(s) processado(s), 0 evento em revisão.${reason}${detail}`,
       summary,
     };
   }
