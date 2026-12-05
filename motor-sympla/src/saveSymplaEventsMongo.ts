@@ -20,6 +20,22 @@ function dbNameFromUri(uri: string): string {
   return 'ta_rolando';
 }
 
+const EVENTS_EXPIRES_TTL_INDEX = 'events_sympla_expires_at_ttl';
+const EVENTS_EXPIRES_TTL_SECONDS = 86_400;
+
+/** Momento em que o evento deixa de ser relevante: fim do evento ou início + 12h. */
+export function computeSymplaEventExpiresAt(event: NormalizedSymplaEvent): Date {
+  if (event.end_date) {
+    const end = new Date(event.end_date);
+    if (!Number.isNaN(end.getTime())) return end;
+  }
+  const start = new Date(event.start_date);
+  if (!Number.isNaN(start.getTime())) {
+    return new Date(start.getTime() + 12 * 60 * 60 * 1000);
+  }
+  return new Date(Date.now() + EVENTS_EXPIRES_TTL_SECONDS * 1000);
+}
+
 function isoToAppSchedule(iso: string): { date: string; startTime: string; endTime?: string } {
   const start = new Date(iso);
   if (Number.isNaN(start.getTime())) return { date: iso.slice(0, 10), startTime: '00:00' };
@@ -42,6 +58,7 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
 
   const now = event.scraped_at;
   const appId = `sympla-${event.external_id}`;
+  const expires_at = computeSymplaEventExpiresAt(event);
 
   return {
     id: appId,
@@ -79,6 +96,7 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
     status: 'unconfirmed',
     createdAt: now,
     updatedAt: now,
+    expires_at,
   };
 }
 
@@ -102,6 +120,14 @@ export async function ensureSymplaEventsIndexes(client: MongoClient, dbName: str
     }
   );
   await col.createIndex({ location: '2dsphere' }, { name: 'events_location_2dsphere', sparse: true });
+  await col.createIndex(
+    { expires_at: 1 },
+    {
+      name: EVENTS_EXPIRES_TTL_INDEX,
+      expireAfterSeconds: EVENTS_EXPIRES_TTL_SECONDS,
+      partialFilterExpression: { source: 'sympla', expires_at: { $type: 'date' } },
+    }
+  );
 }
 
 export async function upsertSymplaEventsToMongo(

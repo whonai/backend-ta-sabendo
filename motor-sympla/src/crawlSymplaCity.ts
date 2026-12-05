@@ -2,7 +2,12 @@ import path from 'node:path';
 import { PlaywrightCrawler, Dataset, Configuration } from 'crawlee';
 import type { CrawlSymplaOptions, CrawlSymplaResult, NormalizedSymplaEvent } from './types.js';
 import { parseSymplaEventPage } from './parseSymplaEventPage.js';
-import { isSymplaEventRequestUrl, normalizeSymplaEventUrl, symplaListingUrl } from './symplaUrl.js';
+import {
+  isSymplaEventRequestUrl,
+  normalizeSymplaEventUrl,
+  symplaExternalIdFromUrl,
+  symplaListingUrl,
+} from './symplaUrl.js';
 import { saveEvents } from './saveEvents.js';
 import {
   collectSymplaListingEventUrls,
@@ -15,6 +20,18 @@ import { detectSymplaBlock } from './symplaBlockDetection.js';
 import { attachSymplaListingResponseListener } from './symplaListingApiCapture.js';
 import { filterSymplaEvent, resolveSymplaCollectFilterMode } from './symplaCollectFilter.js';
 import { rejectSymplaEventForPresencialApp } from './symplaEventQuality.js';
+import {
+  rejectSymplaEventForAppCuration,
+  withAppCategoryFromSympla,
+} from './symplaAppCuration.js';
+import { SymplaCircuitBreaker } from './symplaCircuitBreaker.js';
+import { isSymplaApiEventDetailComplete } from './symplaApiEventParser.js';
+import {
+  jitterSleep,
+  sleepMs,
+  SYMPLA_EVENT_PAGE_DELAY_MS,
+  SYMPLA_LISTING_PAGE_DELAY_MS,
+} from './symplaCrawlDelays.js';
 
 export const DEFAULT_MAX_EVENT_PAGES = 3;
 
@@ -29,17 +46,6 @@ export const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
 const LISTING_LABEL = 'SYMPPLA_LISTING';
 const EVENT_LABEL = 'SYMPPLA_EVENT';
-
-const PAGE_DELAY_MS = { min: 2000, max: 4000 };
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function humanPageDelay(): Promise<void> {
-  const ms = PAGE_DELAY_MS.min + Math.floor(Math.random() * (PAGE_DELAY_MS.max - PAGE_DELAY_MS.min + 1));
-  await sleep(ms);
-}
 
 function mergeUniqueEventUrls(...lists: string[][]): string[] {
   const set = new Set<string>();
@@ -66,6 +72,58 @@ export function resolveCitySlugFromEnvOrArgv(
   );
 }
 
+type CrawlRuntime = {
+  collected: NormalizedSymplaEvent[];
+  collectedIds: Set<string>;
+  eventsParsed: number;
+  eventsSkippedFilter: number;
+  filterMode: ReturnType<typeof resolveSymplaCollectFilterMode>;
+  maxEventPages: number;
+  outputDir: string;
+  citySlug: string;
+  log: { info: (m: string) => void };
+};
+
+function noteHttpBlock(breaker: SymplaCircuitBreaker, status?: number, reason?: string): void {
+  if (status === 403 || status === 429) breaker.recordHttpStatus(status);
+  else if (reason && /403|429/.test(reason)) breaker.recordWafSignal();
+}
+
+async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEvent): Promise<boolean> {
+  const parsed = withAppCategoryFromSympla(raw);
+  runtime.eventsParsed += 1;
+
+  const qualityReject = rejectSymplaEventForPresencialApp(parsed);
+  if (qualityReject) {
+    runtime.eventsSkippedFilter += 1;
+    runtime.log.info(`Ignorado (${qualityReject}): ${parsed.title}`);
+    return false;
+  }
+
+  const curationReject = rejectSymplaEventForAppCuration(parsed);
+  if (curationReject) {
+    runtime.eventsSkippedFilter += 1;
+    runtime.log.info(`Ignorado (curadoria:${curationReject}): ${parsed.title}`);
+    return false;
+  }
+
+  const verdict = filterSymplaEvent(parsed, runtime.filterMode);
+  if (!verdict.accept) {
+    runtime.eventsSkippedFilter += 1;
+    runtime.log.info(`Ignorado (${verdict.reason}): ${parsed.title} — ${parsed.start_date}`);
+    return false;
+  }
+
+  if (runtime.collectedIds.has(parsed.external_id)) return false;
+
+  runtime.collected.push(parsed);
+  runtime.collectedIds.add(parsed.external_id);
+  await Dataset.pushData(parsed);
+  await saveEvents(runtime.collected, { citySlug: runtime.citySlug, outputDir: runtime.outputDir });
+  runtime.log.info(`Salvo parcial (${runtime.collected.length}/${runtime.maxEventPages}): ${parsed.title}`);
+  return true;
+}
+
 export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<CrawlSymplaResult> {
   const citySlug = options.citySlug.trim();
   const listingUrl = symplaListingUrl(citySlug);
@@ -76,18 +134,23 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const outputDir = options.outputDir ?? path.join(process.cwd(), 'output');
 
   const collected: NormalizedSymplaEvent[] = [];
+  const collectedIds = new Set<string>();
   const apiCapturedUrls = new Set<string>();
+  const apiEventsById = new Map<string, NormalizedSymplaEvent>();
   const filterMode = resolveSymplaCollectFilterMode();
+  const circuitBreaker = new SymplaCircuitBreaker();
+  const crawlState = { aborted: false };
   let eventLinksFound = 0;
   let eventsParsed = 0;
   let eventsSkippedFilter = 0;
+  const runStartedAt = new Date().toISOString();
 
   const config = Configuration.getGlobalConfig();
   config.set('persistStorage', false);
 
   const crawler = new PlaywrightCrawler({
     maxConcurrency,
-    maxRequestsPerMinute: 15,
+    maxRequestsPerMinute: 12,
     browserPoolOptions: {
       useFingerprints: true,
     },
@@ -97,40 +160,97 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     preNavigationHooks: [
       async ({ page, log }) => {
         attachSymplaListingResponseListener(page, {
+          citySlug,
+          scrapedAtIso: runStartedAt,
           log,
+          onHttpStatus: (status) => {
+            circuitBreaker.recordHttpStatus(status);
+            if (circuitBreaker.tripped) crawlState.aborted = true;
+          },
           addUrls: (urls) => {
             for (const u of urls) apiCapturedUrls.add(u);
+          },
+          addEvents: (events) => {
+            for (const ev of events) {
+              const prev = apiEventsById.get(ev.external_id);
+              if (!prev || isSymplaApiEventDetailComplete(ev)) {
+                apiEventsById.set(ev.external_id, ev);
+              }
+            }
           },
         });
       },
     ],
     requestHandlerTimeoutSecs: 180,
     async requestHandler({ request, page, enqueueLinks, log }) {
+      if (crawlState.aborted || circuitBreaker.tripped) {
+        log.warning('Circuit breaker ativo — ignorando requisição restante.');
+        return;
+      }
+
+      const runtime: CrawlRuntime = {
+        collected,
+        collectedIds,
+        eventsParsed,
+        eventsSkippedFilter,
+        filterMode,
+        maxEventPages,
+        outputDir,
+        citySlug,
+        log,
+      };
+
+      const syncCounters = (): void => {
+        eventsParsed = runtime.eventsParsed;
+        eventsSkippedFilter = runtime.eventsSkippedFilter;
+      };
+
       const label = request.label;
 
       if (label === LISTING_LABEL || request.url === listingUrl) {
-        await humanPageDelay();
+        await jitterSleep(SYMPLA_LISTING_PAGE_DELAY_MS);
 
         const { response } = await loadSymplaCityListing(page, listingUrl);
         const block = await detectSymplaBlock(page, response);
         if (block.blocked) {
+          noteHttpBlock(circuitBreaker, response?.status(), block.reason);
+          if (circuitBreaker.tripped) {
+            crawlState.aborted = true;
+            log.warning(`[Sympla circuit breaker] ${block.reason} — salvando parcial.`);
+            syncCounters();
+            return;
+          }
           log.error(`[Sympla bloqueio] Listagem: ${block.reason}. ${await listingPageDebugHint(page)}`);
           throw new Error(block.reason);
         }
+        circuitBreaker.resetOnSuccess();
 
         await scrollListingForMoreLinks(page, listingMaxScrolls, { min: 1500, max: 3000 });
 
         const domUrls = await collectSymplaListingEventUrls(page);
         let uniqueUrls = mergeUniqueEventUrls(domUrls, [...apiCapturedUrls]);
 
+        for (const ev of apiEventsById.values()) {
+          if (!isSymplaApiEventDetailComplete(ev)) continue;
+          await acceptSymplaEvent(runtime, ev);
+        }
+        syncCounters();
+
         if (uniqueUrls.length === 0 && maxEventPages > 5) {
           log.warning(
             `Sympla listagem vazia (DOM+API) — recarregando (${await listingPageDebugHint(page)})`
           );
-          await sleep(5000);
+          await sleepMs(5000);
           const retry = await loadSymplaCityListing(page, listingUrl);
           const blockRetry = await detectSymplaBlock(page, retry.response);
           if (blockRetry.blocked) {
+            noteHttpBlock(circuitBreaker, retry.response?.status(), blockRetry.reason);
+            if (circuitBreaker.tripped) {
+              crawlState.aborted = true;
+              log.warning(`[Sympla circuit breaker] Após reload: ${blockRetry.reason}`);
+              syncCounters();
+              return;
+            }
             log.error(`[Sympla bloqueio] Após reload: ${blockRetry.reason}`);
             throw new Error(blockRetry.reason);
           }
@@ -149,56 +269,69 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         } else {
           log.info(
-            `Sympla listing: ${eventLinksFound} links (DOM ${domUrls.length}, API ${apiCapturedUrls.size}) — ${citySlug}`
+            `Sympla listing: ${eventLinksFound} links (DOM ${domUrls.length}, API ${apiCapturedUrls.size}, API detalhe ${apiEventsById.size}) — ${citySlug}`
           );
         }
 
-        const toEnqueue = uniqueUrls.slice(0, maxEventPages);
-        await enqueueLinks({
-          urls: toEnqueue,
-          label: EVENT_LABEL,
-        });
+        if (crawlState.aborted) {
+          syncCounters();
+          return;
+        }
+
+        const toEnqueue = uniqueUrls
+          .filter((url) => {
+            if (collected.length >= maxEventPages) return false;
+            const id = symplaExternalIdFromUrl(url);
+            if (!id || collectedIds.has(id)) return false;
+            const fromApi = apiEventsById.get(id);
+            if (fromApi && isSymplaApiEventDetailComplete(fromApi)) return false;
+            return true;
+          })
+          .slice(0, Math.max(0, maxEventPages - collected.length));
+
+        if (toEnqueue.length > 0) {
+          await enqueueLinks({
+            urls: toEnqueue,
+            label: EVENT_LABEL,
+          });
+        } else {
+          log.info(
+            `Sympla: nenhuma página individual necessária (coletados via API: ${collected.length}).`
+          );
+        }
+        syncCounters();
         return;
       }
 
       if (label === EVENT_LABEL || isSymplaEventRequestUrl(request.url)) {
-        await humanPageDelay();
+        await jitterSleep(SYMPLA_EVENT_PAGE_DELAY_MS);
         await page.waitForLoadState('domcontentloaded', { timeout: 60_000 }).catch(() => undefined);
 
         const block = await detectSymplaBlock(page);
         if (block.blocked) {
+          noteHttpBlock(circuitBreaker, undefined, block.reason);
+          if (circuitBreaker.tripped) {
+            crawlState.aborted = true;
+            log.warning(`[Sympla circuit breaker] Evento: ${block.reason}`);
+            syncCounters();
+            return;
+          }
           log.error(`[Sympla bloqueio] Evento ${request.url}: ${block.reason}`);
           throw new Error(block.reason);
         }
+        circuitBreaker.resetOnSuccess();
 
         const scrapedAt = new Date().toISOString();
         const ticketUrl = normalizeSymplaEventUrl(request.url) ?? request.url;
         const parsed = await parseSymplaEventPage(page, ticketUrl, citySlug, scrapedAt);
         if (!parsed) {
           log.warning(`Não foi possível extrair evento: ${request.url}`);
+          syncCounters();
           return;
         }
 
-        eventsParsed += 1;
-
-        const qualityReject = rejectSymplaEventForPresencialApp(parsed);
-        if (qualityReject) {
-          eventsSkippedFilter += 1;
-          log.info(`Ignorado (${qualityReject}): ${parsed.title}`);
-          return;
-        }
-
-        const verdict = filterSymplaEvent(parsed, filterMode);
-        if (!verdict.accept) {
-          eventsSkippedFilter += 1;
-          log.info(`Ignorado (${verdict.reason}): ${parsed.title} — ${parsed.start_date}`);
-          return;
-        }
-
-        collected.push(parsed);
-        await Dataset.pushData(parsed);
-        await saveEvents(collected, { citySlug, outputDir });
-        log.info(`Salvo parcial (${collected.length}/${maxEventPages}): ${parsed.title}`);
+        await acceptSymplaEvent(runtime, parsed);
+        syncCounters();
       }
     },
     failedRequestHandler({ request, log }, error) {
@@ -221,6 +354,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     eventsScraped: saved.count,
     eventsParsed,
     eventsSkippedFilter,
+    circuitBreakerTripped: circuitBreaker.tripped,
     filterFromYmd: filterMode.filterByDate ? filterMode.window.fromYmd : undefined,
     filterToYmd: filterMode.filterByDate ? filterMode.window.toYmd : undefined,
     outputFile: saved.path,

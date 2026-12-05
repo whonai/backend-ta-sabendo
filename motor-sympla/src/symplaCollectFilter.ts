@@ -1,4 +1,5 @@
 import type { NormalizedSymplaEvent } from './types.js';
+import { normalizeSymplaMatchText } from './symplaTextNormalize.js';
 
 const TZ_BAHIA = 'America/Bahia';
 
@@ -61,10 +62,7 @@ export function eventOverlapsDateWindow(
 }
 
 function normalizeForMatch(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase();
+  return normalizeSymplaMatchText(text);
 }
 
 /** Só festas/agito — exclui cursos, palestras, jornadas etc. */

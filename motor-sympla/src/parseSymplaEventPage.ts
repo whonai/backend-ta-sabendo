@@ -203,7 +203,8 @@ export async function parseSymplaEventPage(
   const jsonLd = await readJsonLdEvent(page);
   const dom = await domFallback(page);
   const sympla_category = await readSymplaCategoryFromDom(page);
-  const app_category = mapSymplaCategoryToApp(sympla_category);
+  const mappedCategory = mapSymplaCategoryToApp(sympla_category);
+  const app_category = mappedCategory ?? 'festas_shows';
 
   const title = asString(jsonLd?.name) ?? dom.title;
   const startRaw = asString(jsonLd?.startDate) ?? dom.start_date;

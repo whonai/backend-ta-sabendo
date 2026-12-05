@@ -1,9 +1,11 @@
 import type { Page } from 'playwright';
 import type { Log } from 'crawlee';
+import type { NormalizedSymplaEvent } from './types.js';
+import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
 const API_URL_HINT =
-  /search|events|algolia|event-list|discover|catalog|\/v1\/|\/v2\/|graphql/i;
+  /discovery-bff\/search|discovery-bff|\/search\/|search|events|algolia|event-list|discover|catalog|\/v1\/|\/v2\/|graphql/i;
 
 const wiredPages = new WeakSet<Page>();
 
@@ -69,6 +71,10 @@ export function extractEventUrlsFromSymplaApiJson(json: unknown): string[] {
 
 export type SymplaApiCaptureSink = {
   addUrls: (urls: string[]) => void;
+  addEvents?: (events: NormalizedSymplaEvent[]) => void;
+  onHttpStatus?: (status: number, url: string) => void;
+  citySlug: string;
+  scrapedAtIso: string;
   log: Log;
 };
 
@@ -81,17 +87,23 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
       try {
         const url = response.url();
         const status = response.status();
+        sink.onHttpStatus?.(status, url);
         const contentType = response.headers()['content-type'] ?? '';
         if (status < 200 || status >= 300) return;
         if (!looksLikeSymplaListingApi(url, contentType)) return;
 
         const json: unknown = await response.json();
+        const apiEvents = extractSymplaEventsFromApiJson(json, sink.citySlug, sink.scrapedAtIso);
+        if (apiEvents.length > 0 && sink.addEvents) {
+          sink.log.info(`[Sympla API] +${apiEvents.length} evento(s) detalhados ← ${url.slice(0, 120)}`);
+          sink.addEvents(apiEvents);
+        }
         const urls = extractEventUrlsFromSymplaApiJson(json);
         if (urls.length > 0) {
-          sink.log.info(`[Sympla API] +${urls.length} evento(s) ← ${url.slice(0, 140)}`);
+          sink.log.info(`[Sympla API] +${urls.length} link(s) ← ${url.slice(0, 120)}`);
           sink.addUrls(urls);
-        } else {
-          sink.log.debug(`[Sympla API] JSON sem /evento/ ← ${url.slice(0, 140)}`);
+        } else if (apiEvents.length === 0) {
+          sink.log.debug(`[Sympla API] JSON sem eventos ← ${url.slice(0, 120)}`);
         }
       } catch {
         /* corpo não-JSON ou stream já consumido */

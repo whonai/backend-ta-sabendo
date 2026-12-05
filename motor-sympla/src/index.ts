@@ -14,6 +14,14 @@ export {
 } from './saveSymplaEventsMongo.js';
 export { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 export type { SymplaAppCategory } from './symplaAppCategory.js';
+export {
+  rejectSymplaEventForAppCuration,
+  SYMPLA_ALLOWED_CATEGORY_LABELS,
+  SYMPLA_BLOCKED_CATEGORY_LABELS,
+  SYMPLA_TITLE_KEYWORD_BLACKLIST,
+} from './symplaAppCuration.js';
+export { TIER_1_DAILY, TIER_2_WEEKLY, resolveCitySlugsForTier } from './cities.js';
+export { computeSymplaEventExpiresAt } from './saveSymplaEventsMongo.js';
 export { parseSymplaEventPage } from './parseSymplaEventPage.js';
 export {
   symplaListingUrl,

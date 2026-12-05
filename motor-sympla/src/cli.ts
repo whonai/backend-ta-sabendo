@@ -1,34 +1,60 @@
 #!/usr/bin/env node
+import { resolveCitySlugsForTier } from './cities.js';
 import {
   crawlSymplaCity,
   resolveCitySlugFromEnvOrArgv,
   resolveMaxEventPagesFromEnv,
 } from './crawlSymplaCity.js';
+import { jitterSleep, SYMPLA_CITY_SWITCH_DELAY_MS } from './symplaCrawlDelays.js';
 
 async function main(): Promise<void> {
-  const citySlug = resolveCitySlugFromEnvOrArgv();
+  const tierCities = resolveCitySlugsForTier();
+  const citySlugs = tierCities ?? [resolveCitySlugFromEnvOrArgv()];
   const maxEventPages = resolveMaxEventPagesFromEnv();
 
-  console.log(`[motor-sympla] Coletando Sympla — cidade: ${citySlug} (máx. ${maxEventPages} eventos)`);
-  const result = await crawlSymplaCity({ citySlug, maxEventPages });
+  console.log(
+    `[motor-sympla] Coletando Sympla — ${citySlugs.length} cidade(s), máx. ${maxEventPages} eventos/cidade`
+  );
 
-  if (process.env.MONGODB_URI?.trim() && result.events.length > 0) {
-    const { upsertSymplaEventsToMongo } = await import('./saveSymplaEventsMongo.js');
-    const mongo = await upsertSymplaEventsToMongo(result.events);
+  let circuitBreakerTripped = false;
+
+  for (let index = 0; index < citySlugs.length; index += 1) {
+    const citySlug = citySlugs[index]!;
+    if (index > 0) {
+      await jitterSleep(SYMPLA_CITY_SWITCH_DELAY_MS);
+    }
+
+    console.log(`[motor-sympla] → ${citySlug}`);
+    const result = await crawlSymplaCity({ citySlug, maxEventPages });
+
+    if (process.env.MONGODB_URI?.trim() && result.events.length > 0) {
+      const { upsertSymplaEventsToMongo } = await import('./saveSymplaEventsMongo.js');
+      const mongo = await upsertSymplaEventsToMongo(result.events);
+      console.log(
+        `[motor-sympla] Mongo events (${citySlug}): upsert=${mongo.upserted} modified=${mongo.modified}`
+      );
+    }
+
+    const filterLabel =
+      result.filterFromYmd && result.filterToYmd
+        ? `filtro data ${result.filterFromYmd} → ${result.filterToYmd}`
+        : 'sem filtro env (curadoria padrão ativa)';
+    console.log(`[motor-sympla] ${filterLabel}`);
     console.log(
-      `[motor-sympla] Mongo events: upsert=${mongo.upserted} modified=${mongo.modified}`
+      `[motor-sympla] Listagem: ${result.eventLinksFound} links | Lidos: ${result.eventsParsed ?? 0} | Salvos: ${result.eventsScraped} | Ignorados: ${result.eventsSkippedFilter ?? 0}`
     );
+    console.log(`[motor-sympla] Arquivo: ${result.outputFile}`);
+
+    if (result.circuitBreakerTripped) {
+      circuitBreakerTripped = true;
+      console.warn(`[motor-sympla] Circuit breaker — interrompendo fila de cidades após ${citySlug}.`);
+      break;
+    }
   }
 
-  const filterLabel =
-    result.filterFromYmd && result.filterToYmd
-      ? `filtro data ${result.filterFromYmd} → ${result.filterToYmd}`
-      : 'sem filtro (padrão)';
-  console.log(`[motor-sympla] ${filterLabel}`);
-  console.log(
-    `[motor-sympla] Listagem: ${result.eventLinksFound} links | Lidos: ${result.eventsParsed ?? 0} | Salvos: ${result.eventsScraped} | Ignorados: ${result.eventsSkippedFilter ?? 0}`
-  );
-  console.log(`[motor-sympla] Arquivo: ${result.outputFile}`);
+  if (circuitBreakerTripped) {
+    process.exitCode = 2;
+  }
 }
 
 main().catch((err: unknown) => {

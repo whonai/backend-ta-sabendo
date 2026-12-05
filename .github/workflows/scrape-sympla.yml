@@ -2,6 +2,7 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
+    # Tier 1 — 2×/dia (capitais + Feira de Santana)
     - cron: '0 9 * * *'
     - cron: '0 18 * * *'
   workflow_dispatch:
@@ -14,6 +15,10 @@ on:
         description: 'Máximo de páginas de evento'
         required: false
         default: '200'
+      tier:
+        description: 'Vazio = uma cidade (CITY). 1 = TIER_1_DAILY, 2 = TIER_2_WEEKLY'
+        required: false
+        default: ''
 
 concurrency:
   group: scrape-sympla
@@ -28,6 +33,7 @@ jobs:
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       CITY: ${{ github.event.inputs.city || 'feira-de-santana-ba' }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events || '200' }}
+      TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
 
     steps:
       - name: Checkout

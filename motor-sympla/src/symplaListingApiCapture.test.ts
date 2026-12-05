@@ -5,6 +5,13 @@ import { extractEventUrlsFromSymplaApiJson, looksLikeSymplaListingApi } from './
 test('looksLikeSymplaListingApi matches search JSON', () => {
   assert.equal(
     looksLikeSymplaListingApi(
+      'https://www.sympla.com.br/discovery-bff/search/v4?city=fsa',
+      'application/json; charset=utf-8'
+    ),
+    true
+  );
+  assert.equal(
+    looksLikeSymplaListingApi(
       'https://api.sympla.com.br/v2/search/events?city=fsa',
       'application/json; charset=utf-8'
     ),

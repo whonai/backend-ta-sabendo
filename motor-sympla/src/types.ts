@@ -42,4 +42,5 @@ export type CrawlSymplaResult = {
   outputFile: string;
   events: NormalizedSymplaEvent[];
   mongo?: { upserted: number; modified: number; matched: number };
+  circuitBreakerTripped?: boolean;
 };

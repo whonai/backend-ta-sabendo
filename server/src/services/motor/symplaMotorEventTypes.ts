@@ -1,12 +1,11 @@
 /** Espelho do evento normalizado do motor-sympla (tipos locais para o tsc no Render). */
 export type SymplaMotorAppCategory =
-  | 'shows_festas'
-  | 'cultura_teatro'
+  | 'festas_shows'
+  | 'cultura_leitura'
+  | 'teatro_standup'
   | 'gastronomia'
-  | 'esportes'
   | 'infantil'
-  | 'negocios'
-  | 'outros';
+  | 'lazer_esporte';
 
 export type SymplaMotorNormalizedEvent = {
   external_id: string;
