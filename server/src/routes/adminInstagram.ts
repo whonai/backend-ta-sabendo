@@ -15,6 +15,7 @@ import { recordEventPushDispatch } from '../services/push/recordEventPushDispatc
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
 import { canRevertEventToPending } from '../services/eventRevertToPending';
+import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 
 const router = Router();
 
@@ -342,6 +343,20 @@ router.post('/events/:id/approve', async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   ensureMunicipalityOnRecord(publishDoc, venueDoc);
+
+  const dup = await findExactContentDuplicate({
+    candidate: publishDoc,
+    excludeEventId: req.params.id,
+  });
+  if (dup.isDuplicate) {
+    return res.status(409).json({
+      code: 'duplicate_event_publish',
+      message:
+        'Já existe um evento publicado (ou na fila) com o mesmo conteúdo. Ajuste o card ou recuse o duplicado.',
+      existingEventId: dup.existingEventId,
+    });
+  }
+
   await EventModel.findOneAndUpdate({ id: req.params.id }, publishDoc);
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);

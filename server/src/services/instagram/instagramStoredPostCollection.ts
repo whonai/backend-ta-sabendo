@@ -81,9 +81,9 @@ export async function findStoredPostCollectionGate(
     const eventsToday = await findInstagramSourceEventsForDay(username, dayYmd);
     if (eventsToday.total === 0) return null;
 
-    const message = `Já existem ${eventsToday.total} evento(s) gerados hoje (${dayYmd}) para @${username}. Amanhã nova coleta Apify libera sozinha; hoje use Revisar ou a lixeira se quiser coletar de novo.`;
+    const message = `Há ${eventsToday.total} evento(s) extraídos hoje (${dayYmd}) para @${username}. Você pode coletar de novo no Apify; na publicação o sistema evita duplicar no mapa.`;
     return {
-      blocked: true,
+      blocked: false,
       username,
       dayYmd,
       postKey: 'events_only',
@@ -116,10 +116,10 @@ export async function findStoredPostCollectionGate(
   ];
   const relatedEventCount = relatedEventIds.length;
 
-  const message = `Já existe coleta Apify hoje (${dayYmd}) para @${username} (${groupRows.length} slide(s)). Amanhã você coleta de novo sem lixeira; hoje use Revisar ou apague na lixeira para repetir Apify.`;
+  const message = `Última coleta Apify hoje (${dayYmd}) para @${username}: ${groupRows.length} slide(s). Pode rodar Apify de novo; use Revisar ou a lixeira se quiser limpar o OCR salvo.`;
 
   return {
-    blocked: true,
+    blocked: false,
     username,
     dayYmd,
     postKey,
@@ -173,10 +173,10 @@ async function findStoredPostGateByShortcodeToday(
     String(grouped.groupRows[0]?.username ?? '').replace(/^@+/, '').toLowerCase();
 
   const mediaIds = grouped.groupRows.map((r) => String(r.instagramMediaId)).filter(Boolean);
-  const message = `Este post (${shortcode}) já foi coletado hoje (${dayYmd}). Use Revisar ou a lixeira para repetir Apify no mesmo dia.`;
+  const message = `Este post (${shortcode}) já foi coletado hoje (${dayYmd}). Apify pode rodar de novo; duplicata é barrada só ao publicar.`;
 
   return {
-    blocked: true,
+    blocked: false,
     username: username || 'unknown',
     dayYmd,
     postKey: `post:${shortcode}`,
@@ -188,31 +188,12 @@ async function findStoredPostGateByShortcodeToday(
   };
 }
 
+/** Coleta Apify não é mais bloqueada por OCR/eventos do dia — trava só na publicação. */
 export async function assertApifyCollectAllowed(
-  rawUsername: string | undefined,
-  options?: { postUrl?: string }
+  _rawUsername?: string,
+  _options?: { postUrl?: string }
 ): Promise<void> {
-  const postUrl = options?.postUrl?.trim();
-  if (postUrl) {
-    const parsed = parseInstagramPostUrl(postUrl);
-    if (parsed) {
-      const byPost = await findStoredPostGateByShortcodeToday(
-        parsed.shortcode,
-        parsed.usernameHint ?? rawUsername
-      );
-      if (byPost?.blocked) {
-        throw new ApifyCollectBlockedError(byPost);
-      }
-    }
-  }
-
-  const username = rawUsername?.trim().replace(/^@+/, '').toLowerCase();
-  if (!username) return;
-
-  const gate = await findStoredPostCollectionGate(username);
-  if (gate?.blocked) {
-    throw new ApifyCollectBlockedError(gate);
-  }
+  return;
 }
 
 export async function purgeStoredPostCollection(rawUsername: string): Promise<{

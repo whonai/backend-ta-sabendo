@@ -34,7 +34,7 @@ export type InstagramProfileLookupResult = {
   };
   /** Eventos já extraídos hoje para este @ (Mongo — sem Apify). */
   existingEventsToday?: InstagramSourceEventsTodaySnapshot;
-  /** Coleta Apify já persistida — bloqueia novo 3. Coletar até lixeira. */
+  /** Resumo da coleta no dia (informativo — não bloqueia novo Apify). */
   apifyCollectGate?: ApifyCollectGateSnapshot | null;
 };
 
