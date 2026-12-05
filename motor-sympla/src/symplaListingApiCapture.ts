@@ -2,6 +2,7 @@ import type { Page } from 'playwright';
 import type { Log } from 'crawlee';
 import type { NormalizedSymplaEvent } from './types.js';
 import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
+import { classifySymplaListingEvent } from './symplaListingIngest.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
 const API_URL_HINT =
@@ -70,8 +71,10 @@ export function extractEventUrlsFromSymplaApiJson(json: unknown): string[] {
 }
 
 export type SymplaApiCaptureSink = {
+  /** URLs já aprovadas na curadoria de listagem (só estas devem ir para fila de páginas). */
   addUrls: (urls: string[]) => void;
   addEvents?: (events: NormalizedSymplaEvent[]) => void;
+  onListingRejected?: (event: NormalizedSymplaEvent, reason: string) => void;
   onHttpStatus?: (status: number, url: string) => void;
   citySlug: string;
   scrapedAtIso: string;
@@ -94,16 +97,32 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
 
         const json: unknown = await response.json();
         const apiEvents = extractSymplaEventsFromApiJson(json, sink.citySlug, sink.scrapedAtIso);
-        if (apiEvents.length > 0 && sink.addEvents) {
-          sink.log.info(`[Sympla API] +${apiEvents.length} evento(s) detalhados ← ${url.slice(0, 120)}`);
-          sink.addEvents(apiEvents);
+        const keptEvents: NormalizedSymplaEvent[] = [];
+        const keptUrls: string[] = [];
+        let rejected = 0;
+        for (const raw of apiEvents) {
+          const verdict = classifySymplaListingEvent(raw);
+          if (verdict.action === 'reject') {
+            rejected += 1;
+            sink.onListingRejected?.(raw, verdict.reason);
+            continue;
+          }
+          keptEvents.push(verdict.event);
+          keptUrls.push(verdict.event.ticket_url);
         }
-        const urls = extractEventUrlsFromSymplaApiJson(json);
-        if (urls.length > 0) {
-          sink.log.info(`[Sympla API] +${urls.length} link(s) ← ${url.slice(0, 120)}`);
-          sink.addUrls(urls);
+        if (keptEvents.length > 0 && sink.addEvents) {
+          sink.log.info(
+            `[Sympla API] +${keptEvents.length} evento(s) na curadoria (${rejected} descartados) ← ${url.slice(0, 100)}`
+          );
+          sink.addEvents(keptEvents);
+        }
+        if (keptUrls.length > 0) {
+          sink.log.info(`[Sympla API] +${keptUrls.length} link(s) elegíveis ← ${url.slice(0, 100)}`);
+          sink.addUrls(keptUrls);
         } else if (apiEvents.length === 0) {
           sink.log.debug(`[Sympla API] JSON sem eventos ← ${url.slice(0, 120)}`);
+        } else if (rejected > 0) {
+          sink.log.info(`[Sympla API] ${rejected} evento(s) descartados na listagem ← ${url.slice(0, 100)}`);
         }
       } catch {
         /* corpo não-JSON ou stream já consumido */

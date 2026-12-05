@@ -1,4 +1,6 @@
 import type { Page } from 'playwright';
+import type { NormalizedSymplaEvent } from './types.js';
+import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
 const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
@@ -66,6 +68,25 @@ export async function waitForListingContent(page: Page, timeoutMs: number): Prom
     if (body.includes('Nada por aqui')) return;
     await sleep(1500);
   }
+}
+
+/** Eventos parciais/completos do HTML da listagem (__NEXT_DATA__), para curadoria antes do fetch individual. */
+export async function collectSymplaListingEventsFromPage(
+  page: Page,
+  citySlug: string,
+  scrapedAtIso: string
+): Promise<NormalizedSymplaEvent[]> {
+  const nextJson = await page.evaluate(() => {
+    const script = document.querySelector('script#__NEXT_DATA__');
+    if (!script?.textContent) return null;
+    try {
+      return JSON.parse(script.textContent) as unknown;
+    } catch {
+      return null;
+    }
+  });
+  if (nextJson == null) return [];
+  return extractSymplaEventsFromApiJson(nextJson, citySlug, scrapedAtIso);
 }
 
 export async function collectSymplaListingEventUrls(page: Page): Promise<string[]> {
