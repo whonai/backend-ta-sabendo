@@ -38,7 +38,8 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://l
   .map(s => s.trim())
   .filter(Boolean);
 
-app.use(express.json({ limit: '14mb' }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ limit: '15mb', extended: true }));
 app.use(
   cors({
     origin: corsOrigins,

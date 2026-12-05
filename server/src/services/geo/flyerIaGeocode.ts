@@ -118,6 +118,7 @@ export async function resolveFlyerIaGeo(input: {
       hit &&
       validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address)
     ) {
+      // Para na primeira coordenada válida — não dispara buscas seguintes na cascata.
       return {
         lat: hit.lat,
         lng: hit.lng,

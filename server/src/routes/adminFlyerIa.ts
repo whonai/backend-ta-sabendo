@@ -16,7 +16,7 @@ import { normalizeEventPayload } from '../services/events/normalizeEventPayload'
 
 const router = Router();
 
-const jsonLarge = express.json({ limit: '14mb' });
+const jsonLarge = express.json({ limit: '15mb' });
 
 type ExtractBody = {
   imageBase64?: string;
