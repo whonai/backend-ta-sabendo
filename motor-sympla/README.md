@@ -77,6 +77,8 @@ Workflow: `.github/workflows/scrape-sympla.yml` — 09:00 e 18:00 UTC + disparo 
 
 Secret obrigatório no repositório: **`MONGODB_URI`**. Variáveis do job: `CI=true`, `CITY=feira-de-santana-ba`, `SYMPPLA_MAX_EVENTS` (padrão 200 no CI).
 
+**Admin (botão no app):** `POST /api/admin/motor/sympla/collect` chama `workflow_dispatch` no GitHub. No **Render**, configure `GITHUB_DISPATCH_TOKEN` (PAT com *Actions: Read and write* no repo `backend-ta-sabendo`) e opcional `GITHUB_REPOSITORY=whonai/backend-ta-sabendo`. Coleta direta no servidor: `SYMPPLA_COLLECT_INLINE=true`.
+
 Script: `server` → `npm run collect:sympla` (conecta Mongo, coleta, upsert na collection `motor`, `mongoose.disconnect()`, `process.exit`).
 
 ## Admin API (opcional)

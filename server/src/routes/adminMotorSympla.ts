@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { dispatchSymplaGithubWorkflow } from '../services/motor/dispatchSymplaGithubWorkflow';
 import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
@@ -30,10 +31,32 @@ router.post('/motor/sympla/collect', async (req, res) => {
   try {
     const citySlug = parseCitySlug(req.body?.citySlug);
     const maxEventPages = parseMaxEvents(req.body?.maxEvents);
-    const result = await runSymplaMotorCollect({ citySlug, maxEventPages });
 
-    res.json({
+    const runInline =
+      process.env.SYMPPLA_COLLECT_INLINE === '1' ||
+      process.env.SYMPPLA_COLLECT_INLINE === 'true';
+
+    if (!runInline) {
+      const dispatched = await dispatchSymplaGithubWorkflow({
+        citySlug,
+        maxEvents: maxEventPages,
+      });
+      return res.json({
+        ok: true,
+        mode: dispatched.mode,
+        citySlug: dispatched.citySlug,
+        maxEvents: dispatched.maxEvents,
+        actionsUrl: dispatched.actionsUrl,
+        repository: dispatched.repository,
+        message:
+          'Coleta enfileirada no GitHub Actions. Acompanhe o progresso na aba Actions do repositório.',
+      });
+    }
+
+    const result = await runSymplaMotorCollect({ citySlug, maxEventPages });
+    return res.json({
       ok: true,
+      mode: 'inline',
       ...result,
     });
   } catch (err: unknown) {
