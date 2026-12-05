@@ -23,12 +23,9 @@ function isOnDay(iso: unknown, dayYmd: string): boolean {
   return typeof iso === 'string' && iso.trim().length > 0 && iso.startsWith(dayYmd);
 }
 
-function rowTouchedOnDay(row: Record<string, unknown>, dayYmd: string): boolean {
-  return (
-    isOnDay(row.createdAt, dayYmd) ||
-    isOnDay(row.updatedAt, dayYmd) ||
-    isOnDay(row.processedAt, dayYmd)
-  );
+/** Só conta a primeira persistência do slide — reprocessar Gemini não simula “coletou de novo hoje”. */
+function rowCollectedOnDay(row: Record<string, unknown>, dayYmd: string): boolean {
+  return isOnDay(row.createdAt, dayYmd);
 }
 
 function normalizeUsername(raw: string): string {
@@ -76,7 +73,7 @@ export async function findStoredPostCollectionGate(
     .limit(120)
     .lean()) as Record<string, unknown>[];
 
-  const rowsToday = rows.filter((r) => rowTouchedOnDay(r, dayYmd));
+  const rowsToday = rows.filter((r) => rowCollectedOnDay(r, dayYmd));
 
   let grouped = groupLatestPostRows(rowsToday);
 
@@ -160,7 +157,7 @@ async function findStoredPostGateByShortcodeToday(
     .lean()) as Record<string, unknown>[];
 
   const matching = rows.filter((r) => {
-    if (!rowTouchedOnDay(r, dayYmd)) return false;
+    if (!rowCollectedOnDay(r, dayYmd)) return false;
     const permalink = String(r.permalink ?? '');
     const mediaId = String(r.instagramMediaId ?? '');
     return permalink.includes(shortcode) || mediaId.includes(shortcode);
