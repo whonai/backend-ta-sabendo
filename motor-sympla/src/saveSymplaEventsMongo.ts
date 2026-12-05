@@ -153,11 +153,16 @@ export async function upsertSymplaEventsToMongo(
 
     for (const event of events) {
       const doc = symplaEventToEventsCollectionDoc(event);
+      const insertOnly = {
+        id: doc.id,
+        createdAt: doc.createdAt,
+      };
+      const { id: _id, createdAt: _createdAt, ...setFields } = doc;
       const result = await col.updateOne(
         { source: 'sympla', external_id: event.external_id },
         {
-          $set: doc,
-          $setOnInsert: { id: doc.id },
+          $set: setFields,
+          $setOnInsert: insertOnly,
         },
         { upsert: true }
       );
