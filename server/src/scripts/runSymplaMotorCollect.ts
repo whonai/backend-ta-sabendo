@@ -1,9 +1,15 @@
 import { connectDb, disconnectDb } from '../db';
 import { runSymplaMotorCollectBatch } from '../services/motor/runSymplaMotorCollect';
-import { finalizeSymplaScraperRunReport } from '../services/motor/symplaScraperRunReport';
+import {
+  finalizeSymplaScraperRunReport,
+  resolveSymplaScraperTrigger,
+} from '../services/motor/symplaScraperRunReport';
 
 async function main(): Promise<void> {
   const startedAt = new Date().toISOString();
+  const trigger = resolveSymplaScraperTrigger(process.env);
+  const ghEvent = process.env.GITHUB_EVENT_NAME?.trim() || '(none)';
+  console.log(`[collect:sympla] relatorio trigger=${trigger} GITHUB_EVENT_NAME=${ghEvent}`);
   await connectDb(5, { quiet: true, skipBootMaintenance: true });
   try {
     const batch = await runSymplaMotorCollectBatch(process.env);

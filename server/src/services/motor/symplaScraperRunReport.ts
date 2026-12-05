@@ -42,7 +42,10 @@ export type SymplaScraperRunRecord = {
   };
 };
 
-function resolveTrigger(env: NodeJS.ProcessEnv): SymplaScraperTrigger {
+/** Painel admin / scraper_runs — `schedule` no GH Actions vira `cron`. */
+export function resolveSymplaScraperTrigger(
+  env: NodeJS.ProcessEnv = process.env
+): SymplaScraperTrigger {
   const ghEvent = env.GITHUB_EVENT_NAME?.trim();
   if (ghEvent === 'workflow_dispatch') return 'manual';
   if (ghEvent === 'schedule') return 'cron';
@@ -97,7 +100,7 @@ export function buildSymplaScraperRunRecord(
   return {
     id: randomUUID(),
     source: 'sympla',
-    trigger: resolveTrigger(env),
+    trigger: resolveSymplaScraperTrigger(env),
     githubEventName: env.GITHUB_EVENT_NAME?.trim() || undefined,
     workflowRunId: env.GITHUB_RUN_ID?.trim() || undefined,
     citySlugs: batch.citySlugs,

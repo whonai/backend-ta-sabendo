@@ -2,8 +2,7 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
-    # Tier 1 — diário 06:00 BRT (09:00 UTC)
-    - cron: '0 9 * * *'
+    - cron: '0 17 * * *' # 14:00 BRT (teste de disparo automático)
   workflow_dispatch:
     inputs:
       city:
@@ -34,6 +33,8 @@ jobs:
     env:
       CI: true
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
       CITY: ${{ github.event.inputs.city }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
