@@ -18,8 +18,11 @@ export type FlyerIaPublishInput = {
   neighborhood?: string;
   city: string;
   state: string;
+  suggestedAddress?: string;
+  address?: string;
   price?: string;
   isFree?: boolean;
+  isOnline?: boolean;
   lat?: number | null;
   lng?: number | null;
   geoPrecision?: GeoPrecision;
@@ -63,7 +66,13 @@ export function buildFlyerIaEventsCollectionDoc(
     startDate,
     expiresAt,
     venueName: input.venueName.trim() || 'Local a confirmar',
+    ...(input.address?.trim()
+      ? { address: input.address.trim() }
+      : input.suggestedAddress?.trim()
+        ? { address: input.suggestedAddress.trim() }
+        : {}),
     ...(input.neighborhood?.trim() ? { neighborhood: input.neighborhood.trim() } : {}),
+    ...(input.isOnline ? { isOnline: true } : {}),
     citySlug,
     ...(hasGeo
       ? {

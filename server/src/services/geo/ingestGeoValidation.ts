@@ -2,7 +2,7 @@ import { ingestCityCenter } from './ingestCityCenters';
 
 export const INGEST_GEO_MAX_RADIUS_KM = 45;
 
-export type GeoPrecision = 'exact' | 'approximate';
+export type GeoPrecision = 'exact' | 'approximate' | 'neighborhood' | 'city_center';
 
 export type CityGeoTarget = {
   citySlug: string;

@@ -4,7 +4,7 @@ const DEFAULT_USER_AGENT = 'TaRolandoBackend/1.0 (instagram-event-geocode)';
 let lastRequestMs = 0;
 const MIN_INTERVAL_MS = 1_100;
 
-async function throttleNominatim(): Promise<void> {
+export async function throttleNominatim(): Promise<void> {
   const now = Date.now();
   const wait = MIN_INTERVAL_MS - (now - lastRequestMs);
   if (wait > 0) {

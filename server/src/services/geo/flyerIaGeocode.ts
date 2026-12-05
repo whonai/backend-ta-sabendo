@@ -3,7 +3,7 @@ import {
   cityGeoTargetFromSlug,
   validateGeocodeForCityTarget,
 } from './ingestGeoValidation';
-import { geocodeStructuredNominatim } from './nominatimStructuredGeocode';
+import { geocodeAddressNominatim } from './nominatimGeocode';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 
 export type FlyerIaResolvedGeo = {
@@ -12,77 +12,145 @@ export type FlyerIaResolvedGeo = {
   geoPrecision: GeoPrecision;
   citySlug: string;
   location: { type: 'Point'; coordinates: [number, number] };
+  resolvedAddress: string;
 };
 
-export async function resolveFlyerIaGeo(input: {
+function joinQuery(parts: (string | undefined)[]): string {
+  return parts
+    .map((p) => (p || '').trim())
+    .filter((p) => p.length > 0)
+    .join(', ');
+}
+
+function formatResolvedAddress(input: {
+  displayName?: string;
+  suggestedAddress: string;
+  venueName: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}): string {
+  if (input.displayName?.trim()) return input.displayName.trim();
+  const fromSuggested = input.suggestedAddress.trim();
+  if (fromSuggested.length >= 6) {
+    return joinQuery([fromSuggested, input.city, input.state, 'Brazil']);
+  }
+  return joinQuery([
+    input.venueName !== 'Local a confirmar' ? input.venueName : '',
+    input.neighborhood,
+    input.city,
+    input.state,
+    'Brazil',
+  ]);
+}
+
+type CascadeStep = { query: string; precision: GeoPrecision };
+
+/** Ordem fixa de tentativas de geocodificação (Flyer IA). */
+export function buildFlyerIaGeocodeCascade(input: {
+  suggestedAddress?: string;
   venueName: string;
   neighborhood?: string;
   city: string;
   state: string;
-}): Promise<FlyerIaResolvedGeo | null> {
-  const citySlug = municipalityToCitySlug(input.city.trim(), input.state.trim());
-  const target = cityGeoTargetFromSlug(citySlug);
+}): CascadeStep[] {
+  const city = input.city.trim();
+  const state = input.state.trim().toUpperCase().slice(0, 2);
   const suburb = (input.neighborhood || '').trim();
   const venue = (input.venueName || '').trim();
+  const suggested = (input.suggestedAddress || '').trim();
+  const tail = `${city}, ${state}, Brazil`;
 
+  const steps: CascadeStep[] = [];
+
+  if (suggested) {
+    steps.push({ query: `${suggested}, ${tail}`, precision: 'exact' });
+  }
   if (venue && venue !== 'Local a confirmar') {
-    const withSuburb = await geocodeStructuredNominatim({
-      street: venue,
-      ...(suburb ? { suburb } : {}),
-      city: target.cityName,
-      state: target.stateName,
-    });
-    if (
-      withSuburb &&
-      validateGeocodeForCityTarget(withSuburb.lat, withSuburb.lng, target, withSuburb.address)
-    ) {
-      return {
-        lat: withSuburb.lat,
-        lng: withSuburb.lng,
-        geoPrecision: suburb ? 'exact' : 'approximate',
-        citySlug,
-        location: { type: 'Point', coordinates: [withSuburb.lng, withSuburb.lat] },
-      };
+    if (suburb) {
+      steps.push({
+        query: joinQuery([venue, suburb, city, state, 'Brazil']),
+        precision: 'exact',
+      });
     }
-
-    const venueOnly = await geocodeStructuredNominatim({
-      street: venue,
-      city: target.cityName,
-      state: target.stateName,
+    steps.push({
+      query: joinQuery([venue, city, state, 'Brazil']),
+      precision: 'exact',
     });
-    if (
-      venueOnly &&
-      validateGeocodeForCityTarget(venueOnly.lat, venueOnly.lng, target, venueOnly.address)
-    ) {
-      return {
-        lat: venueOnly.lat,
-        lng: venueOnly.lng,
-        geoPrecision: 'approximate',
-        citySlug,
-        location: { type: 'Point', coordinates: [venueOnly.lng, venueOnly.lat] },
-      };
-    }
   }
-
   if (suburb) {
-    const suburbHit = await geocodeStructuredNominatim({
-      street: suburb,
-      city: target.cityName,
-      state: target.stateName,
+    steps.push({
+      query: joinQuery([suburb, city, state, 'Brazil']),
+      precision: 'neighborhood',
     });
+  }
+
+  return steps;
+}
+
+export async function resolveFlyerIaGeo(input: {
+  suggestedAddress?: string;
+  venueName: string;
+  neighborhood?: string;
+  city: string;
+  state: string;
+}): Promise<FlyerIaResolvedGeo> {
+  const city = input.city.trim();
+  const state = input.state.trim().toUpperCase().slice(0, 2) || 'BA';
+  const citySlug = municipalityToCitySlug(city || 'Feira de Santana', state);
+  const target = cityGeoTargetFromSlug(citySlug);
+
+  const suburb = (input.neighborhood || '').trim();
+  const venue = (input.venueName || '').trim();
+  const suggested = (input.suggestedAddress || '').trim();
+
+  const cascade = buildFlyerIaGeocodeCascade({
+    suggestedAddress: suggested,
+    venueName: venue,
+    neighborhood: suburb,
+    city: target.cityName,
+    state: target.stateCode,
+  });
+
+  for (const step of cascade) {
+    const hit = await geocodeAddressNominatim(step.query);
     if (
-      suburbHit &&
-      validateGeocodeForCityTarget(suburbHit.lat, suburbHit.lng, target, suburbHit.address)
+      hit &&
+      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address)
     ) {
       return {
-        lat: suburbHit.lat,
-        lng: suburbHit.lng,
-        geoPrecision: 'approximate',
+        lat: hit.lat,
+        lng: hit.lng,
+        geoPrecision: step.precision,
         citySlug,
-        location: { type: 'Point', coordinates: [suburbHit.lng, suburbHit.lat] },
+        location: { type: 'Point', coordinates: [hit.lng, hit.lat] },
+        resolvedAddress: formatResolvedAddress({
+          displayName: hit.displayName,
+          suggestedAddress: suggested,
+          venueName: venue,
+          neighborhood: suburb,
+          city: target.cityName,
+          state: target.stateCode,
+        }),
       };
     }
   }
 
-  return null;
+  return {
+    lat: target.centerLat,
+    lng: target.centerLng,
+    geoPrecision: 'city_center',
+    citySlug,
+    location: {
+      type: 'Point',
+      coordinates: [target.centerLng, target.centerLat],
+    },
+    resolvedAddress: formatResolvedAddress({
+      suggestedAddress: suggested,
+      venueName: venue,
+      neighborhood: suburb,
+      city: target.cityName,
+      state: target.stateCode,
+    }),
+  };
 }

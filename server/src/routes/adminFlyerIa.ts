@@ -3,7 +3,7 @@ import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
 import { toAppEvent } from '../mappers';
-import { extractFlyerFieldsWithGemini } from '../services/eventExtractor/geminiFlyerFieldExtraction';
+import { extractFlyerEventsWithGemini } from '../services/eventExtractor/geminiFlyerFieldExtraction';
 import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import {
   buildFlyerIaEventsCollectionDoc,
@@ -41,6 +41,38 @@ function parseImageFromBody(body: ExtractBody): { buffer: Buffer; mimeType?: str
   return { buffer: Buffer.from(raw, 'base64'), mimeType: body.mimeType };
 }
 
+type FlyerIaExtractGeoJson =
+  | {
+      lat: number;
+      lng: number;
+      geoPrecision: string;
+      citySlug: string;
+      location: { type: 'Point'; coordinates: [number, number] };
+      resolvedAddress: string;
+      found: true;
+    }
+  | {
+      lat: null;
+      lng: null;
+      geoPrecision: null;
+      citySlug: null;
+      location: null;
+      resolvedAddress: string;
+      found: false;
+    };
+
+function geoToJson(geo: Awaited<ReturnType<typeof resolveFlyerIaGeo>>): FlyerIaExtractGeoJson {
+  return {
+    lat: geo.lat,
+    lng: geo.lng,
+    geoPrecision: geo.geoPrecision,
+    citySlug: geo.citySlug,
+    location: geo.location,
+    resolvedAddress: geo.resolvedAddress,
+    found: true,
+  };
+}
+
 router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
   try {
     const body = req.body as ExtractBody;
@@ -57,42 +89,54 @@ router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
       captionParts.push(`Link informado: ${body.externalLink.trim()}`);
     }
     const caption = captionParts.filter(Boolean).join('\n');
+    const externalLink = body.externalLink?.trim() || '';
 
-    const extracted = await extractFlyerFieldsWithGemini({
+    const extractedList = await extractFlyerEventsWithGemini({
       imageBuffer: buffer,
       mimeType,
       caption: caption || undefined,
     });
 
-    const geo = await resolveFlyerIaGeo({
-      venueName: extracted.venueName,
-      neighborhood: extracted.neighborhood,
-      city: extracted.city,
-      state: extracted.state,
-    });
+    const events: {
+      extracted: (typeof extractedList)[0] & { externalLink: string };
+      geo: FlyerIaExtractGeoJson;
+    }[] = [];
+
+    for (const extracted of extractedList) {
+      let geoPayload: FlyerIaExtractGeoJson;
+      if (extracted.isOnline) {
+        geoPayload = {
+          lat: null,
+          lng: null,
+          geoPrecision: null,
+          citySlug: null,
+          location: null,
+          resolvedAddress: 'Evento online',
+          found: false,
+        };
+      } else {
+        const geo = await resolveFlyerIaGeo({
+          suggestedAddress: extracted.suggestedAddress,
+          venueName: extracted.venueName,
+          neighborhood: extracted.neighborhood,
+          city: extracted.city,
+          state: extracted.state,
+        });
+        geoPayload = geoToJson(geo);
+      }
+
+      events.push({
+        extracted: { ...extracted, externalLink },
+        geo: geoPayload,
+      });
+    }
+
+    const first = events[0]!;
 
     res.json({
-      extracted: {
-        ...extracted,
-        externalLink: body.externalLink?.trim() || '',
-      },
-      geo: geo
-        ? {
-            lat: geo.lat,
-            lng: geo.lng,
-            geoPrecision: geo.geoPrecision,
-            citySlug: geo.citySlug,
-            location: geo.location,
-            found: true,
-          }
-        : {
-            lat: null,
-            lng: null,
-            geoPrecision: null,
-            citySlug: null,
-            location: null,
-            found: false,
-          },
+      events,
+      extracted: first.extracted,
+      geo: first.geo,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Falha na extração do flyer';
@@ -114,22 +158,27 @@ router.post('/events/publish-flyer', async (req, res) => {
     let lat = body.lat;
     let lng = body.lng;
     let geoPrecision = body.geoPrecision;
+    let address = body.address?.trim();
 
-    if (
-      (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) &&
-      body.venueName
-    ) {
+    const needsGeo =
+      !body.isOnline &&
+      (lat == null ||
+        lng == null ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng));
+
+    if (needsGeo) {
       const geo = await resolveFlyerIaGeo({
+        suggestedAddress: body.suggestedAddress,
         venueName: body.venueName,
         neighborhood: body.neighborhood,
         city: body.city,
         state: body.state,
       });
-      if (geo) {
-        lat = geo.lat;
-        lng = geo.lng;
-        geoPrecision = geo.geoPrecision;
-      }
+      lat = geo.lat;
+      lng = geo.lng;
+      geoPrecision = geo.geoPrecision;
+      if (!address) address = geo.resolvedAddress;
     }
 
     const externalId = uuidv4();
@@ -140,6 +189,7 @@ router.post('/events/publish-flyer', async (req, res) => {
         lat: lat ?? null,
         lng: lng ?? null,
         geoPrecision,
+        address,
       },
       externalId
     );

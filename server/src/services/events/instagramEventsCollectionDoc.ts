@@ -6,6 +6,7 @@ import {
   municipalityToCitySlug,
 } from '../../utils/eventsIngestSchedule';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
+import type { GeoPrecision } from '../geo/ingestGeoValidation';
 
 export type BuildInstagramIngestDocInput = {
   id: string;
@@ -20,7 +21,7 @@ export type BuildInstagramIngestDocInput = {
   neighborhood: string;
   lat: number;
   lng: number;
-  geoPrecision?: 'exact' | 'approximate';
+  geoPrecision?: GeoPrecision;
   priceStr: string;
   imageUrl: string;
   externalLink: string;

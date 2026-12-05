@@ -178,6 +178,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
   const geoPrecision =
     rawGeoPrecision === 'exact' ||
     rawGeoPrecision === 'approximate' ||
+    rawGeoPrecision === 'neighborhood' ||
     rawGeoPrecision === 'city_center'
       ? rawGeoPrecision
       : undefined;
