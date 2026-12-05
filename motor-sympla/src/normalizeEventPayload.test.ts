@@ -24,3 +24,17 @@ test('normalizeEventIngestPayload preenche cidade, coords e publica pending_loca
   assert.ok(out.startDate instanceof Date);
   assert.ok(out.expiresAt instanceof Date);
 });
+
+test('normalizeEventIngestPayload espelha coordinates em location GeoJSON', () => {
+  const out = normalizeEventIngestPayload({
+    title: 'Com coords',
+    category: 'shows',
+    status: 'published',
+    citySlug: 'feira-de-santana-ba',
+    coordinates: { lat: -12.25, lng: -38.96 },
+  });
+
+  const loc = out.location as { type: string; coordinates: [number, number] };
+  assert.equal(loc.type, 'Point');
+  assert.deepEqual(loc.coordinates, [-38.96, -12.25]);
+});

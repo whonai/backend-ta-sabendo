@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { attachEventGeoGuard } from './eventGeoGuard';
 
 const CoordinatesSchema = new mongoose.Schema({ lat: Number, lng: Number }, { _id: false });
 const CreatedBySchema = new mongoose.Schema(
@@ -67,6 +68,8 @@ EventSchema.add({
   eventPushLastSent: Number,
   eventPushLastSubscriptionCount: Number,
 });
+
+attachEventGeoGuard(EventSchema);
 
 const EventModel = mongoose.model('Event', EventSchema);
 export default EventModel;

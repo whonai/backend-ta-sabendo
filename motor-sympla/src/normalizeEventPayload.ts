@@ -6,6 +6,12 @@ import {
 } from './eventsCollectionSchema.js';
 import { cityGeoTargetFromSlug, type GeoPrecision } from './ingestGeoValidation.js';
 import { classifyAndNormalizeEventCategory } from './eventAppCategory.js';
+import {
+  assertEventGeoQueryable,
+  readEventGeoPoint,
+  syncEventLocationGeoJson,
+  writeEventGeoPoint,
+} from './eventGeoIntegrity.js';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -22,29 +28,20 @@ export type NormalizeEventIngestOptions = {
   fallbackCitySlug?: string;
 };
 
-function readGeoPoint(doc: Record<string, unknown>): { lat: number; lng: number } | null {
-  const loc = doc.location as { type?: string; coordinates?: [number, number] } | undefined;
-  if (loc?.type === 'Point' && Array.isArray(loc.coordinates) && loc.coordinates.length >= 2) {
-    const lng = Number(loc.coordinates[0]);
-    const lat = Number(loc.coordinates[1]);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
-  }
-  const c = doc.coordinates as { lat?: number; lng?: number } | undefined;
-  if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
-    return { lat: c.lat!, lng: c.lng! };
-  }
-  return null;
-}
-
 function applyGeo(
   doc: Record<string, unknown>,
   lat: number,
   lng: number,
   geoPrecision?: GeoPrecision
 ): void {
-  doc.location = { type: 'Point', coordinates: [lng, lat] };
-  doc.coordinates = { lat, lng };
+  writeEventGeoPoint(doc, lat, lng);
   if (geoPrecision) doc.geoPrecision = geoPrecision;
+}
+
+function finishNormalizedEvent(doc: Record<string, unknown>): Record<string, unknown> {
+  syncEventLocationGeoJson(doc);
+  assertEventGeoQueryable(doc);
+  return doc;
 }
 
 function resolveCitySlug(doc: Record<string, unknown>, fallbackCitySlug?: string): string {
@@ -133,18 +130,21 @@ export function normalizeEventIngestPayload(
   }
   doc.expiresAt = expiresAt;
 
-  let coords = readGeoPoint(doc);
+  let coords = readEventGeoPoint(doc);
   if (!coords) {
     applyGeo(doc, target.centerLat, target.centerLng, 'city_center');
     coords = { lat: target.centerLat, lng: target.centerLng };
-  } else if (!doc.geoPrecision) {
-    doc.geoPrecision = 'exact';
+  } else {
+    const precision =
+      (doc.geoPrecision as GeoPrecision | undefined) ||
+      ('exact' as GeoPrecision);
+    applyGeo(doc, coords.lat, coords.lng, precision);
   }
 
   const status = String(doc.status || '').trim();
   const preserve = options.preserveCuratorialStatus !== false;
   if (preserve && CURATORIAL_STATUSES.has(status)) {
-    return doc;
+    return finishNormalizedEvent(doc);
   }
 
   if (status === 'pending_location') {
@@ -153,5 +153,5 @@ export function normalizeEventIngestPayload(
 
   doc.category = classifyAndNormalizeEventCategory(doc);
 
-  return doc;
+  return finishNormalizedEvent(doc);
 }

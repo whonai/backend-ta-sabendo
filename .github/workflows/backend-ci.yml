@@ -1,0 +1,36 @@
+name: backend-ci
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'server/**'
+      - 'motor-sympla/**'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'motor-sympla/**'
+      - '.github/workflows/backend-ci.yml'
+
+jobs:
+  geo-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: motor-sympla tests (geo invariants)
+        working-directory: motor-sympla
+        run: |
+          npm ci
+          npm test
+
+      - name: server jest (events list geo)
+        working-directory: server
+        run: |
+          npm ci
+          npm test -- --testPathPattern='eventsListQuery.geo|eventGeo'

@@ -53,11 +53,23 @@ export function parseEventsListQuery(query: Record<string, string | undefined>):
   const radiusKm = Number(query.radiusKm) || PUBLIC_EVENTS_DEFAULT_RADIUS_KM;
   if (Number.isFinite(lat) && Number.isFinite(lng)) {
     const radiusRadians = radiusKm / 6378.1;
-    filter.location = {
+    const geoSphere = {
       $geoWithin: {
         $centerSphere: [[lng, lat], radiusRadians],
       },
     };
+    const latDelta = radiusKm / 111.32;
+    const cosLat = Math.cos((lat * Math.PI) / 180);
+    const lngDelta = radiusKm / (111.32 * Math.max(cosLat, 0.15));
+    filter.$or = [
+      { location: geoSphere },
+      {
+        $and: [
+          { 'coordinates.lat': { $gte: lat - latDelta, $lte: lat + latDelta } },
+          { 'coordinates.lng': { $gte: lng - lngDelta, $lte: lng + lngDelta } },
+        ],
+      },
+    ];
     const fields = resolveMunicipalityByCoordinates({ lat, lng });
     scope = { mode: 'geo', ...fields };
   }
@@ -69,7 +81,7 @@ export function parseEventsListQuery(query: Record<string, string | undefined>):
   if (
     [south, west, north, east].every(Number.isFinite) &&
     south < north &&
-    !filter.location
+    !filter.$or
   ) {
     filter.location = {
       $geoWithin: {

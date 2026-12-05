@@ -58,6 +58,12 @@ export {
   normalizeEventIngestPayload,
   type NormalizeEventIngestOptions,
 } from './normalizeEventPayload.js';
+export {
+  assertEventGeoQueryable,
+  readEventGeoPoint,
+  syncEventLocationGeoJson,
+  writeEventGeoPoint,
+} from './eventGeoIntegrity.js';
 export type { IngestEventsCollectionDoc } from './eventsCollectionSchema.js';
 export {
   resolveSymplaListingWeekDateWindow,
