@@ -1,0 +1,125 @@
+import type { Page } from 'playwright';
+import { normalizeSymplaEventUrl } from './symplaUrl.js';
+
+const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
+const EVENT_PATH_RE = /\/evento\/[a-z0-9-]+\/\d+/gi;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function dismissSymplaCookieBanner(page: Page): Promise<void> {
+  const selectors = [
+    'button:has-text("Aceitar")',
+    'button:has-text("Aceitar todos")',
+    'button:has-text("Concordo")',
+    'button:has-text("Accept")',
+    '#onetrust-accept-btn-handler',
+    '[data-testid="cookie-policy-banner"] button',
+  ];
+  for (const sel of selectors) {
+    const btn = page.locator(sel).first();
+    if (await btn.isVisible({ timeout: 800 }).catch(() => false)) {
+      await btn.click({ timeout: 3000 }).catch(() => undefined);
+      await sleep(400);
+      break;
+    }
+  }
+}
+
+async function linksFromAnchors(page: Page): Promise<string[]> {
+  return page.$$eval('a[href*="/evento/"]', (anchors) =>
+    anchors.map((a) => (a as HTMLAnchorElement).href).filter(Boolean)
+  );
+}
+
+async function linksFromHtmlRegex(page: Page): Promise<string[]> {
+  const html = await page.content();
+  const fromAbsolute = html.match(EVENT_HREF_RE) ?? [];
+  const fromRelative = (html.match(EVENT_PATH_RE) ?? []).map(
+    (path) => `https://www.sympla.com.br${path}`
+  );
+  return [...fromAbsolute, ...fromRelative];
+}
+
+async function linksFromNextData(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    const script = document.querySelector('script#__NEXT_DATA__');
+    if (!script?.textContent) return out;
+    const text = script.textContent;
+    const re = /\/evento\/[a-z0-9-]+\/\d+/gi;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      out.push(`https://www.sympla.com.br${match[0]}`);
+    }
+    return out;
+  });
+}
+
+export async function waitForListingContent(page: Page, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const count = await page.locator('a[href*="/evento/"]').count();
+    if (count > 0) return;
+    const body = (await page.textContent('body')) ?? '';
+    if (body.includes('Nada por aqui')) return;
+    await sleep(1500);
+  }
+}
+
+export async function collectSymplaListingEventUrls(page: Page): Promise<string[]> {
+  const raw = new Set<string>();
+  for (const href of [
+    ...(await linksFromAnchors(page)),
+    ...(await linksFromHtmlRegex(page)),
+    ...(await linksFromNextData(page)),
+  ]) {
+    const normalized = normalizeSymplaEventUrl(href);
+    if (normalized) raw.add(normalized);
+  }
+  return [...raw];
+}
+
+export async function loadSymplaCityListing(
+  page: Page,
+  listingUrl: string
+): Promise<{ response: Awaited<ReturnType<Page['goto']>> }> {
+  const response = await page.goto(listingUrl, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
+  await dismissSymplaCookieBanner(page);
+  await waitForListingContent(page, 45_000);
+  return { response };
+}
+
+/** Scroll suave em etapas (carrega cards de listagem infinita). */
+export async function scrollListingForMoreLinks(
+  page: Page,
+  maxScrolls: number,
+  pauseMs: { min: number; max: number }
+): Promise<void> {
+  let lastCount = 0;
+  for (let scroll = 0; scroll < maxScrolls; scroll += 1) {
+    await page.evaluate(async () => {
+      const step = Math.max(320, window.innerHeight * 0.7);
+      const maxY = document.body.scrollHeight;
+      let y = window.scrollY;
+      while (y < maxY) {
+        y = Math.min(maxY, y + step);
+        window.scrollTo({ top: y, behavior: 'smooth' });
+        await new Promise((r) => setTimeout(r, 280));
+      }
+    });
+    const delay = pauseMs.min + Math.floor(Math.random() * (pauseMs.max - pauseMs.min + 1));
+    await sleep(delay);
+    const count = await page.locator('a[href*="/evento/"]').count();
+    if (count <= lastCount && scroll > 3) break;
+    lastCount = count;
+  }
+}
+
+export async function listingPageDebugHint(page: Page): Promise<string> {
+  const title = await page.title();
+  const bodySnippet = ((await page.textContent('body')) ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  return `title="${title}" snippet="${bodySnippet}"`;
+}

@@ -1,0 +1,84 @@
+# Motor Sympla (Crawlee + Playwright)
+
+Coleta eventos públicos da Sympla por cidade, sem API paga. Usa `PlaywrightCrawler` do [Crawlee](https://crawlee.dev/) com rotação de fingerprint e concorrência limitada.
+
+## Requisito: Node recente
+
+Use **Node 20.19+** ou **22 LTS** (com `nvm`). No **20.0.0** o `npx playwright install chromium` quebra com  
+`getDefaultResultOrder is not a function`.
+
+```bash
+nvm install 22
+nvm use 22
+node -v   # deve ser v22.x ou ≥ v20.19.0
+```
+
+## Navegador
+
+`PlaywrightCrawler` nativo com **fingerprint injection** do Crawlee, **`channel: 'chrome'`** e **`headless: false`** no Mac (teste local). Listagem: intercepta JSON do front (`search` / `events` / `v1`/`v2` / `algolia`) + DOM. Evento: **JSON-LD**.
+
+| Variável | Efeito |
+|----------|--------|
+| `SYMPPLA_HEADLESS=true` | headless (CI) |
+| `SYMPPLA_FORCE_CHROMIUM=1` | sem `channel: chrome` |
+
+## Instalação
+
+```bash
+cd motor-sympla
+npm install
+npm run build
+```
+
+## Executar
+
+Cidade padrão: `feira-de-santana-ba`.
+
+```bash
+# padrão
+npm run collect
+
+# outra cidade (argumento)
+npm run collect -- salvador-ba
+
+# variável de ambiente
+SYMPPLA_CITY=salvador-ba npm run collect
+```
+
+Limite opcional de páginas de evento (útil em testes):
+
+```bash
+SYMPPLA_MAX_EVENTS=30 npm run collect -- feira-de-santana-ba
+```
+
+## Limite e filtros (padrão rápido)
+
+- **`SYMPPLA_MAX_EVENTS`**: padrão **3** — só abre 3 páginas de evento e para.
+- **Filtros desligados** por padrão (qualquer tipo). Ative se quiser:
+  - `SYMPPLA_FILTER_PARTY=1` — só festa/agito
+  - `SYMPPLA_FILTER_DATE=1` — hoje → 31/12 (`SYMPPLA_FILTER_FROM` / `SYMPPLA_FILTER_TO`)
+
+O JSON é **atualizado a cada evento** salvo (não precisa esperar o fim da fila inteira).
+
+## Saída
+
+- Dataset temporário do Crawlee (memória, `persistStorage` desligado).
+- Arquivo consolidado: `output/eventos-{cidade}.json`.
+
+Cada evento segue o schema normalizado (`external_id`, `source`, `title`, `start_date`, `end_date`, `venue_name`, `address`, `latitude`, `longitude`, `image_url`, `is_free`, `ticket_url`, `scraped_at`, `city_slug`).
+
+## Banco de dados
+
+A função `saveEvents()` em `src/saveEvents.ts` grava o JSON. No backend Tá Rolando, `upsertMotorSymplaEvents()` persiste na collection Mongo **`motor`** (documentos com `source: "sympla"`), para ligar à fila de revisão depois.
+
+## GitHub Actions (cron)
+
+Workflow: `.github/workflows/scrape-sympla.yml` — 09:00 e 18:00 UTC + disparo manual.
+
+Secret obrigatório no repositório: **`MONGODB_URI`**. Variáveis do job: `CI=true`, `CITY=feira-de-santana-ba`, `SYMPPLA_MAX_EVENTS` (padrão 200 no CI).
+
+Script: `server` → `npm run collect:sympla` (conecta Mongo, coleta, upsert na collection `motor`, `mongoose.disconnect()`, `process.exit`).
+
+## Admin API (opcional)
+
+`POST /api/admin/motor/sympla/collect` com body `{ "citySlug": "feira-de-santana-ba" }` — requer Chromium no servidor (em produção, prefira rodar o CLI em máquina/worker com Playwright).

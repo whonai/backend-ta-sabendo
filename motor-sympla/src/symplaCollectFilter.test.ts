@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  classifySymplaPartyTitle,
+  eventOverlapsDateWindow,
+  filterSymplaEvent,
+} from './symplaCollectFilter.js';
+import type { NormalizedSymplaEvent } from './types.js';
+
+const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent => ({
+  external_id: '1',
+  source: 'sympla',
+  title: 'Festa',
+  start_date: '2025-12-20T22:00:00-03:00',
+  end_date: null,
+  venue_name: null,
+  address: null,
+  latitude: null,
+  longitude: null,
+  image_url: null,
+  is_free: false,
+  ticket_url: 'https://www.sympla.com.br/evento/x/1',
+  scraped_at: '2025-12-05T00:00:00.000Z',
+  city_slug: 'feira-de-santana-ba',
+  ...overrides,
+});
+
+test('sem filtro aceita qualquer evento', () => {
+  const mode = {
+    filterByDate: false,
+    filterPartyOnly: false,
+    window: { fromYmd: '2025-12-05', toYmd: '2025-12-31' },
+  };
+  const v = filterSymplaEvent(base({ title: 'Treinamento X' }), mode);
+  assert.equal(v.accept, true);
+});
+
+test('com filtro festa rejeita treinamento', () => {
+  const mode = {
+    filterByDate: true,
+    filterPartyOnly: true,
+    window: { fromYmd: '2025-12-05', toYmd: '2025-12-31' },
+  };
+  const v = filterSymplaEvent(base({ title: 'Treinamento em planejamento estratégico' }), mode);
+  assert.equal(v.accept, false);
+});
+
+test('rejeita data fora da janela', () => {
+  const window = { fromYmd: '2025-12-05', toYmd: '2025-12-31' };
+  assert.equal(
+    eventOverlapsDateWindow('2026-01-10T20:00:00-03:00', null, window),
+    false
+  );
+});
+
+test('classify party keywords', () => {
+  assert.equal(classifySymplaPartyTitle('Feira Fest Car Oficial').accept, true);
+  assert.equal(classifySymplaPartyTitle('VI Jornada TDAH').accept, false);
+});

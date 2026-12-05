@@ -237,7 +237,8 @@ let connectInFlight: Promise<typeof mongoose.connection> | null = null;
 
 async function connectDbInternal(
   maxAttempts: number,
-  quiet: boolean
+  quiet: boolean,
+  skipBootMaintenance: boolean
 ): Promise<typeof mongoose.connection> {
   let lastError: unknown;
   let loggedConnect = false;
@@ -279,14 +280,21 @@ async function connectDbInternal(
     throw lastError;
   }
 
-  await ensureBootMaintenanceOnce();
+  if (!skipBootMaintenance) {
+    await ensureBootMaintenanceOnce();
+  }
   return mongoose.connection;
+}
+
+export async function disconnectDb(): Promise<void> {
+  if (mongoose.connection.readyState === 0) return;
+  await mongoose.disconnect();
 }
 
 /** Garante Mongo conectado; reutiliza conexão — não reconecta nem roda boot pesado a cada chamada. */
 export async function connectDb(
   maxAttempts = 5,
-  opts?: { quiet?: boolean }
+  opts?: { quiet?: boolean; skipBootMaintenance?: boolean }
 ): Promise<typeof mongoose.connection> {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
@@ -298,7 +306,8 @@ export async function connectDb(
 
   if (!connectInFlight) {
     const quiet = opts?.quiet === true;
-    connectInFlight = connectDbInternal(maxAttempts, quiet).finally(() => {
+    const skipBoot = opts?.skipBootMaintenance === true;
+    connectInFlight = connectDbInternal(maxAttempts, quiet, skipBoot).finally(() => {
       connectInFlight = null;
     });
   }

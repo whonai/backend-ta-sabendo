@@ -4,6 +4,7 @@ import ModerationFlagModel from '../models/moderationFlag';
 import { toAppEvent } from '../mappers';
 import { AppEvent, ModerationFlag } from '../types';
 import adminInstagramRouter from './adminInstagram';
+import adminMotorSymplaRouter from './adminMotorSympla';
 import adminVenuesRouter from './adminVenues';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';

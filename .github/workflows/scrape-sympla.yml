@@ -1,0 +1,60 @@
+name: Scrape Sympla → Mongo
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      city:
+        description: 'Slug Sympla (ex. feira-de-santana-ba)'
+        required: false
+        default: 'feira-de-santana-ba'
+      max_events:
+        description: 'Máximo de páginas de evento'
+        required: false
+        default: '200'
+
+concurrency:
+  group: scrape-sympla
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: true
+      NODE_ENV: production
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      CITY: ${{ github.event.inputs.city || 'feira-de-santana-ba' }}
+      SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events || '200' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install Playwright Chromium
+        working-directory: motor-sympla
+        run: npx playwright install chromium --with-deps
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta Sympla e upsert no Mongo
+        working-directory: server
+        run: npm run collect:sympla

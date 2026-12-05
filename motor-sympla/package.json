@@ -1,0 +1,28 @@
+{
+  "name": "@ta-rolando/motor-sympla",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "sympla-collect": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20.19.0 <23"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "collect": "node dist/cli.js",
+    "precollect": "npm run build",
+    "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js"
+  },
+  "dependencies": {
+    "crawlee": "^3.13.10",
+    "playwright": "^1.49.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.10",
+    "typescript": "^5.7.2"
+  }
+}

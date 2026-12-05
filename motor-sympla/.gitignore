@@ -1,0 +1,7 @@
+node_modules/
+dist/
+storage/
+output/
+.crawlee/
+playwright-report/
+test-results/
