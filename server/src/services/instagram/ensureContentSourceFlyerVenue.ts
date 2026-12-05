@@ -21,7 +21,7 @@ export async function ensureContentSourceFlyerVenue(username: string): Promise<s
   const venueDoc: Record<string, unknown> = {
     id: venueId,
     source: APIFY_INSTAGRAM_VENUE_SOURCE,
-    name: `Agenda @${clean} (local no flyer)`,
+    name: 'Local conforme flyer (revisar)',
     category: 'Divulgador (OCR/Gemini)',
     isVerified: false,
     address: 'Rua Senador Paulo Souto, 100, Centro',

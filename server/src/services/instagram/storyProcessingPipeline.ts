@@ -19,6 +19,7 @@ import { dayLabelForEvent, isValidYmd, normalizeHm } from '../../utils/eventSche
 import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
+import { resolveEventVenueNameFromExtraction } from './flyerVenueDisplay';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -233,10 +234,10 @@ export class StoryProcessingPipeline {
     if (!item.date) incompleteFields.push('date');
     if (!item.startTime) incompleteFields.push('startTime');
 
-    const venueName =
-      item.venueName ||
-      String(venue?.name || '') ||
-      'Local (revisar no flyer)';
+    const venueName = resolveEventVenueNameFromExtraction(
+      item.venueName,
+      String(venue?.name || '')
+    );
     const address = item.address || String(venue?.address || '');
     const neighborhood = item.neighborhood || String(venue?.neighborhood || 'Centro');
     const priceStr = item.price != null ? `R$ ${item.price}` : '';
@@ -367,7 +368,10 @@ export class StoryProcessingPipeline {
         startTime: extraction.event.startTime || '',
         endTime: extraction.event.endTime || undefined,
         priceStr,
-        venueName: String(venue?.name || extraction.event.venue || ''),
+        venueName: resolveEventVenueNameFromExtraction(
+          extraction.event.venue,
+          String(venue?.name || '')
+        ),
         address: String(venue?.address || ''),
         neighborhood: String(venue?.neighborhood || 'Centro'),
         coordinates: defaultCoords,
