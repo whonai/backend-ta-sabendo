@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { buildCorsOriginDelegate } from './corsOrigins';
 import mongoose from 'mongoose';
 import eventsRouter from './routes/events';
 import urbanReportsRouter from './routes/urbanReports';
@@ -33,16 +34,11 @@ const app = express();
 
 const PORT = process.env.PORT || 3001;
 
-const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3002')
-  .split(',')
-  .map(s => s.trim())
-  .filter(Boolean);
-
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
 app.use(
   cors({
-    origin: corsOrigins,
+    origin: buildCorsOriginDelegate(),
     credentials: true,
   })
 );
