@@ -123,7 +123,7 @@ export function rejectSymplaEventForAppCuration(
   return 'blocked_sympla_category';
 }
 
-const DEFAULT_APP_CATEGORY = 'festas_shows' as const;
+const DEFAULT_APP_CATEGORY = 'shows' as const;
 
 /** Reaplica `app_category` após curadoria; categoria Sympla desconhecida → festas/shows. */
 export function withAppCategoryFromSympla(event: NormalizedSymplaEvent): NormalizedSymplaEvent {

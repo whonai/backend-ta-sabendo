@@ -22,6 +22,14 @@ export {
 export { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 export type { SymplaAppCategory } from './symplaAppCategory.js';
 export {
+  APP_EVENT_CATEGORY_LABELS,
+  APP_EVENT_CATEGORY_VALUES,
+  classifyEventCategory,
+  classifyAndNormalizeEventCategory,
+  normalizeAppEventCategory,
+  type AppEventCategory,
+} from './eventAppCategory.js';
+export {
   rejectSymplaEventForAppCuration,
   SYMPLA_ALLOWED_CATEGORY_LABELS,
   SYMPLA_BLOCKED_CATEGORY_LABELS,

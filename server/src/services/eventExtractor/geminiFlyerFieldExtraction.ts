@@ -28,7 +28,7 @@ const FLYER_RESPONSE_SCHEMA = {
     artists: { type: 'array', items: { type: 'string' } },
     category: {
       type: 'string',
-      enum: ['shows', 'cultura', 'teatro', 'gastronomia', 'infantil', 'esportes'],
+      enum: ['shows', 'barzinho', 'infantil', 'teatro_arte', 'ar_livre'],
     },
     date: { type: 'string', description: 'YYYY-MM-DD' },
     startTime: { type: 'string', description: 'HH:mm 24h' },
@@ -65,7 +65,7 @@ function buildFlyerVisionPrompt(todayYmd: string): string {
     'Não use trecho de letra de música como título se o flyer tiver nome oficial do evento.',
     'Resolva datas relativas ("nesta sexta", "dia 19") para YYYY-MM-DD com base na data de referência.',
     'startTime em HH:mm (24h). state = sigla UF (2 letras).',
-    'category: shows | cultura | teatro | gastronomia | infantil | esportes.',
+    'category: shows (shows e festas) | barzinho (bar/pub/boteco/acústico) | infantil | teatro_arte (teatro/cinema/mostra/exposição) | ar_livre (esporte/feira/trilha).',
     'Se não houver preço e for gratuito, isFree=true e price="Grátis".',
   ].join('\n');
 }
@@ -110,7 +110,9 @@ function coerceExtracted(data: Record<string, unknown>): GeminiFlyerExtractedFie
   return {
     title,
     artists,
-    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows')),
+    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), {
+      title,
+    }),
     date,
     startTime,
     venueName: String(data.venueName || '').trim() || 'Local a confirmar',

@@ -1,25 +1,23 @@
+import type { AppEventCategory } from './eventAppCategory.js';
 import { normalizeSymplaMatchText } from './symplaTextNormalize.js';
 
-export type SymplaAppCategory =
-  | 'festas_shows'
-  | 'cultura_leitura'
-  | 'teatro_standup'
-  | 'gastronomia'
-  | 'infantil'
-  | 'lazer_esporte';
+/** @deprecated alias — use AppEventCategory */
+export type SymplaAppCategory = AppEventCategory;
 
-const SYMPLA_CATEGORY_TO_APP: { pattern: RegExp; category: SymplaAppCategory }[] = [
-  { pattern: /festas?\s*e\s*shows/i, category: 'festas_shows' },
-  { pattern: /arte[,]?\s*cultura\s*e\s*lazer/i, category: 'cultura_leitura' },
-  { pattern: /teatros?\s*e\s*espet[aá]culos|espet[aá]culo/i, category: 'teatro_standup' },
-  { pattern: /stand\s*up|standup|comedy/i, category: 'teatro_standup' },
-  { pattern: /gastronomia/i, category: 'gastronomia' },
+const SYMPLA_CATEGORY_TO_APP: { pattern: RegExp; category: AppEventCategory }[] = [
   { pattern: /infantil/i, category: 'infantil' },
-  { pattern: /passeios?\s*e\s*tours?|turismo/i, category: 'lazer_esporte' },
-  { pattern: /esportes?/i, category: 'lazer_esporte' },
+  { pattern: /gastronomia/i, category: 'barzinho' },
+  { pattern: /festas?\s*e\s*shows/i, category: 'shows' },
+  { pattern: /arte[,]?\s*cultura\s*e\s*lazer/i, category: 'teatro_arte' },
+  { pattern: /teatros?\s*e\s*espet[aá]culos|espet[aá]culo/i, category: 'teatro_arte' },
+  { pattern: /stand\s*up|standup|comedy/i, category: 'teatro_arte' },
+  { pattern: /passeios?\s*e\s*tours?|turismo/i, category: 'ar_livre' },
+  { pattern: /esportes?/i, category: 'ar_livre' },
 ];
 
-export function mapSymplaCategoryToApp(symplaCategory: string | null | undefined): SymplaAppCategory | null {
+export function mapSymplaCategoryToApp(
+  symplaCategory: string | null | undefined
+): AppEventCategory | null {
   const raw = (symplaCategory ?? '').trim();
   if (!raw) return null;
   const normalized = normalizeSymplaMatchText(raw);

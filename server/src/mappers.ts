@@ -18,6 +18,7 @@ import {
   parseIsoToBahiaSchedule,
 } from './utils/eventSchedule';
 import { sanitizeEventTitle } from './utils/sanitizePublicEventText';
+import { normalizeAppEventCategory } from '@ta-rolando/motor-sympla';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -33,20 +34,13 @@ function coerceEventDateYmd(raw: unknown, fallback: string): string {
 }
 
 const EVENT_CATEGORIES = new Set<string>([
-  'shows', 'teatro', 'festas', 'bares', 'dj', 'futebol', 'feiras', 'cultural',
-  'universitario', 'gratuito', 'gastronomico', 'espontaneo',
+  'shows',
+  'barzinho',
+  'infantil',
+  'teatro_arte',
+  'ar_livre',
+  'espontaneo',
 ]);
-
-const LEGACY_EVENT_CATEGORY: Record<string, EventCategory> = {
-  forro: 'cultural',
-  pagode: 'shows',
-  sertanejo: 'shows',
-  rock: 'shows',
-  mpb: 'shows',
-  eletronica: 'dj',
-  gastronomia: 'gastronomico',
-  outro: 'espontaneo',
-};
 
 const EVENT_STATUSES = new Set<string>([
   'unconfirmed', 'confirmed', 'high_confidence', 'disputed', 'closed',
@@ -146,9 +140,9 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
   const { fromStart, fromEndTime } = scheduleFromRawDocument(raw);
   const fromEnd = fromEndTime;
 
-  let category = (raw.category as EventCategory) || 'espontaneo';
+  let category = normalizeAppEventCategory(String(raw.category || 'shows')) as EventCategory;
   if (!EVENT_CATEGORIES.has(category)) {
-    category = LEGACY_EVENT_CATEGORY[category] || 'espontaneo';
+    category = 'shows';
   }
 
   let status = (raw.status as EventStatus) || 'unconfirmed';
@@ -254,9 +248,9 @@ export function toAdminPendingEventListItem(
     endTime: raw.endTime as string | undefined,
   });
 
-  let category = (raw.category as AdminPendingEventListItem['category']) || 'espontaneo';
+  let category = normalizeAppEventCategory(String(raw.category || 'shows')) as AdminPendingEventListItem['category'];
   if (!EVENT_CATEGORIES.has(category)) {
-    category = LEGACY_EVENT_CATEGORY[category] || 'espontaneo';
+    category = 'shows';
   }
 
   const imageUrl = String(raw.imageUrl || '').trim();

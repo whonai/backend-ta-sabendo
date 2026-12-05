@@ -20,7 +20,7 @@ const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent 
   is_free: false,
   is_online: false,
   sympla_category: 'Festas e Shows',
-  app_category: 'festas_shows',
+  app_category: 'shows',
   ticket_url: 'https://www.sympla.com.br/evento/x/1',
   scraped_at: '2025-12-05T00:00:00.000Z',
   city_slug: 'feira-de-santana-ba',

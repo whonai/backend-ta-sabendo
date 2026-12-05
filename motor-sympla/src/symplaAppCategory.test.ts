@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 
 test('mapSymplaCategoryToApp festas e shows', () => {
-  assert.equal(mapSymplaCategoryToApp('Festas e Shows'), 'festas_shows');
+  assert.equal(mapSymplaCategoryToApp('Festas e Shows'), 'shows');
 });
 
 test('mapSymplaCategoryToApp teatro e stand up', () => {

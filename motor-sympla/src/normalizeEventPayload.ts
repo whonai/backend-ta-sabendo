@@ -5,6 +5,7 @@ import {
   startDateFromIsoString,
 } from './eventsCollectionSchema.js';
 import { cityGeoTargetFromSlug, type GeoPrecision } from './ingestGeoValidation.js';
+import { classifyAndNormalizeEventCategory } from './eventAppCategory.js';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -149,6 +150,8 @@ export function normalizeEventIngestPayload(
   if (status === 'pending_location') {
     doc.status = 'published';
   }
+
+  doc.category = classifyAndNormalizeEventCategory(doc);
 
   return doc;
 }

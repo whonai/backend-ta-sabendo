@@ -153,7 +153,7 @@ function normalizedEventFromApiObject(
     is_free,
     is_online,
     sympla_category,
-    app_category: app_category ?? ('festas_shows' as const),
+    app_category: app_category ?? ('shows' as const),
     ticket_url,
     scraped_at: scrapedAtIso,
     city_slug: citySlug,

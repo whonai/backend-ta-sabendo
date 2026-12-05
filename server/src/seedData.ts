@@ -50,7 +50,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Transmissão Ao Vivo: Bahia x Vitória no Bar do Zé',
     description:
       'Clássico Ba-Vi no telão 4K com chopp duplo durante o primeiro tempo. Casa lotando cedo!',
-    category: 'futebol',
+    category: 'ar_livre',
     venueName: 'Bar & Choperia do Zé',
     address: 'Rua São Domingos, 180',
     neighborhood: 'Santa Mônica',
@@ -85,7 +85,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Sexta Eletrônica & Deep House no Container',
     description:
       'Set exclusivo de DJs locais e iluminação imersiva na vila gastronômica da Santa Mônica.',
-    category: 'dj',
+    category: 'shows',
     venueName: 'Vila Container Kalilândia',
     address: 'Rua São Domingos, 450',
     neighborhood: 'Santa Mônica',
@@ -121,7 +121,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Feira Livre e Cultural do Tomba',
     description:
       'Frutas da região, tapioca, pastéis na hora e apresentações espontâneas de violeiros.',
-    category: 'feiras',
+    category: 'ar_livre',
     venueName: 'Praça do Tomba',
     address: 'Praça Macário Barreto',
     neighborhood: 'Tomba',
@@ -156,7 +156,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Sarau Universitário & Feira de Ideias UEFS',
     description:
       'Música independente, poesia marginal, exposições e palco aberto para talentos da universidade.',
-    category: 'universitario',
+    category: 'shows',
     venueName: 'Campus Universitário UEFS - Bosque Central',
     address: 'Av. Transnordestina, s/n',
     neighborhood: 'Novo Horizonte',
@@ -191,7 +191,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Samba de Roda Tradicional no Mercado de Arte',
     description:
       'Ancestralidade e alegria no coração da cidade com mestres do samba do recôncavo baiano.',
-    category: 'cultural',
+    category: 'teatro_arte',
     venueName: 'Mercado de Arte Popular (MAP)',
     address: 'Praça da Bandeira, Centro',
     neighborhood: 'Centro',
@@ -225,7 +225,7 @@ const curatedEventTemplates: AppEvent[] = [
     id: 'evt_pending_community',
     title: 'Pagode de Quinta — pendente moderação',
     description: 'Evento cadastrado pela comunidade aguardando aprovação.',
-    category: 'festas',
+    category: 'shows',
     venueName: 'Bar do Centro',
     address: 'Rua Direita, 120',
     neighborhood: 'Centro',

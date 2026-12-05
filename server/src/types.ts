@@ -4,16 +4,10 @@ export type Coordinates = { lat: number; lng: number; accuracy?: number };
 
 export type EventCategory =
   | 'shows'
-  | 'teatro'
-  | 'festas'
-  | 'bares'
-  | 'dj'
-  | 'futebol'
-  | 'feiras'
-  | 'cultural'
-  | 'universitario'
-  | 'gratuito'
-  | 'gastronomico'
+  | 'barzinho'
+  | 'infantil'
+  | 'teatro_arte'
+  | 'ar_livre'
   | 'espontaneo';
 
 export type EventStatus =
