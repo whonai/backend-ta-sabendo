@@ -13,7 +13,12 @@ export {
   ensureScraperRunsIndexes,
   symplaEventToEventsCollectionDoc,
 } from './saveSymplaEventsMongo.js';
-export { enrichSymplaEventGeo } from './symplaGeocodeEnrich.js';
+export { enrichSymplaEventGeo, resolveSymplaEventGeo } from './symplaGeocodeEnrich.js';
+export {
+  INGEST_GEO_MAX_RADIUS_KM,
+  cityGeoTargetFromSlug,
+  type GeoPrecision,
+} from './ingestGeoValidation.js';
 export { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 export type { SymplaAppCategory } from './symplaAppCategory.js';
 export {

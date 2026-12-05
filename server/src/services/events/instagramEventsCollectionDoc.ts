@@ -20,6 +20,7 @@ export type BuildInstagramIngestDocInput = {
   neighborhood: string;
   lat: number;
   lng: number;
+  geoPrecision?: 'exact' | 'approximate';
   priceStr: string;
   imageUrl: string;
   externalLink: string;
@@ -83,8 +84,10 @@ export function buildInstagramEventsCollectionDoc(
     ...(hasGeo
       ? {
           location: { type: 'Point', coordinates: [lng, lat] },
+          coordinates: { lat, lng },
         }
       : {}),
+    ...(hasGeo && input.geoPrecision ? { geoPrecision: input.geoPrecision } : {}),
     price: input.priceStr || (isFree ? 'Grátis' : undefined),
     isFree,
     imageUrl: input.imageUrl,

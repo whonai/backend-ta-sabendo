@@ -24,8 +24,10 @@ import {
   flyerPrimaryExtractionText,
   instagramExternalIdFromMediaId,
   instagramIngestMongoUpdate,
+  resolveInstagramCitySlug,
   storeOcrTextForReview,
 } from '../events/instagramEventsCollectionDoc';
+import { resolveInstagramIngestGeo } from '../geo/instagramIngestGeo';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -123,6 +125,33 @@ export class StoryProcessingPipeline {
     const eventId = uuidv4();
     const dateYmd = isValidYmd(input.date) ? input.date : '';
 
+    const citySlug = resolveInstagramCitySlug({
+      id: eventId,
+      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
+      title,
+      dateYmd,
+      startTimeHm: input.startTime || '',
+      venueName: input.venueName,
+      address: input.address,
+      neighborhood: input.neighborhood,
+      lat: input.coordinates.lat,
+      lng: input.coordinates.lng,
+      priceStr: input.priceStr,
+      imageUrl: story.mediaUrl || '',
+      externalLink: permalink,
+      citySlugHint: input.citySlugHint,
+      municipalityName: input.municipalityName,
+      municipalityUf: input.municipalityUf,
+    });
+
+    const resolvedGeo = await resolveInstagramIngestGeo({
+      lat: input.coordinates.lat,
+      lng: input.coordinates.lng,
+      address: input.address,
+      venueName: input.venueName,
+      citySlug,
+    });
+
     const doc = buildInstagramEventsCollectionDoc({
       id: eventId,
       externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
@@ -134,8 +163,9 @@ export class StoryProcessingPipeline {
       venueName: input.venueName,
       address: input.address,
       neighborhood: input.neighborhood,
-      lat: input.coordinates.lat,
-      lng: input.coordinates.lng,
+      lat: resolvedGeo?.lat ?? Number.NaN,
+      lng: resolvedGeo?.lng ?? Number.NaN,
+      geoPrecision: resolvedGeo?.geoPrecision,
       priceStr: input.priceStr,
       imageUrl: story.mediaUrl || '',
       externalLink: permalink,
@@ -175,9 +205,10 @@ export class StoryProcessingPipeline {
 
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
-    const defaultCoords = (venue?.coordinates as { lat: number; lng: number }) || {
-      lat: -12.2575,
-      lng: -38.9668,
+    const venueCoords = venue?.coordinates as { lat: number; lng: number } | undefined;
+    const defaultCoords = {
+      lat: venueCoords?.lat ?? Number.NaN,
+      lng: venueCoords?.lng ?? Number.NaN,
     };
 
   const createdIds: string[] = [];
@@ -356,9 +387,10 @@ export class StoryProcessingPipeline {
 
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
-    const defaultCoords = (venue?.coordinates as { lat: number; lng: number }) || {
-      lat: -12.2575,
-      lng: -38.9668,
+    const venueCoords = venue?.coordinates as { lat: number; lng: number } | undefined;
+    const defaultCoords = {
+      lat: venueCoords?.lat ?? Number.NaN,
+      lng: venueCoords?.lng ?? Number.NaN,
     };
 
     const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';

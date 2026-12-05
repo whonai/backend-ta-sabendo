@@ -43,6 +43,14 @@ test('symplaEventToEventsCollectionDoc produz documento enxuto', () => {
   assert.equal('dayLabel' in doc, false);
   assert.equal('external_id' in doc, false);
   assert.equal(doc.status, 'published');
+  assert.equal(doc.geoPrecision, undefined);
+});
+
+test('symplaEventToEventsCollectionDoc grava geoPrecision exact', () => {
+  const doc = symplaEventToEventsCollectionDoc(
+    baseSympla({ geo_precision: 'exact' })
+  );
+  assert.equal(doc.geoPrecision, 'exact');
 });
 
 test('bahiaYmdHmToStartDate monta ISO em America/Bahia', () => {

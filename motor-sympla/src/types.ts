@@ -1,4 +1,5 @@
 import type { SymplaAppCategory } from './symplaAppCategory.js';
+import type { GeoPrecision } from './ingestGeoValidation.js';
 import type { SymplaQuarantinedEvent } from './symplaQuarantine.js';
 
 export type NormalizedSymplaEvent = {
@@ -21,6 +22,8 @@ export type NormalizedSymplaEvent = {
   ticket_url: string;
   scraped_at: string;
   city_slug: string;
+  /** Preenchido na ingestão após validação geográfica. */
+  geo_precision?: GeoPrecision | null;
 };
 
 export type CrawlSymplaOptions = {

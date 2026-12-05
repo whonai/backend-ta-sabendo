@@ -1,3 +1,4 @@
+import type { GeoPrecision } from './ingestGeoValidation.js';
 import type { NormalizedSymplaEvent } from './types.js';
 
 /** Campos legados/telemetria removidos na ingestão (Instagram e Sympla). */
@@ -132,6 +133,7 @@ export type IngestEventsCollectionDoc = {
   imageUrl?: string;
   externalLink: string;
   status: string;
+  geoPrecision?: GeoPrecision;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -224,6 +226,7 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
     imageUrl: event.image_url?.trim() || undefined,
     externalLink: event.ticket_url,
     status,
+    ...(event.geo_precision ? { geoPrecision: event.geo_precision } : {}),
     createdAt: now,
     updatedAt: now,
   };
