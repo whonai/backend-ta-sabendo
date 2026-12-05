@@ -1,0 +1,98 @@
+import { v4 as uuidv4 } from 'uuid';
+import {
+  bahiaYmdHmToStartDate,
+  computeExpiresAtFromStart,
+  municipalityToCitySlug,
+} from '../../utils/eventsIngestSchedule';
+import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
+import { instagramIngestMongoUpdate } from './instagramEventsCollectionDoc';
+import type { GeoPrecision } from '../geo/ingestGeoValidation';
+
+export type FlyerIaPublishInput = {
+  title: string;
+  artists?: string[];
+  category: string;
+  date: string;
+  startTime: string;
+  venueName: string;
+  neighborhood?: string;
+  city: string;
+  state: string;
+  price?: string;
+  isFree?: boolean;
+  lat?: number | null;
+  lng?: number | null;
+  geoPrecision?: GeoPrecision;
+  imageUrl?: string;
+  externalLink?: string;
+};
+
+export function buildFlyerIaEventsCollectionDoc(
+  input: FlyerIaPublishInput,
+  externalId?: string
+): Record<string, unknown> {
+  const ext = (externalId || uuidv4()).trim();
+  const id = `flyer_ia-${ext}`;
+  const nowIso = new Date().toISOString();
+
+  const dateYmd = isValidYmd(input.date) ? input.date : formatFallbackDate();
+  const startTime = normalizeHm(input.startTime || '20:00');
+  const startDate = bahiaYmdHmToStartDate(dateYmd, startTime);
+  const expiresAt = computeExpiresAtFromStart(startDate);
+
+  const citySlug = municipalityToCitySlug(
+    input.city.trim() || 'Feira de Santana',
+    input.state.trim() || 'BA'
+  );
+
+  const lat = input.lat;
+  const lng = input.lng;
+  const hasGeo =
+    lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+
+  const priceRaw = (input.price || '').trim();
+  const isFree = input.isFree ?? /^gr[aá]tis$/i.test(priceRaw);
+
+  return {
+    id,
+    externalId: ext,
+    source: 'flyer_ia',
+    title: input.title.trim(),
+    ...(input.artists?.length ? { artists: input.artists.map((a) => a.trim()).filter(Boolean) } : {}),
+    category: input.category.trim() || 'shows',
+    startDate,
+    expiresAt,
+    venueName: input.venueName.trim() || 'Local a confirmar',
+    ...(input.neighborhood?.trim() ? { neighborhood: input.neighborhood.trim() } : {}),
+    citySlug,
+    ...(hasGeo
+      ? {
+          location: { type: 'Point', coordinates: [lng!, lat!] },
+          coordinates: { lat, lng },
+        }
+      : {}),
+    ...(hasGeo && input.geoPrecision ? { geoPrecision: input.geoPrecision } : {}),
+    price: isFree ? 'Grátis' : priceRaw || undefined,
+    isFree,
+    ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),
+    externalLink: (input.externalLink || '').trim() || 'https://tarolando.app',
+    status: hasGeo ? 'published' : 'pending_location',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+function formatFallbackDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function flyerIaMongoUpsert(doc: Record<string, unknown>): {
+  $set: Record<string, unknown>;
+  $unset: Record<string, ''>;
+} {
+  return instagramIngestMongoUpdate(doc);
+}

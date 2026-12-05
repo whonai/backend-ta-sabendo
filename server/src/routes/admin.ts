@@ -5,6 +5,7 @@ import { toAppEvent } from '../mappers';
 import { AppEvent, ModerationFlag } from '../types';
 import adminInstagramRouter from './adminInstagram';
 import adminMotorSymplaRouter from './adminMotorSympla';
+import adminFlyerIaRouter from './adminFlyerIa';
 import adminVenuesRouter from './adminVenues';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';
@@ -21,6 +22,7 @@ router.use(requireAdmin);
 router.use(adminVenuesRouter);
 router.use(adminInstagramRouter);
 router.use(adminMotorSymplaRouter);
+router.use(adminFlyerIaRouter);
 
 router.get('/pending-events', async (_req, res) => {
   const rows = await EventModel.find({ status: 'unconfirmed' }).lean();

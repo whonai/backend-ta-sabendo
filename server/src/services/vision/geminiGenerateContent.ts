@@ -24,18 +24,31 @@ export function extractGeminiResponseText(payload: unknown): string {
     .trim();
 }
 
-export async function geminiGenerateContent(parts: object[]): Promise<unknown> {
+export type GeminiGenerationConfig = {
+  temperature?: number;
+  maxOutputTokens?: number;
+  responseMimeType?: string;
+  responseSchema?: Record<string, unknown>;
+};
+
+export async function geminiGenerateContent(
+  parts: object[],
+  options?: { generationConfig?: GeminiGenerationConfig }
+): Promise<unknown> {
   assertGeminiReadyForVision();
   const apiKey = getGeminiApiKey()!;
   const model = await ensureGeminiVisionModelReady();
   const url = `${GEMINI_GENERATE_CONTENT_HOST}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+  const generationConfig: GeminiGenerationConfig = {
+    temperature: 0.15,
+    maxOutputTokens: 8192,
+    ...options?.generationConfig,
+  };
+
   const body = JSON.stringify({
     contents: [{ parts }],
-    generationConfig: {
-      temperature: 0.15,
-      maxOutputTokens: 8192,
-    },
+    generationConfig,
   });
 
   const attempt = async (): Promise<Response> => {
