@@ -139,10 +139,18 @@ router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
       geo: first.geo,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Falha na extração do flyer';
-    const lower = message.toLowerCase();
+    const raw = err instanceof Error ? err.message : 'Falha na extração do flyer';
+    const lower = raw.toLowerCase();
+    const message =
+      lower.includes('fetch failed') || lower.includes('falha de rede')
+        ? 'Não foi possível contactar o serviço de IA (rede). Aguarde ~1 minuto e tente de novo.'
+        : lower.includes('gemini não configurado')
+          ? raw
+          : raw.startsWith('flyer ia:')
+            ? raw.replace(/^flyer ia:\s*/i, '')
+            : raw;
     const status =
-      lower.includes('gemini') && lower.includes('http 429') ? 429 : 502;
+      lower.includes('http 429') ? 429 : lower.includes('gemini não configurado') ? 503 : 502;
     res.status(status).json({ message, code: 'flyer_extract_failed' });
   }
 });

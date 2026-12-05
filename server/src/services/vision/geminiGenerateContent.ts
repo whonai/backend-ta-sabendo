@@ -51,16 +51,62 @@ export async function geminiGenerateContent(
     generationConfig,
   });
 
+  const GEMINI_FETCH_TIMEOUT_MS = 90_000;
+  const MAX_NETWORK_ATTEMPTS = 3;
+
   const attempt = async (): Promise<Response> => {
     await waitGeminiVisionSlot();
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), GEMINI_FETCH_TIMEOUT_MS);
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
   };
 
-  let res = await attempt();
+  let res: Response | null = null;
+  let lastNetworkError: unknown;
+  for (let networkTry = 1; networkTry <= MAX_NETWORK_ATTEMPTS; networkTry += 1) {
+    try {
+      res = await attempt();
+      lastNetworkError = undefined;
+      break;
+    } catch (err: unknown) {
+      lastNetworkError = err;
+      const name = err instanceof Error ? err.name : '';
+      const msg = err instanceof Error ? err.message : String(err);
+      const retriable =
+        name === 'AbortError' ||
+        msg.toLowerCase().includes('fetch failed') ||
+        msg.toLowerCase().includes('network');
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[Gemini] tentativa ${networkTry}/${MAX_NETWORK_ATTEMPTS} falhou (${msg})${
+          retriable && networkTry < MAX_NETWORK_ATTEMPTS ? ' — retry' : ''
+        }`
+      );
+      if (!retriable || networkTry === MAX_NETWORK_ATTEMPTS) {
+        throw new Error(
+          `Gemini: falha de rede ao contactar a API (${msg}). Tente de novo em instantes.`
+        );
+      }
+      await sleep(2_000 * networkTry);
+    }
+  }
+  if (!res) {
+    const msg =
+      lastNetworkError instanceof Error
+        ? lastNetworkError.message
+        : String(lastNetworkError ?? 'fetch failed');
+    throw new Error(`Gemini: falha de rede (${msg}).`);
+  }
+
   if (res.status === 429) {
     // eslint-disable-next-line no-console
     console.warn('[Gemini] HTTP 429 — aguardando 15s e tentando de novo (RPM free tier)');

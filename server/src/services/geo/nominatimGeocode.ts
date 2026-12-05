@@ -33,12 +33,21 @@ export async function geocodeAddressNominatim(
   url.searchParams.set('countrycodes', 'br');
   url.searchParams.set('addressdetails', '1');
 
-  const res = await fetch(url.toString(), {
-    headers: {
-      'User-Agent': process.env.NOMINATIM_USER_AGENT || DEFAULT_USER_AGENT,
-      Accept: 'application/json',
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), {
+      headers: {
+        'User-Agent': process.env.NOMINATIM_USER_AGENT || DEFAULT_USER_AGENT,
+        Accept: 'application/json',
+      },
+    });
+  } catch (networkErr: unknown) {
+    const hint =
+      networkErr instanceof Error ? networkErr.message : String(networkErr ?? 'fetch failed');
+    // eslint-disable-next-line no-console
+    console.warn(`[nominatim] rede indisponível (${hint}) — query ignorada`);
+    return null;
+  }
   if (!res.ok) return null;
 
   const data = (await res.json()) as {
