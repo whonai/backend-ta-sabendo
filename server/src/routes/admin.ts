@@ -20,6 +20,7 @@ router.use(requireAdmin);
 
 router.use(adminVenuesRouter);
 router.use(adminInstagramRouter);
+router.use(adminMotorSymplaRouter);
 
 router.get('/pending-events', async (_req, res) => {
   const rows = await EventModel.find({ status: 'unconfirmed' }).lean();
