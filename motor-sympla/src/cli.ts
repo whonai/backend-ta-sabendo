@@ -27,12 +27,16 @@ async function main(): Promise<void> {
     console.log(`[motor-sympla] → ${citySlug}`);
     const result = await crawlSymplaCity({ citySlug, maxEventPages });
 
-    if (process.env.MONGODB_URI?.trim() && result.events.length > 0) {
+    const quarantined = result.quarantined ?? [];
+    if (process.env.MONGODB_URI?.trim() && (result.events.length > 0 || quarantined.length > 0)) {
       const { upsertSymplaEventsToMongo } = await import('./saveSymplaEventsMongo.js');
-      const mongo = await upsertSymplaEventsToMongo(result.events);
+      const mongo = await upsertSymplaEventsToMongo(result.events, { quarantined });
       console.log(
-        `[motor-sympla] Mongo events (${citySlug}): upsert=${mongo.upserted} modified=${mongo.modified}`
+        `[motor-sympla] Mongo (${citySlug}): published=${mongo.savedPublished} filtered_out=${mongo.savedFilteredOut} upsert=${mongo.upserted} modified=${mongo.modified}`
       );
+      for (const q of quarantined) {
+        console.log(`[motor-sympla]   · quarentena: ${q.event.title} (${q.filterReason})`);
+      }
     }
 
     const filterLabel =

@@ -4,9 +4,10 @@ import {
 } from '../src/utils/publicEvents';
 
 describe('utils/publicEvents', () => {
-  it('pending e rejected não são públicos', () => {
+  it('pending, rejected e filtered_out não são públicos', () => {
     expect(isPublicEventStatus('pending')).toBe(false);
     expect(isPublicEventStatus('rejected')).toBe(false);
+    expect(isPublicEventStatus('filtered_out')).toBe(false);
   });
 
   it('published, closed e unconfirmed são públicos', () => {

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeSymplaEventUrl, symplaExternalIdFromUrl } from './symplaUrl.js';
+import { normalizeSymplaEventUrl, symplaExternalIdFromUrl, symplaListingUrl } from './symplaUrl.js';
 
 test('symplaExternalIdFromUrl extracts id', () => {
   assert.equal(symplaExternalIdFromUrl('https://www.sympla.com.br/evento/show-rock/1234567'), '1234567');
+});
+
+test('symplaListingUrl ordena por data', () => {
+  const url = symplaListingUrl('salvador-ba');
+  assert.match(url, /sort=date/);
+  assert.equal(url.startsWith('https://www.sympla.com.br/eventos/salvador-ba'), true);
 });
 
 test('normalizeSymplaEventUrl strips query', () => {

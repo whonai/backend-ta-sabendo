@@ -24,7 +24,9 @@ export type RunSymplaMotorCollectResult = {
     matched: number;
     savedPublished: number;
     savedPendingLocation: number;
+    savedFilteredOut: number;
   };
+  quarantineTitles?: string[];
   motorMirror?: { upserted: number; matched: number };
   circuitBreakerTripped?: boolean;
   listingEarlyStop?: boolean;
@@ -58,16 +60,19 @@ export async function runSymplaMotorCollect(
     maxConcurrency: 1,
   });
 
-  const mongo =
-    crawl.events.length > 0
-      ? await motor.upsertSymplaEventsToMongo(crawl.events)
-      : {
-          upserted: 0,
-          modified: 0,
-          matched: 0,
-          savedPublished: 0,
-          savedPendingLocation: 0,
-        };
+  const quarantined = crawl.quarantined ?? [];
+  const hasMongoWork = crawl.events.length > 0 || quarantined.length > 0;
+  const mongo = hasMongoWork
+    ? await motor.upsertSymplaEventsToMongo(crawl.events, { quarantined })
+    : {
+        upserted: 0,
+        modified: 0,
+        matched: 0,
+        savedPublished: 0,
+        savedPendingLocation: 0,
+        savedFilteredOut: 0,
+      };
+  const quarantineTitles = quarantined.map((q) => q.event.title);
 
   let motorMirror: { upserted: number; matched: number } | undefined;
   if (params.persistMotorMirror) {
@@ -105,6 +110,7 @@ export async function runSymplaMotorCollect(
     listingEarlyStop: crawl.listingEarlyStop,
     eventsSkippedFilter: crawl.eventsSkippedFilter,
     eventPagesSkippedFreshMongo: crawl.eventPagesSkippedFreshMongo,
+    quarantineTitles,
   };
 }
 

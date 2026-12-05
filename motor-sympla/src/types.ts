@@ -1,4 +1,5 @@
 import type { SymplaAppCategory } from './symplaAppCategory.js';
+import type { SymplaQuarantinedEvent } from './symplaQuarantine.js';
 
 export type NormalizedSymplaEvent = {
   external_id: string;
@@ -46,6 +47,8 @@ export type CrawlSymplaResult = {
   listingEarlyStop?: boolean;
   outputFile: string;
   events: NormalizedSymplaEvent[];
+  /** Blacklist na janela de 14 dias — persistir como filtered_out no Mongo. */
+  quarantined?: SymplaQuarantinedEvent[];
   mongo?: { upserted: number; modified: number; matched: number };
   circuitBreakerTripped?: boolean;
 };

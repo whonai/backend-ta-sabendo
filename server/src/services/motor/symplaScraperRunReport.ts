@@ -12,6 +12,8 @@ export type SymplaCityScraperRunStats = {
   skippedFreshMongo: number;
   savedPublished: number;
   savedPendingLocation: number;
+  savedFilteredOut: number;
+  quarantineTitles: string[];
   eventsScraped: number;
   circuitBreakerTripped?: boolean;
 };
@@ -35,6 +37,7 @@ export type SymplaScraperRunRecord = {
     skippedFreshMongo: number;
     savedPublished: number;
     savedPendingLocation: number;
+    savedFilteredOut: number;
     eventsScraped: number;
   };
 };
@@ -55,6 +58,8 @@ function cityStatsFromResult(result: RunSymplaMotorCollectResult): SymplaCityScr
     skippedFreshMongo: result.eventPagesSkippedFreshMongo ?? 0,
     savedPublished: result.mongo.savedPublished ?? 0,
     savedPendingLocation: result.mongo.savedPendingLocation ?? 0,
+    savedFilteredOut: result.mongo.savedFilteredOut ?? 0,
+    quarantineTitles: result.quarantineTitles ?? [],
     eventsScraped: result.eventsScraped,
     circuitBreakerTripped: result.circuitBreakerTripped,
   };
@@ -74,6 +79,7 @@ export function buildSymplaScraperRunRecord(
       acc.skippedFreshMongo += row.skippedFreshMongo;
       acc.savedPublished += row.savedPublished;
       acc.savedPendingLocation += row.savedPendingLocation;
+      acc.savedFilteredOut += row.savedFilteredOut;
       acc.eventsScraped += row.eventsScraped;
       return acc;
     },
@@ -83,6 +89,7 @@ export function buildSymplaScraperRunRecord(
       skippedFreshMongo: 0,
       savedPublished: 0,
       savedPendingLocation: 0,
+      savedFilteredOut: 0,
       eventsScraped: 0,
     }
   );
@@ -118,10 +125,11 @@ export function formatSymplaScraperRunMarkdown(record: SymplaScraperRunRecord): 
     '### Totais',
     '',
     `- Vitrine (links): **${record.totals.listingTotal}**`,
-    `- Descartados (data/categoria): **${record.totals.discardedFilter}**`,
+    `- Descartados (data/janela, não persistidos): **${record.totals.discardedFilter}**`,
     `- Pulados (Mongo &lt;24h): **${record.totals.skippedFreshMongo}**`,
-    `- Salvos \`published\` (com mapa): **${record.totals.savedPublished}**`,
-    `- Salvos \`pending_location\` (sem coordenada): **${record.totals.savedPendingLocation}**`,
+    `- Publicados (\`published\`): **${record.totals.savedPublished}**`,
+    `- Em quarentena (\`filtered_out\`): **${record.totals.savedFilteredOut}**`,
+    `- \`pending_location\` (sem coordenada): **${record.totals.savedPendingLocation}**`,
     '',
   ];
 
@@ -129,8 +137,15 @@ export function formatSymplaScraperRunMarkdown(record: SymplaScraperRunRecord): 
     lines.push('### Por cidade', '');
     for (const c of record.cities) {
       lines.push(
-        `- **${c.citySlug}**: vitrine ${c.listingTotal}, descartados ${c.discardedFilter}, pulados ${c.skippedFreshMongo}, published ${c.savedPublished}, pending_location ${c.savedPendingLocation}`
+        `- **${c.citySlug}**: vitrine ${c.listingTotal}, descartados ${c.discardedFilter}, pulados ${c.skippedFreshMongo}, published ${c.savedPublished}, filtered_out ${c.savedFilteredOut}, pending_location ${c.savedPendingLocation}`
       );
+    }
+    const allQuarantineTitles = record.cities.flatMap((c) => c.quarantineTitles);
+    if (allQuarantineTitles.length > 0) {
+      lines.push('', '### Títulos em quarentena', '');
+      for (const title of allQuarantineTitles) {
+        lines.push(`- ${title}`);
+      }
     }
   }
 
@@ -140,12 +155,15 @@ export function formatSymplaScraperRunMarkdown(record: SymplaScraperRunRecord): 
 export function logSymplaScraperRunConsole(record: SymplaScraperRunRecord): void {
   console.log(`[collect:sympla] modo=${record.trigger} cidades=${record.citySlugs.join(', ')}`);
   console.log(
-    `[collect:sympla] vitrine=${record.totals.listingTotal} descartados=${record.totals.discardedFilter} pulados_mongo=${record.totals.skippedFreshMongo} published=${record.totals.savedPublished} pending_location=${record.totals.savedPendingLocation}`
+    `[collect:sympla] Publicados (published): ${record.totals.savedPublished} | Em quarentena (filtered_out): ${record.totals.savedFilteredOut} | vitrine=${record.totals.listingTotal} descartados_janela=${record.totals.discardedFilter} pulados_mongo=${record.totals.skippedFreshMongo} pending_location=${record.totals.savedPendingLocation}`
   );
   for (const c of record.cities) {
     console.log(
-      `[collect:sympla] · ${c.citySlug} links=${c.listingTotal} salvos=${c.eventsScraped} published=${c.savedPublished} pending_location=${c.savedPendingLocation}`
+      `[collect:sympla] · ${c.citySlug} links=${c.listingTotal} salvos=${c.eventsScraped} published=${c.savedPublished} filtered_out=${c.savedFilteredOut} pending_location=${c.savedPendingLocation}`
     );
+    for (const title of c.quarantineTitles) {
+      console.log(`[collect:sympla]   · quarentena: ${title}`);
+    }
   }
 }
 

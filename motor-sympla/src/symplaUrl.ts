@@ -2,7 +2,9 @@ const EVENT_PATH = '/evento/';
 
 export function symplaListingUrl(citySlug: string): string {
   const slug = citySlug.trim().replace(/^\/+|\/+$/g, '');
-  return `https://www.sympla.com.br/eventos/${slug}`;
+  const url = new URL(`https://www.sympla.com.br/eventos/${slug}`);
+  url.searchParams.set('sort', 'date');
+  return url.toString();
 }
 
 export function symplaExternalIdFromUrl(url: string): string | null {

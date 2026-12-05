@@ -146,6 +146,44 @@ function geoPointFromLatLng(
   return { type: 'Point', coordinates: [lng, lat] };
 }
 
+export type SymplaFilteredOutEventsDoc = IngestEventsCollectionDoc & {
+  filterReason: string;
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function symplaEventToFilteredOutDoc(
+  event: NormalizedSymplaEvent,
+  filterReason: string
+): SymplaFilteredOutEventsDoc {
+  const startDate = startDateFromIsoString(event.start_date);
+  const expiresAt = computeSymplaEventExpiresAt(event);
+  const now = event.scraped_at;
+  const appId = `sympla-${event.external_id}`;
+
+  return {
+    id: appId,
+    externalId: event.external_id,
+    source: 'sympla',
+    title: event.title,
+    category: event.app_category,
+    startDate,
+    expiresAt,
+    venueName: event.venue_name?.trim() || 'Local a confirmar',
+    address: event.address?.trim() || undefined,
+    citySlug: event.city_slug,
+    price: event.is_free ? 'Grátis' : undefined,
+    isFree: event.is_free,
+    imageUrl: event.image_url?.trim() || undefined,
+    externalLink: event.ticket_url,
+    status: 'filtered_out',
+    filterReason,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): IngestEventsCollectionDoc & {
   id: string;
   createdAt: string;

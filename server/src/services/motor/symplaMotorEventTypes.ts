@@ -40,6 +40,7 @@ export type SymplaMotorCrawlResult = {
   eventPagesSkippedFreshMongo?: number;
   circuitBreakerTripped?: boolean;
   listingEarlyStop?: boolean;
+  quarantined?: Array<{ event: SymplaMotorNormalizedEvent; filterReason: string }>;
 };
 
 type SymplaMotorMongoUpsert = {
@@ -48,6 +49,7 @@ type SymplaMotorMongoUpsert = {
   matched: number;
   savedPublished: number;
   savedPendingLocation: number;
+  savedFilteredOut: number;
 };
 
 export type SymplaMotorCitySwitchDelayRange = { min: number; max: number };
@@ -63,7 +65,7 @@ export type SymplaMotorPackage = {
   DEFAULT_CITY_SLUG: string;
   upsertSymplaEventsToMongo: (
     events: SymplaMotorNormalizedEvent[],
-    mongoUri?: string
+    options?: string | { mongoUri?: string; quarantined?: Array<{ event: SymplaMotorNormalizedEvent; filterReason: string }> }
   ) => Promise<SymplaMotorMongoUpsert>;
   resolveCitySlugFromEnvOrArgv: () => string;
   resolveMaxEventPagesFromEnv: () => number;

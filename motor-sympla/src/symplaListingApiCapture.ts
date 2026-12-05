@@ -77,6 +77,7 @@ export type SymplaApiCaptureSink = {
   addUrls: (urls: string[]) => void;
   addEvents?: (events: NormalizedSymplaEvent[]) => void;
   onListingRejected?: (event: NormalizedSymplaEvent, reason: string) => void;
+  onListingQuarantined?: (event: NormalizedSymplaEvent, filterReason: string) => void;
   onHttpStatus?: (status: number, url: string) => void;
   citySlug: string;
   scrapedAtIso: string;
@@ -106,6 +107,7 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
         const keptEvents: NormalizedSymplaEvent[] = [];
         const keptUrls: string[] = [];
         let rejected = 0;
+        let quarantined = 0;
         for (const raw of apiEvents) {
           sink.listingEarlyStop.observeStartDate(raw.start_date, sink.listingDateWindow);
           if (sink.listingEarlyStop.tripped) break;
@@ -117,22 +119,28 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
             sink.onListingRejected?.(raw, verdict.reason);
             continue;
           }
+          if (verdict.action === 'quarantine') {
+            quarantined += 1;
+            sink.onListingQuarantined?.(verdict.event, verdict.filterReason);
+            continue;
+          }
           keptEvents.push(verdict.event);
           keptUrls.push(verdict.event.ticket_url);
         }
         if (keptEvents.length > 0 && sink.addEvents) {
           sink.log.info(
-            `[Sympla API] +${keptEvents.length} evento(s) na curadoria (${rejected} descartados) ← ${url.slice(0, 100)}`
+            `[Sympla API] +${keptEvents.length} evento(s) na curadoria (${rejected} descartados, ${quarantined} quarentena) ← ${url.slice(0, 100)}`
           );
           sink.addEvents(keptEvents);
         }
         if (keptUrls.length > 0) {
           sink.log.info(`[Sympla API] +${keptUrls.length} link(s) elegíveis ← ${url.slice(0, 100)}`);
-          sink.addUrls(keptUrls);
         } else if (apiEvents.length === 0) {
           sink.log.debug(`[Sympla API] JSON sem eventos ← ${url.slice(0, 120)}`);
-        } else if (rejected > 0) {
-          sink.log.info(`[Sympla API] ${rejected} evento(s) descartados na listagem ← ${url.slice(0, 100)}`);
+        } else if (rejected > 0 || quarantined > 0) {
+          sink.log.info(
+            `[Sympla API] ${rejected} descartado(s), ${quarantined} quarentena na listagem ← ${url.slice(0, 100)}`
+          );
         }
       } catch {
         /* corpo não-JSON ou stream já consumido */

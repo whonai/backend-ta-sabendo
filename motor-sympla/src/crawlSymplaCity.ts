@@ -34,9 +34,14 @@ import {
 } from './symplaCollectFilter.js';
 import { rejectSymplaEventForPresencialApp } from './symplaEventQuality.js';
 import {
-  rejectSymplaEventForAppCuration,
+  symplaBlacklistFilterReason,
   withAppCategoryFromSympla,
 } from './symplaAppCuration.js';
+import {
+  rememberSymplaQuarantine,
+  symplaQuarantineList,
+  type SymplaQuarantineMap,
+} from './symplaQuarantine.js';
 import { SymplaCircuitBreaker } from './symplaCircuitBreaker.js';
 import { isSymplaApiEventDetailComplete } from './symplaApiEventParser.js';
 import {
@@ -93,6 +98,7 @@ export function resolveCitySlugFromEnvOrArgv(
 type CrawlRuntime = {
   collected: NormalizedSymplaEvent[];
   collectedIds: Set<string>;
+  quarantineById: SymplaQuarantineMap;
   eventsParsed: number;
   eventsSkippedFilter: number;
   filterMode: ReturnType<typeof resolveSymplaCollectFilterMode>;
@@ -125,10 +131,10 @@ async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEve
     return false;
   }
 
-  const curationReject = rejectSymplaEventForAppCuration(parsed);
-  if (curationReject) {
-    runtime.eventsSkippedFilter += 1;
-    runtime.log.info(`Ignorado (curadoria:${curationReject}): ${parsed.title}`);
+  const filterReason = symplaBlacklistFilterReason(parsed);
+  if (filterReason) {
+    rememberSymplaQuarantine(runtime.quarantineById, parsed, filterReason);
+    runtime.log.info(`Quarentena (${filterReason}): ${parsed.title}`);
     return false;
   }
 
@@ -163,6 +169,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const apiCapturedUrls = new Set<string>();
   const apiEventsById = new Map<string, NormalizedSymplaEvent>();
   const listingRejectedIds = new Set<string>();
+  const quarantineById: SymplaQuarantineMap = new Map();
   const filterMode = resolveSymplaCollectFilterMode();
   const listingDateWindow = resolveSymplaListingWeekDateWindow();
   const listingIngestOptions = { dateWindow: listingDateWindow };
@@ -189,11 +196,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         raw,
         apiEventsById,
         listingRejectedIds,
-        listingIngestOptions
+        listingIngestOptions,
+        quarantineById
       );
       if (verdict.action === 'reject') {
         eventsSkippedFilter += 1;
         log.info(`Listagem descarta (${verdict.reason}): ${raw.title}`);
+      } else if (verdict.action === 'quarantine') {
+        log.info(`Listagem quarentena (${verdict.filterReason}): ${raw.title}`);
       }
     }
   };
@@ -231,13 +241,19 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
             eventsSkippedFilter += 1;
             log.info(`Listagem descarta (${reason}): ${ev.title}`);
           },
+          onListingQuarantined: (ev, filterReason) => {
+            listingRejectedIds.add(ev.external_id);
+            rememberSymplaQuarantine(quarantineById, ev, filterReason);
+            log.info(`Listagem quarentena (${filterReason}): ${ev.title}`);
+          },
           addEvents: (events) => {
             for (const ev of events) {
               mergeSymplaListingEventIntoCatalog(
                 ev,
                 apiEventsById,
                 listingRejectedIds,
-                listingIngestOptions
+                listingIngestOptions,
+                quarantineById
               );
             }
           },
@@ -254,6 +270,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       const runtime: CrawlRuntime = {
         collected,
         collectedIds,
+        quarantineById,
         eventsParsed,
         eventsSkippedFilter,
         filterMode,
@@ -494,5 +511,6 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     listingEarlyStop: listingEarlyStop.tripped,
     outputFile: saved.path,
     events: saved.events,
+    quarantined: symplaQuarantineList(quarantineById),
   };
 }

@@ -84,13 +84,43 @@ export function symplaTitleMatchesKeywordBlacklist(title: string): boolean {
   return false;
 }
 
+/** Motivo auditável para quarentena Mongo (`filterReason`), ex.: `blacklist:curso`. */
+export function symplaBlacklistFilterReason(event: NormalizedSymplaEvent): string | null {
+  if (event.is_online) return 'blacklist:online';
+
+  const normalizedTitle = normalizeSymplaMatchText(event.title);
+  for (const keyword of SYMPLA_TITLE_KEYWORD_BLACKLIST) {
+    if (normalizedTitle.includes(keyword)) return `blacklist:${keyword}`;
+  }
+
+  const key = symplaCategoryKey(event.sympla_category);
+  if (key) {
+    if (/\bonline\b|evento\s*virtual|virtual\b/.test(key)) return 'blacklist:online';
+    for (const fragment of SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS) {
+      if (key.includes(fragment)) return `blacklist:${fragment}`;
+    }
+    for (const blocked of SYMPLA_BLOCKED_CATEGORY_LABELS) {
+      if (key === blocked || key.includes(blocked)) {
+        if (blocked.includes('relig')) return 'blacklist:religiao';
+        if (blocked.includes('congresso')) return 'blacklist:congresso';
+        return 'blacklist:curso';
+      }
+    }
+  }
+
+  return null;
+}
+
 export function rejectSymplaEventForAppCuration(
   event: NormalizedSymplaEvent
 ): SymplaCurationRejectReason | null {
-  if (event.is_online) return 'online_event';
-  if (symplaTitleMatchesKeywordBlacklist(event.title)) return 'title_blacklist';
-  if (isSymplaBlockedCategory(event.sympla_category)) return 'blocked_sympla_category';
-  return null;
+  const reason = symplaBlacklistFilterReason(event);
+  if (!reason) return null;
+  if (reason === 'blacklist:online') return 'online_event';
+  if (reason.startsWith('blacklist:') && SYMPLA_TITLE_KEYWORD_BLACKLIST.some((k) => reason === `blacklist:${k}`)) {
+    return 'title_blacklist';
+  }
+  return 'blocked_sympla_category';
 }
 
 const DEFAULT_APP_CATEGORY = 'festas_shows' as const;

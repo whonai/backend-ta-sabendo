@@ -27,9 +27,10 @@ const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent 
   ...overrides,
 });
 
-test('classifySymplaListingEvent descarta workshop na listagem', () => {
+test('classifySymplaListingEvent coloca workshop em quarentena', () => {
   const v = classifySymplaListingEvent(base({ title: 'Workshop de vendas' }), ingestOpts);
-  assert.equal(v.action, 'reject');
+  assert.equal(v.action, 'quarantine');
+  if (v.action === 'quarantine') assert.match(v.filterReason, /^blacklist:/);
 });
 
 test('classifySymplaListingEvent descarta data fora da semana', () => {
@@ -41,15 +42,19 @@ test('classifySymplaListingEvent descarta data fora da semana', () => {
   if (v.action === 'reject') assert.equal(v.reason, 'out_of_date_window');
 });
 
-test('mergeSymplaListingEventIntoCatalog marca id rejeitado', () => {
+test('mergeSymplaListingEventIntoCatalog registra quarentena para culto', () => {
   const byId = new Map<string, NormalizedSymplaEvent>();
   const rejected = new Set<string>();
-  mergeSymplaListingEventIntoCatalog(
+  const quarantine = new Map();
+  const verdict = mergeSymplaListingEventIntoCatalog(
     base({ external_id: '99', title: 'Culto da Igreja' }),
     byId,
     rejected,
-    ingestOpts
+    ingestOpts,
+    quarantine
   );
+  assert.equal(verdict.action, 'quarantine');
   assert.equal(rejected.has('99'), true);
   assert.equal(byId.has('99'), false);
+  assert.equal(quarantine.has('99'), true);
 });

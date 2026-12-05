@@ -6,8 +6,10 @@ import {
   SOURCE_EXTERNAL_ID_INDEX,
   legacyUnsetPayload,
   symplaEventToEventsCollectionDoc,
+  symplaEventToFilteredOutDoc,
 } from './eventsCollectionSchema.js';
 import { enrichSymplaEventGeo } from './symplaGeocodeEnrich.js';
+import type { SymplaQuarantinedEvent } from './symplaQuarantine.js';
 
 export type SymplaMongoUpsertResult = {
   upserted: number;
@@ -15,7 +17,20 @@ export type SymplaMongoUpsertResult = {
   matched: number;
   savedPublished: number;
   savedPendingLocation: number;
+  savedFilteredOut: number;
 };
+
+export type SymplaMongoUpsertOptions = {
+  mongoUri?: string;
+  quarantined?: SymplaQuarantinedEvent[];
+};
+
+function normalizeUpsertOptions(
+  options?: string | SymplaMongoUpsertOptions
+): SymplaMongoUpsertOptions {
+  if (typeof options === 'string') return { mongoUri: options };
+  return options ?? {};
+}
 
 const SCRAPER_RUNS_TTL_INDEX = 'scraper_runs_created_at_ttl';
 const SCRAPER_RUNS_TTL_SECONDS = 30 * 86_400;
@@ -83,8 +98,9 @@ export async function ensureSymplaEventsIndexes(client: MongoClient, dbName: str
 
 export async function upsertSymplaEventsToMongo(
   events: NormalizedSymplaEvent[],
-  mongoUri?: string
+  options?: string | SymplaMongoUpsertOptions
 ): Promise<SymplaMongoUpsertResult> {
+  const { mongoUri, quarantined = [] } = normalizeUpsertOptions(options);
   const uri = (mongoUri ?? process.env.MONGODB_URI ?? '').trim();
   if (!uri) throw new Error('MONGODB_URI não configurada');
 
@@ -103,6 +119,7 @@ export async function upsertSymplaEventsToMongo(
     let matched = 0;
     let savedPublished = 0;
     let savedPendingLocation = 0;
+    let savedFilteredOut = 0;
 
     const unsetLegacy = legacyUnsetPayload();
 
@@ -124,7 +141,7 @@ export async function upsertSymplaEventsToMongo(
         {
           $set: setFields as Document,
           $setOnInsert: insertOnly,
-          $unset: unsetLegacy,
+          $unset: { ...unsetLegacy, filterReason: '' },
         },
         { upsert: true }
       );
@@ -133,7 +150,33 @@ export async function upsertSymplaEventsToMongo(
       matched += result.matchedCount ?? 0;
     }
 
-    return { upserted, modified, matched, savedPublished, savedPendingLocation };
+    for (const { event, filterReason } of quarantined) {
+      const curated = event;
+      const doc = symplaEventToFilteredOutDoc(curated, filterReason);
+      savedFilteredOut += 1;
+      const insertOnly = {
+        id: doc.id,
+        createdAt: doc.createdAt,
+      };
+      const { id: _id, createdAt: _createdAt, ...setFields } = doc;
+      const result = await col.updateOne(
+        {
+          source: 'sympla',
+          $or: [{ externalId: curated.external_id }, { external_id: curated.external_id }],
+        },
+        {
+          $set: setFields as Document,
+          $setOnInsert: insertOnly,
+          $unset: { ...unsetLegacy, location: '', coordinates: '' },
+        },
+        { upsert: true }
+      );
+      upserted += result.upsertedCount ?? 0;
+      modified += result.modifiedCount ?? 0;
+      matched += result.matchedCount ?? 0;
+    }
+
+    return { upserted, modified, matched, savedPublished, savedPendingLocation, savedFilteredOut };
   } finally {
     await client.close();
   }
