@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   classifySymplaPartyTitle,
   eventOverlapsDateWindow,
+  eventStartWithinListingWeekWindow,
   filterSymplaEvent,
 } from './symplaCollectFilter.js';
 import type { NormalizedSymplaEvent } from './types.js';
@@ -60,4 +61,12 @@ test('rejeita data fora da janela', () => {
 test('classify party keywords', () => {
   assert.equal(classifySymplaPartyTitle('Feira Fest Car Oficial').accept, true);
   assert.equal(classifySymplaPartyTitle('VI Jornada TDAH').accept, false);
+});
+
+test('eventStartWithinListingWeekWindow aceita início dentro de 7 dias', () => {
+  const window = { fromYmd: '2025-12-05', toYmd: '2025-12-12' };
+  assert.equal(eventStartWithinListingWeekWindow('2025-12-05T08:00:00-03:00', window), true);
+  assert.equal(eventStartWithinListingWeekWindow('2025-12-12T23:30:00-03:00', window), true);
+  assert.equal(eventStartWithinListingWeekWindow('2025-12-04T23:00:00-03:00', window), false);
+  assert.equal(eventStartWithinListingWeekWindow('2025-12-13T00:30:00-03:00', window), false);
 });

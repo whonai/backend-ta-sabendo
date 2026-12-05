@@ -2,6 +2,7 @@ import type { Page } from 'playwright';
 import type { Log } from 'crawlee';
 import type { NormalizedSymplaEvent } from './types.js';
 import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
+import type { SymplaCollectDateWindow } from './symplaCollectFilter.js';
 import { classifySymplaListingEvent } from './symplaListingIngest.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
@@ -78,6 +79,7 @@ export type SymplaApiCaptureSink = {
   onHttpStatus?: (status: number, url: string) => void;
   citySlug: string;
   scrapedAtIso: string;
+  listingDateWindow: SymplaCollectDateWindow;
   log: Log;
 };
 
@@ -101,7 +103,9 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
         const keptUrls: string[] = [];
         let rejected = 0;
         for (const raw of apiEvents) {
-          const verdict = classifySymplaListingEvent(raw);
+          const verdict = classifySymplaListingEvent(raw, {
+            dateWindow: sink.listingDateWindow,
+          });
           if (verdict.action === 'reject') {
             rejected += 1;
             sink.onListingRejected?.(raw, verdict.reason);

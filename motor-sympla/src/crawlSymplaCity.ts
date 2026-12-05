@@ -20,7 +20,13 @@ import { mergeSymplaListingEventIntoCatalog } from './symplaListingIngest.js';
 import { buildSymplaLaunchOptions } from './symplaLaunchContext.js';
 import { detectSymplaBlock } from './symplaBlockDetection.js';
 import { attachSymplaListingResponseListener } from './symplaListingApiCapture.js';
-import { filterSymplaEvent, resolveSymplaCollectFilterMode } from './symplaCollectFilter.js';
+import {
+  eventStartWithinListingWeekWindow,
+  filterSymplaEvent,
+  resolveSymplaCollectFilterMode,
+  resolveSymplaListingWeekDateWindow,
+  type SymplaCollectDateWindow,
+} from './symplaCollectFilter.js';
 import { rejectSymplaEventForPresencialApp } from './symplaEventQuality.js';
 import {
   rejectSymplaEventForAppCuration,
@@ -84,6 +90,7 @@ type CrawlRuntime = {
   eventsParsed: number;
   eventsSkippedFilter: number;
   filterMode: ReturnType<typeof resolveSymplaCollectFilterMode>;
+  listingDateWindow: SymplaCollectDateWindow;
   maxEventPages: number;
   outputDir: string;
   citySlug: string;
@@ -98,6 +105,12 @@ function noteHttpBlock(breaker: SymplaCircuitBreaker, status?: number, reason?: 
 async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEvent): Promise<boolean> {
   const parsed = withAppCategoryFromSympla(raw);
   runtime.eventsParsed += 1;
+
+  if (!eventStartWithinListingWeekWindow(parsed.start_date, runtime.listingDateWindow)) {
+    runtime.eventsSkippedFilter += 1;
+    runtime.log.info(`Ignorado (semana:${runtime.listingDateWindow.fromYmd}→${runtime.listingDateWindow.toYmd}): ${parsed.title}`);
+    return false;
+  }
 
   const qualityReject = rejectSymplaEventForPresencialApp(parsed);
   if (qualityReject) {
@@ -145,6 +158,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const apiEventsById = new Map<string, NormalizedSymplaEvent>();
   const listingRejectedIds = new Set<string>();
   const filterMode = resolveSymplaCollectFilterMode();
+  const listingDateWindow = resolveSymplaListingWeekDateWindow();
+  const listingIngestOptions = { dateWindow: listingDateWindow };
   const circuitBreaker = new SymplaCircuitBreaker();
   const crawlState = { aborted: false };
   let eventLinksFound = 0;
@@ -169,6 +184,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         attachSymplaListingResponseListener(page, {
           citySlug,
           scrapedAtIso: runStartedAt,
+          listingDateWindow,
           log,
           onHttpStatus: (status) => {
             circuitBreaker.recordHttpStatus(status);
@@ -188,7 +204,12 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           },
           addEvents: (events) => {
             for (const ev of events) {
-              mergeSymplaListingEventIntoCatalog(ev, apiEventsById, listingRejectedIds);
+              mergeSymplaListingEventIntoCatalog(
+                ev,
+                apiEventsById,
+                listingRejectedIds,
+                listingIngestOptions
+              );
             }
           },
         });
@@ -207,6 +228,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         eventsParsed,
         eventsSkippedFilter,
         filterMode,
+        listingDateWindow,
         maxEventPages,
         outputDir,
         citySlug,
@@ -250,7 +272,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           const verdict = mergeSymplaListingEventIntoCatalog(
             raw,
             apiEventsById,
-            listingRejectedIds
+            listingRejectedIds,
+            listingIngestOptions
           );
           if (verdict.action === 'reject') {
             eventsSkippedFilter += 1;
@@ -301,7 +324,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
             const verdict = mergeSymplaListingEventIntoCatalog(
               raw,
               apiEventsById,
-              listingRejectedIds
+              listingRejectedIds,
+              listingIngestOptions
             );
             if (verdict.action === 'reject') {
               eventsSkippedFilter += 1;
@@ -408,6 +432,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     circuitBreakerTripped: circuitBreaker.tripped,
     filterFromYmd: filterMode.filterByDate ? filterMode.window.fromYmd : undefined,
     filterToYmd: filterMode.filterByDate ? filterMode.window.toYmd : undefined,
+    listingFromYmd: listingDateWindow.fromYmd,
+    listingToYmd: listingDateWindow.toYmd,
     outputFile: saved.path,
     events: saved.events,
   };

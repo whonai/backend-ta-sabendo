@@ -29,6 +29,11 @@ export {
   resolveMaxEventPagesForTier,
 } from './cities.js';
 export { computeSymplaEventExpiresAt } from './saveSymplaEventsMongo.js';
+export {
+  resolveSymplaListingWeekDateWindow,
+  eventStartWithinListingWeekWindow,
+  SYMPLA_DEFAULT_LISTING_WINDOW_DAYS,
+} from './symplaCollectFilter.js';
 export { parseSymplaEventPage } from './parseSymplaEventPage.js';
 export {
   symplaListingUrl,

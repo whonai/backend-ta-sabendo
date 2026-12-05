@@ -61,6 +61,41 @@ export function eventOverlapsDateWindow(
   return eventEnd >= winStart && eventStart <= winEnd;
 }
 
+/** Janela padrão na listagem: hoje → hoje+N dias (America/Bahia). */
+export const SYMPLA_DEFAULT_LISTING_WINDOW_DAYS = 7;
+
+function addDaysToYmd(ymd: string, days: number): string {
+  const { start } = parseYmdBounds(ymd);
+  const next = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+  return ymdInBahia(next);
+}
+
+export function resolveSymplaListingWeekDateWindow(
+  now: Date = new Date(),
+  env: NodeJS.ProcessEnv = process.env
+): SymplaCollectDateWindow {
+  const daysRaw = env.SYMPPLA_LISTING_WINDOW_DAYS?.trim();
+  const days =
+    daysRaw && Number.isFinite(Number(daysRaw))
+      ? Math.min(31, Math.max(1, Number(daysRaw)))
+      : SYMPLA_DEFAULT_LISTING_WINDOW_DAYS;
+  const fromYmd = ymdInBahia(now);
+  const toYmd = addDaysToYmd(fromYmd, days);
+  return { fromYmd, toYmd };
+}
+
+/** Só eventos com início entre o começo de hoje e o fim do dia (hoje+N). */
+export function eventStartWithinListingWeekWindow(
+  startIso: string,
+  window: SymplaCollectDateWindow
+): boolean {
+  const eventStart = new Date(startIso);
+  if (Number.isNaN(eventStart.getTime())) return false;
+  const { start: winStart } = parseYmdBounds(window.fromYmd);
+  const { end: winEnd } = parseYmdBounds(window.toYmd);
+  return eventStart >= winStart && eventStart <= winEnd;
+}
+
 function normalizeForMatch(text: string): string {
   return normalizeSymplaMatchText(text);
 }

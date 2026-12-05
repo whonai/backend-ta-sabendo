@@ -39,6 +39,8 @@ export type CrawlSymplaResult = {
   eventsSkippedFilter?: number;
   filterFromYmd?: string;
   filterToYmd?: string;
+  listingFromYmd?: string;
+  listingToYmd?: string;
   outputFile: string;
   events: NormalizedSymplaEvent[];
   mongo?: { upserted: number; modified: number; matched: number };
