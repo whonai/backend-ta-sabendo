@@ -3,7 +3,10 @@ import type { CollectionCycleSummary } from '../services/instagram/collectionCyc
 
 export type InstagramCollectionJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
-export type InstagramCollectionJobKind = 'instagrapi_batch' | 'apify_gemini_posts';
+export type InstagramCollectionJobKind =
+  | 'instagrapi_batch'
+  | 'apify_gemini_posts'
+  | 'apify_gemini_reels';
 
 export type InstagramCollectionJobDoc = {
   id: string;
@@ -31,7 +34,7 @@ const InstagramCollectionJobSchema = new mongoose.Schema(
     },
     jobKind: {
       type: String,
-      enum: ['instagrapi_batch', 'apify_gemini_posts'],
+      enum: ['instagrapi_batch', 'apify_gemini_posts', 'apify_gemini_reels'],
       default: 'instagrapi_batch',
     },
     maxPosts: Number,

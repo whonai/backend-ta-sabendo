@@ -2,6 +2,10 @@ import type { Request, Response } from 'express';
 import { apifyGeminiReelsCollectionResponseFromSummary } from './collectionCycleTypes';
 import { writeInstagramError } from './instagramApiErrors';
 import { InstagramReelsApifyGeminiCollectService } from './instagramReelsApifyGeminiCollectService';
+import {
+  createApifyGeminiReelsJob,
+  runApifyGeminiReelsJobInBackground,
+} from './apifyGeminiCollectionJobRunner';
 
 const ROUTE_LABEL = '/api/admin/instagram/collect-apify-gemini-reels';
 
@@ -23,6 +27,10 @@ function parseMaxReels(req: Request, fallback: number): number {
   return Number.isFinite(n) ? Math.max(1, Math.min(20, n)) : fallback;
 }
 
+function wantsSync(req: Request): boolean {
+  return req.query.sync === 'true' || req.body?.sync === true;
+}
+
 export async function handleAdminInstagramCollectApifyGeminiReels(
   req: Request,
   res: Response
@@ -37,12 +45,13 @@ export async function handleAdminInstagramCollectApifyGeminiReels(
   const instagramReelUrl =
     reelUrlRaw != null && String(reelUrlRaw).trim() !== '' ? String(reelUrlRaw).trim() : undefined;
   const maxReels = parseMaxReels(req, 5);
+  const sync = wantsSync(req);
 
   // eslint-disable-next-line no-console
   console.log(
     `[Instagram] Coleta Apify+Gemini via POST ${ROUTE_LABEL}${
       instagramReelUrl ? ` url=${instagramReelUrl.slice(0, 60)}` : username ? ` @${username}` : ''
-    } (sync)`
+    } (${sync ? 'sync' : 'async job'})`
   );
 
   if (!username && !instagramReelUrl) {
@@ -56,6 +65,45 @@ export async function handleAdminInstagramCollectApifyGeminiReels(
   }
 
   try {
+    const { assertApifyCollectAllowed, ApifyCollectBlockedError } = await import(
+      './instagramStoredPostCollection'
+    );
+    try {
+      await assertApifyCollectAllowed(username, { postUrl: instagramReelUrl });
+    } catch (err: unknown) {
+      if (err instanceof ApifyCollectBlockedError) {
+        res.status(409).json({
+          success: false,
+          message: err.message,
+          code: err.code,
+          apifyCollectGate: err.gate,
+          mediaKind: 'reels',
+        });
+        return;
+      }
+      throw err;
+    }
+
+    if (!sync) {
+      const jobId = await createApifyGeminiReelsJob(username ?? '', maxReels, instagramReelUrl);
+      runApifyGeminiReelsJobInBackground(jobId, username ?? '', maxReels, instagramReelUrl);
+      res.status(202).json({
+        ok: true,
+        async: true,
+        jobId,
+        status: 'queued',
+        jobKind: 'apify_gemini_reels',
+        targetUsername: username,
+        message:
+          'Coleta de reel iniciada no servidor (Apify + ffmpeg + Gemini). Pode levar vários minutos — acompanhe pelo jobId.',
+        pollPath: `/api/admin/instagram/collect-jobs/${jobId}`,
+        provider: 'apify',
+        vision: 'gemini',
+        mediaKind: 'reels',
+      });
+      return;
+    }
+
     const collector = InstagramReelsApifyGeminiCollectService.create();
     const summary = await collector.run({
       username: username ?? '',
