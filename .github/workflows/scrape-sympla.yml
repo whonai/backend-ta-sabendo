@@ -25,7 +25,6 @@ jobs:
     timeout-minutes: 90
     env:
       CI: true
-      NODE_ENV: production
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       CITY: ${{ github.event.inputs.city || 'feira-de-santana-ba' }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events || '200' }}
@@ -57,4 +56,6 @@ jobs:
 
       - name: Coleta Sympla e upsert no Mongo
         working-directory: server
+        env:
+          NODE_ENV: production
         run: npm run collect:sympla

@@ -18,12 +18,10 @@
     "test": "npm run build && node --test dist/symplaUrl.test.js dist/symplaListingApiCapture.test.js dist/symplaCollectFilter.test.js dist/symplaAppCategory.test.js"
   },
   "dependencies": {
+    "@types/node": "^20.17.10",
     "crawlee": "^3.13.10",
     "mongodb": "^6.12.0",
-    "playwright": "^1.49.1"
-  },
-  "devDependencies": {
-    "@types/node": "^20.17.10",
+    "playwright": "^1.49.1",
     "typescript": "^5.7.2"
   }
 }
