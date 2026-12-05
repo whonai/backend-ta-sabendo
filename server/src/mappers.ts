@@ -180,6 +180,14 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     Number.isFinite(coords.lat) &&
     Number.isFinite(coords.lng);
 
+  const rawGeoPrecision = raw.geoPrecision ?? raw.geo_precision;
+  const geoPrecision =
+    rawGeoPrecision === 'exact' ||
+    rawGeoPrecision === 'approximate' ||
+    rawGeoPrecision === 'city_center'
+      ? rawGeoPrecision
+      : undefined;
+
   return {
     id,
     title: sanitizeEventTitle(String(raw.title || 'Sem título')),
@@ -230,6 +238,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
       raw.eventPushLastSubscriptionCount != null && raw.eventPushLastSubscriptionCount !== ''
         ? Number(raw.eventPushLastSubscriptionCount)
         : undefined,
+    ...(geoPrecision ? { geoPrecision } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import { AppEvent, ModerationFlag } from '../types';
 import adminInstagramRouter from './adminInstagram';
 import adminMotorSymplaRouter from './adminMotorSympla';
 import adminFlyerIaRouter from './adminFlyerIa';
+import adminEventsMotorRouter from './adminEventsMotor';
 import adminVenuesRouter from './adminVenues';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';
@@ -22,6 +23,7 @@ router.use(requireAdmin);
 router.use(adminVenuesRouter);
 router.use(adminInstagramRouter);
 router.use(adminMotorSymplaRouter);
+router.use(adminEventsMotorRouter);
 router.use(adminFlyerIaRouter);
 
 router.get('/pending-events', async (_req, res) => {

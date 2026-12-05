@@ -72,6 +72,10 @@ export type SymplaMotorPackage = {
   resolveCitySlugsForTier: (env?: NodeJS.ProcessEnv) => string[] | null;
   jitterSleep: (range: SymplaMotorCitySwitchDelayRange) => Promise<void>;
   SYMPLA_CITY_SWITCH_DELAY_MS: SymplaMotorCitySwitchDelayRange;
+  enrichSymplaEventGeo: (event: SymplaMotorNormalizedEvent) => Promise<SymplaMotorNormalizedEvent & { geo_precision?: string }>;
+  symplaEventToEventsCollectionDoc: (
+    event: SymplaMotorNormalizedEvent & { geo_precision?: string }
+  ) => Record<string, unknown> & { status: string };
 };
 
 export async function loadSymplaMotorPackage(): Promise<SymplaMotorPackage> {

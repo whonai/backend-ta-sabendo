@@ -80,6 +80,8 @@ export type AppEvent = {
   eventPushNotifiedAt?: string;
   eventPushLastSent?: number;
   eventPushLastSubscriptionCount?: number;
+  /** Qualidade da geolocalização na ingestão (Sympla / flyer / Instagram). */
+  geoPrecision?: 'exact' | 'approximate' | 'city_center';
 };
 
 /** Campos extras para revisão admin (pipeline Instagram). */

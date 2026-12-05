@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { dispatchSymplaGithubWorkflow } from '../services/motor/dispatchSymplaGithubWorkflow';
 import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
+import { evaluateSymplaCronScheduleStatus } from '../services/motor/symplaScraperRunReport';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -72,7 +73,11 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
 
   const uri = (process.env.MONGODB_URI ?? '').trim();
   if (!uri) {
-    return res.json({ items: [], count: 0 });
+    return res.json({
+      items: [],
+      count: 0,
+      cronSchedule: { stale: false, lastCronFinishedAt: null },
+    });
   }
 
   const client = new MongoClient(uri, { serverSelectionTimeoutMS: 20_000 });
@@ -89,14 +94,25 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
           return 'ta_rolando';
         }
       })();
-    const rows = await client
-      .db(dbName)
-      .collection('scraper_runs')
-      .find({ source: 'sympla' })
-      .sort({ finishedAt: -1 })
-      .limit(limit)
-      .toArray();
-    res.json({ items: rows, count: rows.length });
+    const col = client.db(dbName).collection('scraper_runs');
+    const [rows, lastCron] = await Promise.all([
+      col.find({ source: 'sympla' }).sort({ finishedAt: -1 }).limit(limit).toArray(),
+      col.findOne(
+        { source: 'sympla', trigger: 'cron' },
+        { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
+      ),
+    ]);
+    const lastCronFinishedAt =
+      typeof lastCron?.finishedAt === 'string'
+        ? lastCron.finishedAt
+        : lastCron?.finishedAt instanceof Date
+          ? lastCron.finishedAt.toISOString()
+          : null;
+    res.json({
+      items: rows,
+      count: rows.length,
+      cronSchedule: evaluateSymplaCronScheduleStatus(lastCronFinishedAt),
+    });
   } finally {
     await client.close().catch(() => undefined);
   }

@@ -5,6 +5,45 @@ import type { RunSymplaMotorCollectBatchSummary, RunSymplaMotorCollectResult } f
 
 export type SymplaScraperTrigger = 'manual' | 'cron' | 'local';
 
+/** Sem cron automático registrado além deste intervalo → alerta no painel admin. */
+export const SYMPLA_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
+
+export const SYMPLA_CRON_SCHEDULE_STALE_ALERT =
+  '⚠️ O agendamento automático do GitHub não rodou nas últimas 24h';
+
+export type SymplaCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+};
+
+export function evaluateSymplaCronScheduleStatus(
+  lastCronFinishedAt: string | null,
+  nowMs: number = Date.now()
+): SymplaCronScheduleStatus {
+  if (!lastCronFinishedAt) {
+    return {
+      stale: true,
+      lastCronFinishedAt: null,
+      alertMessage: SYMPLA_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const finishedMs = Date.parse(lastCronFinishedAt);
+  if (!Number.isFinite(finishedMs)) {
+    return {
+      stale: true,
+      lastCronFinishedAt,
+      alertMessage: SYMPLA_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const stale = nowMs - finishedMs > SYMPLA_CRON_SCHEDULE_STALE_MS;
+  return {
+    stale,
+    lastCronFinishedAt,
+    alertMessage: stale ? SYMPLA_CRON_SCHEDULE_STALE_ALERT : undefined,
+  };
+}
+
 export type SymplaCityScraperRunStats = {
   citySlug: string;
   listingTotal: number;
