@@ -191,5 +191,8 @@ export function isInLiveConfirmationWindow(event: AppEvent, now = new Date()): b
 }
 
 export function isPastLiveConfirmationWindow(event: AppEvent, now = new Date()): boolean {
-  return now.getTime() >= liveConfirmationWindowEndMs(event);
+  const t = now.getTime();
+  const start = eventStartMs(event);
+  if (t < start) return false;
+  return t >= liveConfirmationWindowEndMs(event);
 }

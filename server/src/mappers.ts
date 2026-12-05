@@ -115,6 +115,32 @@ function scheduleFromRawDocument(raw: Record<string, unknown>): {
   return { fromStart, fromEndTime };
 }
 
+/** Geo a partir do documento Mongo (legado `coordinates` ou GeoJSON `location`). */
+export function coordsFromRawDocument(
+  raw: Record<string, unknown>
+): { lat: number; lng: number } | undefined {
+  const point = raw.coordinates as { lat?: unknown; lng?: unknown } | undefined;
+  if (point && typeof point === 'object') {
+    const lat = Number(point.lat);
+    const lng = Number(point.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
+  }
+
+  const location = raw.location as { coordinates?: unknown } | undefined;
+  const geo = location?.coordinates;
+  if (Array.isArray(geo) && geo.length >= 2) {
+    const lng = Number(geo[0]);
+    const lat = Number(geo[1]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
+  }
+
+  return undefined;
+}
+
 export function toAppEvent(raw: Record<string, unknown>): AppEvent {
   const id = String(raw.id || '');
   const { fromStart, fromEndTime } = scheduleFromRawDocument(raw);
@@ -138,14 +164,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     ? createdByRaw
     : DEFAULT_CREATOR;
 
-  const coords =
-    (raw.coordinates as { lat: number; lng: number } | undefined) ??
-    (raw.location as { coordinates?: [number, number] } | undefined)?.coordinates
-      ? {
-          lat: (raw.location as { coordinates: [number, number] }).coordinates[1],
-          lng: (raw.location as { coordinates: [number, number] }).coordinates[0],
-        }
-      : undefined;
+  const coords = coordsFromRawDocument(raw);
 
   const dateFallback = fromStart.date;
   const schedule = ensureEventScheduleFields({
@@ -218,14 +237,7 @@ export function toAdminPendingEventListItem(
   raw: Record<string, unknown>
 ): AdminPendingEventListItem {
   const { fromStart } = scheduleFromRawDocument(raw);
-  const coords =
-    (raw.coordinates as { lat: number; lng: number } | undefined) ??
-    (raw.location as { coordinates?: [number, number] } | undefined)?.coordinates
-      ? {
-          lat: (raw.location as { coordinates: [number, number] }).coordinates[1],
-          lng: (raw.location as { coordinates: [number, number] }).coordinates[0],
-        }
-      : undefined;
+  const coords = coordsFromRawDocument(raw);
   const schedule = ensureEventScheduleFields({
     date: coerceEventDateYmd(raw.date, fromStart.date || formatYmdInBahia()),
     dayLabel: raw.dayLabel as string | undefined,
