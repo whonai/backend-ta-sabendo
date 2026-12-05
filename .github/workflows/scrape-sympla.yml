@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       city:
-        description: 'Slug Sympla (ex. feira-de-santana-ba)'
+        description: 'Slug Sympla (vazio = todas do TIER; preencha para testar uma cidade)'
         required: false
-        default: 'feira-de-santana-ba'
+        default: ''
       max_events:
         description: 'Máximo de páginas de evento (vazio = padrão do tier/cidade)'
         required: false
@@ -30,7 +30,7 @@ jobs:
     env:
       CI: true
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
-      CITY: ${{ github.event.inputs.city || 'feira-de-santana-ba' }}
+      CITY: ${{ github.event.inputs.city }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
 

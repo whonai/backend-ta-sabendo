@@ -35,6 +35,10 @@ export type SymplaMotorCrawlResult = {
   eventsScraped: number;
   outputFile: string;
   events: SymplaMotorNormalizedEvent[];
+  eventsParsed?: number;
+  eventsSkippedFilter?: number;
+  circuitBreakerTripped?: boolean;
+  listingEarlyStop?: boolean;
 };
 
 type SymplaMotorMongoUpsert = {
@@ -42,6 +46,8 @@ type SymplaMotorMongoUpsert = {
   modified: number;
   matched: number;
 };
+
+export type SymplaMotorCitySwitchDelayRange = { min: number; max: number };
 
 /** Contrato mínimo do pacote @ta-rolando/motor-sympla para import dinâmico. */
 export type SymplaMotorPackage = {
@@ -58,6 +64,9 @@ export type SymplaMotorPackage = {
   ) => Promise<SymplaMotorMongoUpsert>;
   resolveCitySlugFromEnvOrArgv: () => string;
   resolveMaxEventPagesFromEnv: () => number;
+  resolveCitySlugsForTier: (env?: NodeJS.ProcessEnv) => string[] | null;
+  jitterSleep: (range: SymplaMotorCitySwitchDelayRange) => Promise<void>;
+  SYMPLA_CITY_SWITCH_DELAY_MS: SymplaMotorCitySwitchDelayRange;
 };
 
 export async function loadSymplaMotorPackage(): Promise<SymplaMotorPackage> {

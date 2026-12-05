@@ -1,21 +1,31 @@
 import { connectDb, disconnectDb } from '../db';
-import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
-import { loadSymplaMotorPackage } from '../services/motor/symplaMotorEventTypes';
+import { runSymplaMotorCollectBatch } from '../services/motor/runSymplaMotorCollect';
 
 async function main(): Promise<void> {
-  const { resolveCitySlugFromEnvOrArgv, resolveMaxEventPagesFromEnv } =
-    await loadSymplaMotorPackage();
-  const citySlug = resolveCitySlugFromEnvOrArgv();
-  const maxEventPages = resolveMaxEventPagesFromEnv();
-
   await connectDb(5, { quiet: true, skipBootMaintenance: true });
   try {
-    console.log(`[collect:sympla] cidade=${citySlug} maxEventPages=${maxEventPages}`);
-    const result = await runSymplaMotorCollect({ citySlug, maxEventPages });
+    const batch = await runSymplaMotorCollectBatch(process.env);
+
     console.log(
-      `[collect:sympla] links=${result.eventLinksFound} salvos=${result.eventsScraped} events.upsert=${result.mongo.upserted} modified=${result.mongo.modified}`
+      `[collect:sympla] ${batch.citySlugs.length} cidade(s) planejada(s), maxEventPages=${batch.maxEventPages}`
     );
-    console.log(`[collect:sympla] arquivo=${result.outputFile}`);
+    console.log(
+      `[collect:sympla] ok=${batch.citiesSucceeded} falhas=${batch.citiesFailed} circuitBreaker=${batch.circuitBreakerStopped}`
+    );
+
+    for (const result of batch.results) {
+      console.log(
+        `[collect:sympla] ${result.citySlug} links=${result.eventLinksFound} salvos=${result.eventsScraped} mongo upsert=${result.mongo.upserted} modified=${result.mongo.modified}`
+      );
+      console.log(`[collect:sympla] arquivo=${result.outputFile}`);
+      if (result.circuitBreakerTripped) {
+        console.warn(`[collect:sympla] circuit breaker após ${result.citySlug}`);
+      }
+    }
+
+    if (batch.circuitBreakerStopped) {
+      process.exitCode = 2;
+    }
   } finally {
     await disconnectDb();
   }
@@ -23,7 +33,7 @@ async function main(): Promise<void> {
 
 main()
   .then(() => {
-    process.exit(0);
+    process.exit(process.exitCode ?? 0);
   })
   .catch((err: unknown) => {
     console.error('[collect:sympla] erro:', err);

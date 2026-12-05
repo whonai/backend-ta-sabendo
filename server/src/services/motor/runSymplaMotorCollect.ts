@@ -2,6 +2,7 @@ import path from 'node:path';
 import { upsertMotorSymplaEvents } from './upsertMotorSymplaEvents';
 import type { SymplaMotorNormalizedEvent } from './symplaMotorEventTypes';
 import { loadSymplaMotorPackage } from './symplaMotorEventTypes';
+import { resolveSymplaCollectCitySlugs } from './resolveSymplaCollectCitySlugs';
 
 export type RunSymplaMotorCollectParams = {
   citySlug: string;
@@ -19,6 +20,17 @@ export type RunSymplaMotorCollectResult = {
   events: SymplaMotorNormalizedEvent[];
   mongo: { upserted: number; modified: number; matched: number };
   motorMirror?: { upserted: number; matched: number };
+  circuitBreakerTripped?: boolean;
+  listingEarlyStop?: boolean;
+};
+
+export type RunSymplaMotorCollectBatchSummary = {
+  citySlugs: string[];
+  maxEventPages: number;
+  results: RunSymplaMotorCollectResult[];
+  citiesSucceeded: number;
+  citiesFailed: number;
+  circuitBreakerStopped: boolean;
 };
 
 /** Import dinâmico: pacote Crawlee é ESM. */
@@ -38,7 +50,10 @@ export async function runSymplaMotorCollect(
     maxConcurrency: 1,
   });
 
-  const mongo = await motor.upsertSymplaEventsToMongo(crawl.events);
+  const mongo =
+    crawl.events.length > 0
+      ? await motor.upsertSymplaEventsToMongo(crawl.events)
+      : { upserted: 0, modified: 0, matched: 0 };
 
   let motorMirror: { upserted: number; matched: number } | undefined;
   if (params.persistMotorMirror) {
@@ -72,5 +87,58 @@ export async function runSymplaMotorCollect(
     events: crawl.events,
     mongo,
     motorMirror,
+    circuitBreakerTripped: crawl.circuitBreakerTripped,
+    listingEarlyStop: crawl.listingEarlyStop,
+  };
+}
+
+export function resolveSymplaMotorCollectCitySlugs(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string[]> {
+  return loadSymplaMotorPackage().then((motor) => resolveSymplaCollectCitySlugs(motor, env));
+}
+
+/** Loop sequencial por cidade (TIER ou CITY única) com pausa anti-WAF entre cidades. */
+export async function runSymplaMotorCollectBatch(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<RunSymplaMotorCollectBatchSummary> {
+  const motor = await loadSymplaMotorPackage();
+  const citySlugs = resolveSymplaCollectCitySlugs(motor, env);
+  const maxEventPages = motor.resolveMaxEventPagesFromEnv();
+
+  const results: RunSymplaMotorCollectResult[] = [];
+  let citiesSucceeded = 0;
+  let citiesFailed = 0;
+  let circuitBreakerStopped = false;
+
+  for (let index = 0; index < citySlugs.length; index += 1) {
+    const citySlug = citySlugs[index]!;
+    if (index > 0) {
+      await motor.jitterSleep(motor.SYMPLA_CITY_SWITCH_DELAY_MS);
+    }
+
+    try {
+      const result = await runSymplaMotorCollect({ citySlug, maxEventPages });
+      results.push(result);
+      citiesSucceeded += 1;
+
+      if (result.circuitBreakerTripped) {
+        circuitBreakerStopped = true;
+        break;
+      }
+    } catch (err: unknown) {
+      citiesFailed += 1;
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[collect:sympla] falha cidade=${citySlug}: ${message}`);
+    }
+  }
+
+  return {
+    citySlugs,
+    maxEventPages,
+    results,
+    citiesSucceeded,
+    citiesFailed,
+    circuitBreakerStopped,
   };
 }

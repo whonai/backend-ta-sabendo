@@ -46,3 +46,4 @@ export {
   normalizeSymplaEventUrl,
   isSymplaEventRequestUrl,
 } from './symplaUrl.js';
+export { jitterSleep, SYMPLA_CITY_SWITCH_DELAY_MS } from './symplaCrawlDelays.js';
