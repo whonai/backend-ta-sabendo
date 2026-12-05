@@ -32,8 +32,13 @@ export { computeSymplaEventExpiresAt } from './saveSymplaEventsMongo.js';
 export {
   resolveSymplaListingWeekDateWindow,
   eventStartWithinListingWeekWindow,
+  eventStartAfterListingWeekWindow,
   SYMPLA_DEFAULT_LISTING_WINDOW_DAYS,
 } from './symplaCollectFilter.js';
+export {
+  SymplaListingEarlyStop,
+  SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE,
+} from './symplaListingEarlyStop.js';
 export { parseSymplaEventPage } from './parseSymplaEventPage.js';
 export {
   symplaListingUrl,

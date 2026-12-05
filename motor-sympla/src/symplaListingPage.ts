@@ -1,6 +1,11 @@
 import type { Page } from 'playwright';
 import type { NormalizedSymplaEvent } from './types.js';
-import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
+import type { SymplaCollectDateWindow } from './symplaCollectFilter.js';
+import {
+  extractSymplaEventsFromApiJson,
+  sortSymplaEventsByStartDate,
+} from './symplaApiEventParser.js';
+import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
 const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
@@ -113,7 +118,57 @@ export async function loadSymplaCityListing(
   return { response };
 }
 
-/** Scroll suave em etapas (carrega cards de listagem infinita). */
+export type ScrollSymplaListingOptions = {
+  maxScrolls: number;
+  pauseMs: { min: number; max: number };
+  citySlug: string;
+  scrapedAtIso: string;
+  dateWindow: SymplaCollectDateWindow;
+  earlyStop: SymplaListingEarlyStop;
+  onListingEvents?: (events: NormalizedSymplaEvent[]) => void;
+};
+
+/** Scroll da listagem com early stop (3 eventos seguidos após a janela de 7 dias). */
+export async function scrollSymplaListingWithEarlyStop(
+  page: Page,
+  options: ScrollSymplaListingOptions
+): Promise<{ earlyStopTripped: boolean }> {
+  let lastCount = 0;
+  for (let scroll = 0; scroll < options.maxScrolls; scroll += 1) {
+    if (options.earlyStop.tripped) break;
+
+    await page.evaluate(async () => {
+      const step = Math.max(320, window.innerHeight * 0.7);
+      const maxY = document.body.scrollHeight;
+      let y = window.scrollY;
+      while (y < maxY) {
+        y = Math.min(maxY, y + step);
+        window.scrollTo({ top: y, behavior: 'smooth' });
+        await new Promise((r) => setTimeout(r, 280));
+      }
+    });
+    const delay =
+      options.pauseMs.min +
+      Math.floor(Math.random() * (options.pauseMs.max - options.pauseMs.min + 1));
+    await sleep(delay);
+
+    if (options.earlyStop.tripped) break;
+
+    const batch = sortSymplaEventsByStartDate(
+      await collectSymplaListingEventsFromPage(page, options.citySlug, options.scrapedAtIso)
+    );
+    if (batch.length > 0) options.onListingEvents?.(batch);
+
+    if (options.earlyStop.tripped) break;
+
+    const count = await page.locator('a[href*="/evento/"]').count();
+    if (count <= lastCount && scroll > 3) break;
+    lastCount = count;
+  }
+  return { earlyStopTripped: options.earlyStop.tripped };
+}
+
+/** Scroll simples (sem early stop) — uso legado em testes. */
 export async function scrollListingForMoreLinks(
   page: Page,
   maxScrolls: number,

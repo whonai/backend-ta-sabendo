@@ -41,6 +41,7 @@ export type CrawlSymplaResult = {
   filterToYmd?: string;
   listingFromYmd?: string;
   listingToYmd?: string;
+  listingEarlyStop?: boolean;
   outputFile: string;
   events: NormalizedSymplaEvent[];
   mongo?: { upserted: number; modified: number; matched: number };

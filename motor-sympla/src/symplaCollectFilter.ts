@@ -96,6 +96,16 @@ export function eventStartWithinListingWeekWindow(
   return eventStart >= winStart && eventStart <= winEnd;
 }
 
+export function eventStartAfterListingWeekWindow(
+  startIso: string,
+  window: SymplaCollectDateWindow
+): boolean {
+  const eventStart = new Date(startIso);
+  if (Number.isNaN(eventStart.getTime())) return false;
+  const { end: winEnd } = parseYmdBounds(window.toYmd);
+  return eventStart > winEnd;
+}
+
 function normalizeForMatch(text: string): string {
   return normalizeSymplaMatchText(text);
 }

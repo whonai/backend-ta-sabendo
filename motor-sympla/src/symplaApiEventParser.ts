@@ -191,6 +191,17 @@ export function extractSymplaEventsFromApiJson(
   return [...byId.values()];
 }
 
+function startTimeMs(iso: string | undefined): number {
+  if (!iso?.trim()) return Number.POSITIVE_INFINITY;
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) ? Number.POSITIVE_INFINITY : t;
+}
+
+/** Ordem cronológica (listagem Sympla) para early stop na paginação. */
+export function sortSymplaEventsByStartDate(events: NormalizedSymplaEvent[]): NormalizedSymplaEvent[] {
+  return [...events].sort((a, b) => startTimeMs(a.start_date) - startTimeMs(b.start_date));
+}
+
 /** Dados mínimos vindos da API (discovery-bff/search) para pular página de evento. */
 export function isSymplaApiEventDetailComplete(event: NormalizedSymplaEvent): boolean {
   if (event.is_online) return false;

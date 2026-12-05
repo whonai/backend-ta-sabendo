@@ -1,7 +1,8 @@
 import type { Page } from 'playwright';
 import type { Log } from 'crawlee';
 import type { NormalizedSymplaEvent } from './types.js';
-import { extractSymplaEventsFromApiJson } from './symplaApiEventParser.js';
+import { extractSymplaEventsFromApiJson, sortSymplaEventsByStartDate } from './symplaApiEventParser.js';
+import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
 import type { SymplaCollectDateWindow } from './symplaCollectFilter.js';
 import { classifySymplaListingEvent } from './symplaListingIngest.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
@@ -80,6 +81,7 @@ export type SymplaApiCaptureSink = {
   citySlug: string;
   scrapedAtIso: string;
   listingDateWindow: SymplaCollectDateWindow;
+  listingEarlyStop: SymplaListingEarlyStop;
   log: Log;
 };
 
@@ -98,11 +100,15 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
         if (!looksLikeSymplaListingApi(url, contentType)) return;
 
         const json: unknown = await response.json();
-        const apiEvents = extractSymplaEventsFromApiJson(json, sink.citySlug, sink.scrapedAtIso);
+        const apiEvents = sortSymplaEventsByStartDate(
+          extractSymplaEventsFromApiJson(json, sink.citySlug, sink.scrapedAtIso)
+        );
         const keptEvents: NormalizedSymplaEvent[] = [];
         const keptUrls: string[] = [];
         let rejected = 0;
         for (const raw of apiEvents) {
+          sink.listingEarlyStop.observeStartDate(raw.start_date, sink.listingDateWindow);
+          if (sink.listingEarlyStop.tripped) break;
           const verdict = classifySymplaListingEvent(raw, {
             dateWindow: sink.listingDateWindow,
           });
