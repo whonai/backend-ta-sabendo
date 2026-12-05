@@ -46,6 +46,10 @@ export {
   legacyUnsetPayload,
   EVENTS_INGEST_LEGACY_UNSET,
 } from './eventsCollectionSchema.js';
+export {
+  normalizeEventIngestPayload,
+  type NormalizeEventIngestOptions,
+} from './normalizeEventPayload.js';
 export type { IngestEventsCollectionDoc } from './eventsCollectionSchema.js';
 export {
   resolveSymplaListingWeekDateWindow,

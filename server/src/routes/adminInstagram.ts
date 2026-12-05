@@ -17,6 +17,7 @@ import { parsePaginationQuery } from '../utils/pagination';
 import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush';
 import { notifyOnPublishTransition } from '../services/eventPublish';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
+import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
@@ -352,9 +353,11 @@ router.post('/events/:id/approve', async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   ensureMunicipalityOnRecord(publishDoc, venueDoc);
+  const normalizedPublish = normalizeEventPayload(publishDoc, { preserveCuratorialStatus: false });
+  normalizedPublish.status = 'published';
 
   const dup = await findExactContentDuplicate({
-    candidate: publishDoc,
+    candidate: normalizedPublish,
     excludeEventId: req.params.id,
   });
   if (dup.isDuplicate) {
@@ -366,11 +369,11 @@ router.post('/events/:id/approve', async (req, res) => {
     });
   }
 
-  await EventModel.findOneAndUpdate({ id: req.params.id }, publishDoc);
+  await EventModel.findOneAndUpdate({ id: req.params.id }, normalizedPublish);
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const published = {
-    ...toAppEvent((updated || publishDoc) as Record<string, unknown>),
+    ...toAppEvent((updated || normalizedPublish) as Record<string, unknown>),
     status: 'published' as const,
   };
   res.json(published);

@@ -127,7 +127,7 @@ export async function upsertSymplaEventsToMongo(
       const enriched = await enrichSymplaEventGeo(event);
       const doc = symplaEventToEventsCollectionDoc(enriched);
       if (doc.status === 'published') savedPublished += 1;
-      else if (doc.status === 'pending_location') savedPendingLocation += 1;
+      else if (String(doc.status) === 'pending_location') savedPendingLocation += 1;
       const insertOnly = {
         id: doc.id,
         createdAt: doc.createdAt,

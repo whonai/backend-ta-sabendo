@@ -1,4 +1,5 @@
 import type { GeoPrecision } from './ingestGeoValidation.js';
+import { normalizeEventIngestPayload } from './normalizeEventPayload.js';
 import type { NormalizedSymplaEvent } from './types.js';
 
 /** Campos legados/telemetria removidos na ingestão (Instagram e Sympla). */
@@ -6,9 +7,6 @@ export const EVENTS_INGEST_LEGACY_UNSET: string[] = [
   'artist',
   'dayLabel',
   'detectedAt',
-  'municipalityIbgeId',
-  'municipalityName',
-  'municipalityUf',
   'incompleteFields',
   'extractionConfidence',
   'eventPushNotifiedAt',
@@ -203,10 +201,8 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
 
   const now = event.scraped_at;
   const appId = `sympla-${event.external_id}`;
-  const hasLocation = Boolean(location);
-  const status = hasLocation ? 'published' : 'pending_location';
 
-  return {
+  const draft: Record<string, unknown> = {
     id: appId,
     externalId: event.external_id,
     source: 'sympla',
@@ -218,17 +214,24 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
     address: event.address?.trim() || undefined,
     citySlug: event.city_slug,
     ...(location ? { location } : {}),
-    ...(hasLocation && lat != null && lng != null
-      ? { coordinates: { lat, lng } }
-      : {}),
+    ...(lat != null && lng != null ? { coordinates: { lat, lng } } : {}),
     price: event.is_free ? 'Grátis' : undefined,
     isFree: event.is_free,
     imageUrl: event.image_url?.trim() || undefined,
     externalLink: event.ticket_url,
-    status,
+    status: 'published',
     ...(event.geo_precision ? { geoPrecision: event.geo_precision } : {}),
     createdAt: now,
     updatedAt: now,
+  };
+
+  return normalizeEventIngestPayload(draft, {
+    fallbackCitySlug: event.city_slug,
+    preserveCuratorialStatus: false,
+  }) as IngestEventsCollectionDoc & {
+    id: string;
+    createdAt: string;
+    updatedAt: string;
   };
 }
 

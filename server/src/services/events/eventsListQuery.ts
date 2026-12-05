@@ -1,0 +1,86 @@
+import { INGEST_GEO_MAX_RADIUS_KM } from '@ta-rolando/motor-sympla';
+import {
+  resolveMunicipalityByCoordinates,
+  resolveMunicipalityById,
+  type MunicipalityFields,
+} from '../geo/municipalityResolver';
+
+export const PUBLIC_EVENTS_DEFAULT_RADIUS_KM = INGEST_GEO_MAX_RADIUS_KM;
+
+export type EventsListScopeMeta = MunicipalityFields & {
+  citySlug?: string;
+  mode: 'all' | 'citySlug' | 'municipality' | 'geo' | 'bbox';
+};
+
+export function parseEventsListQuery(query: Record<string, string | undefined>): {
+  filter: Record<string, unknown>;
+  scope: EventsListScopeMeta | null;
+} {
+  const filter: Record<string, unknown> = {};
+  let scope: EventsListScopeMeta | null = null;
+
+  const { category, date, neighborhood, municipality, municipalityIbgeId, citySlug } = query;
+  if (category) filter.category = category;
+  if (date) filter.date = date;
+  if (neighborhood) filter.neighborhood = neighborhood;
+
+  const municipalityId = (municipalityIbgeId || municipality || '').trim();
+  if (municipalityId) {
+    filter.municipalityIbgeId = municipalityId;
+    const fields = resolveMunicipalityById(municipalityId);
+    scope = {
+      mode: 'municipality',
+      municipalityIbgeId: municipalityId,
+      municipalityName: fields?.municipalityName || '',
+      municipalityUf: fields?.municipalityUf || '',
+    };
+  }
+
+  const slug = (citySlug || '').trim().toLowerCase();
+  if (slug) {
+    filter.citySlug = slug;
+    scope = {
+      mode: 'citySlug',
+      citySlug: slug,
+      municipalityIbgeId: '',
+      municipalityName: '',
+      municipalityUf: '',
+    };
+  }
+
+  const lat = Number(query.lat);
+  const lng = Number(query.lng);
+  const radiusKm = Number(query.radiusKm) || PUBLIC_EVENTS_DEFAULT_RADIUS_KM;
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    const radiusRadians = radiusKm / 6378.1;
+    filter.location = {
+      $geoWithin: {
+        $centerSphere: [[lng, lat], radiusRadians],
+      },
+    };
+    const fields = resolveMunicipalityByCoordinates({ lat, lng });
+    scope = { mode: 'geo', ...fields };
+  }
+
+  const south = Number(query.south);
+  const west = Number(query.west);
+  const north = Number(query.north);
+  const east = Number(query.east);
+  if (
+    [south, west, north, east].every(Number.isFinite) &&
+    south < north &&
+    !filter.location
+  ) {
+    filter.location = {
+      $geoWithin: {
+        $box: [
+          [west, south],
+          [east, north],
+        ],
+      },
+    };
+    scope = { mode: 'bbox', municipalityIbgeId: '', municipalityName: '', municipalityUf: '' };
+  }
+
+  return { filter, scope };
+}

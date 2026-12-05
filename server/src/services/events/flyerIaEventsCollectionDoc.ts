@@ -76,7 +76,7 @@ export function buildFlyerIaEventsCollectionDoc(
     isFree,
     ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),
     externalLink: (input.externalLink || '').trim() || 'https://tarolando.app',
-    status: hasGeo ? 'published' : 'pending_location',
+    status: 'published',
     createdAt: nowIso,
     updatedAt: nowIso,
   };

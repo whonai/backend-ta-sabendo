@@ -20,6 +20,7 @@
     "backfill:municipalities": "ts-node --transpile-only src/scripts/backfillEventMunicipalities.ts",
     "collect:sympla": "ts-node --transpile-only src/scripts/runSymplaMotorCollect.ts",
     "migrate:sympla-pending-location": "node --import tsx src/scripts/republishSymplaPendingLocation.ts",
+    "migrate:normalize-events": "ts-node --transpile-only src/scripts/migrateNormalizeEventPayload.ts",
     "test": "jest -c jest.config.cjs",
     "test:watch": "jest -c jest.config.cjs --watch",
     "test:atlas": "ts-node --transpile-only scripts/testAtlasMongo.ts"

@@ -23,6 +23,8 @@ import { isInLiveConfirmationWindow } from '../utils/eventSchedule';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import VenueModel from '../models/venue';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
+import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
+import { parseEventsListQuery } from '../services/events/eventsListQuery';
 
 const router = Router();
 
@@ -53,8 +55,9 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
     ensureMunicipalityOnRecord(doc);
   }
   Object.assign(normalized, doc);
-  await EventModel.findOneAndUpdate({ id: normalized.id }, normalized, { upsert: true, new: true });
-  return normalized;
+  const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>);
+  await EventModel.findOneAndUpdate({ id: normalized.id }, persisted, { upsert: true, new: true });
+  return toAppEvent(persisted) as AppEvent;
 }
 
 async function mapEventList(rows: Record<string, unknown>[], userId: string | null): Promise<AppEvent[]> {
@@ -84,46 +87,14 @@ router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
   res.json(candidates.map(sanitizeEventAttendeesForApi));
 });
 
-function parseBboxQuery(query: Record<string, string | undefined>): {
-  south: number;
-  west: number;
-  north: number;
-  east: number;
-} | null {
-  const south = Number(query.south);
-  const west = Number(query.west);
-  const north = Number(query.north);
-  const east = Number(query.east);
-  if (![south, west, north, east].every(Number.isFinite)) return null;
-  if (south >= north) return null;
-  return { south, west, north, east };
-}
-
 router.get('/', async (req, res) => {
   const query = req.query as Record<string, string | undefined>;
-  const { category, date, neighborhood, municipality, municipalityIbgeId } = query;
-  const filter: Record<string, unknown> = {};
-  if (category) filter.category = category;
-  if (date) filter.date = date;
-  if (neighborhood) filter.neighborhood = neighborhood;
-  const municipalityId = (municipalityIbgeId || municipality || '').trim();
-  if (municipalityId) filter.municipalityIbgeId = municipalityId;
-
-  const bbox = parseBboxQuery(query);
-  if (bbox) {
-    filter.location = {
-      $geoWithin: {
-        $box: [
-          [bbox.west, bbox.south],
-          [bbox.east, bbox.north],
-        ],
-      },
-    };
-  }
+  const { filter, scope } = parseEventsListQuery(query);
 
   const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER }).lean();
   const userId = getRequestUserId(req);
-  res.json(await mapEventList(rows as Record<string, unknown>[], userId));
+  const events = await mapEventList(rows as Record<string, unknown>[], userId);
+  res.json({ events, scope });
 });
 
 router.get('/:id', async (req, res) => {

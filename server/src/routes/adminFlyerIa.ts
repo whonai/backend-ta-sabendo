@@ -12,6 +12,7 @@ import {
 } from '../services/events/flyerIaEventsCollectionDoc';
 import { notifyOnPublishTransition } from '../services/eventPublish';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
+import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 
 const router = Router();
 
@@ -143,14 +144,6 @@ router.post('/events/publish-flyer', async (req, res) => {
       externalId
     );
 
-    if (String(doc.status) !== 'published') {
-      return res.status(400).json({
-        message:
-          'Coordenadas não encontradas. Ajuste local/cidade ou lat/lng antes de publicar.',
-        code: 'flyer_missing_geo',
-      });
-    }
-
     const dup = await findExactContentDuplicate({ candidate: doc });
     if (dup.isDuplicate) {
       return res.status(409).json({
@@ -161,7 +154,8 @@ router.post('/events/publish-flyer', async (req, res) => {
     }
 
     doc.status = 'published';
-    const upsert = flyerIaMongoUpsert(doc);
+    const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
+    const upsert = flyerIaMongoUpsert(normalized);
     await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
     const saved = await EventModel.findOne({ id: doc.id }).lean();
     notifyOnPublishTransition(undefined, saved as Record<string, unknown>);
