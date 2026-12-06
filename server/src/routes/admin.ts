@@ -22,10 +22,11 @@ const router = Router();
 router.use(requireAdmin);
 
 router.use(adminVenuesRouter);
-router.use(adminInstagramRouter);
-router.use(adminMotorSymplaRouter);
+/** Rotas literais (/events/stats, /events/by-city) antes do Instagram GET /events/:id */
 router.use(adminEventsMotorRouter);
 router.use(adminFlyerIaRouter);
+router.use(adminMotorSymplaRouter);
+router.use(adminInstagramRouter);
 
 router.get('/pending-events', async (_req, res) => {
   const rows = await EventModel.find({ status: 'unconfirmed' }).lean();
