@@ -12,6 +12,19 @@ import {
 } from './publicEventsListPagination';
 import { parseEventsListQuery, type EventsListScopeMeta } from './eventsListQuery';
 
+function flattenMongoOrClauses(...clauses: Record<string, unknown>[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const clause of clauses) {
+    const inner = clause.$or;
+    if (Array.isArray(inner)) {
+      out.push(...(inner as Record<string, unknown>[]));
+    } else {
+      out.push(clause);
+    }
+  }
+  return out;
+}
+
 function appendMongoAnd(filter: Record<string, unknown>, clause: Record<string, unknown>): void {
   const prev = filter.$and;
   if (Array.isArray(prev)) {
@@ -88,6 +101,17 @@ export function buildPublicEventsListMongoFilter(query: Record<string, string | 
     const id = scope.municipalityIbgeId;
     delete filter.municipalityIbgeId;
     appendMongoAnd(filter, buildMunicipalityScopeFilter(id, resolveMunicipalityById(id)));
+  } else if (scope?.mode === 'geo' && scope.municipalityIbgeId?.trim()) {
+    /** Sympla pode ter citySlug/IBGE sem `location`/`coordinates` no raio — alinha com admin por cidade. */
+    const id = scope.municipalityIbgeId.trim();
+    const geoOr = Array.isArray(filter.$or) ? (filter.$or as Record<string, unknown>[]) : [];
+    delete filter.$or;
+    appendMongoAnd(filter, {
+      $or: flattenMongoOrClauses(
+        ...geoOr,
+        buildMunicipalityScopeFilter(id, resolveMunicipalityById(id))
+      ),
+    });
   }
 
   applyPublicEventsDateHorizon(filter, query);
