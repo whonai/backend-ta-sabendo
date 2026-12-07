@@ -128,11 +128,18 @@ export async function runSymplaMotorCollectBatch(
   const citySlugs = resolveSymplaCollectCitySlugs(motor, env);
   const maxEventPages = motor.resolveMaxEventPagesFromEnv();
 
+  const tierBatch = motor.describeSymplaTierBatch(env);
+  if (tierBatch) {
+    console.log(`[collect:sympla] ${tierBatch}`);
+  }
   const batchLabel = env.BATCH?.trim() || env.SYMPLA_BATCH?.trim();
-  if (batchLabel) {
+  if (batchLabel || citySlugs.length > 0) {
     console.log(
-      `[collect:sympla] lote BATCH=${batchLabel} → ${citySlugs.length} cidade(s): ${citySlugs.slice(0, 5).join(', ')}${citySlugs.length > 5 ? '…' : ''}`
+      `[collect:sympla] lote${batchLabel ? ` BATCH=${batchLabel}` : ''} → ${citySlugs.length} cidade(s): ${citySlugs.slice(0, 5).join(', ')}${citySlugs.length > 5 ? '…' : ''}`
     );
+  }
+  if (citySlugs.length === 0) {
+    console.warn('[collect:sympla] nenhuma cidade nesta execução (ex.: tier 2 em domingo sem BATCH manual).');
   }
 
   const results: RunSymplaMotorCollectResult[] = [];

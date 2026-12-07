@@ -13,6 +13,18 @@ export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
     options: { name: 'events_location_2dsphere', sparse: true },
   },
   {
+    key: { source: 1, externalId: 1 },
+    options: {
+      name: 'events_source_external_id_unique',
+      unique: true,
+      partialFilterExpression: { externalId: { $type: 'string' } },
+    },
+  },
+  {
+    key: { citySlug: 1, updatedAt: -1 },
+    options: { name: 'events_citySlug_updatedAt' },
+  },
+  {
     key: { status: 1, citySlug: 1, date: 1 },
     options: { name: 'events_status_citySlug_date' },
   },

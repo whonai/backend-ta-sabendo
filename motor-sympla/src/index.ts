@@ -40,9 +40,18 @@ export {
   TIER_2_WEEKLY,
   SYMPLA_MAX_EVENT_PAGES_TIER_1,
   SYMPLA_MAX_EVENT_PAGES_TIER_2,
+  SYMPLA_TIER_2_ROTATION_BATCHES,
+  DEFAULT_SYMPLA_SCHEDULE_TZ,
   resolveCitySlugsForTier,
   resolveMaxEventPagesForTier,
+  resolveTier2BatchIndex,
+  resolveTier2BatchIndexFromSchedule,
+  resolveTotalBatches,
+  partitionCitySlugsRoundRobin,
+  parseSymplaBatchIndex,
+  describeSymplaTierBatch,
   sliceCitySlugsForBatch,
+  weekdayIndexMon0InTimeZone,
   SYMPLA_TIER_CITIES_PER_BATCH,
 } from './cities.js';
 export {

@@ -60,11 +60,16 @@ export async function findRecentlyUpdatedSymplaExternalIds(
   try {
     await client.connect();
     const col = client.db(dbNameFromUri(uri)).collection('events');
+    const cutoffDate = new Date(cutoff);
+    const cutoffIso = cutoffDate.toISOString();
     const rows = await col
       .find(
         {
           source: 'sympla',
-          $or: [{ externalId: { $in: unique } }, { external_id: { $in: unique } }],
+          $and: [
+            { $or: [{ externalId: { $in: unique } }, { external_id: { $in: unique } }] },
+            { $or: [{ updatedAt: { $gte: cutoffDate } }, { updatedAt: { $gte: cutoffIso } }] },
+          ],
         },
         { projection: { externalId: 1, external_id: 1, updatedAt: 1 } }
       )

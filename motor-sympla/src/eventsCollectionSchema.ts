@@ -50,6 +50,7 @@ export const EVENTS_INGEST_LEGACY_UNSET: string[] = [
 export const EVENTS_EXPIRES_TTL_SECONDS = 86_400;
 export const EVENTS_EXPIRES_TTL_INDEX = 'events_expires_at_ttl';
 export const SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
+export const EVENTS_CITY_SLUG_UPDATED_AT_INDEX = 'events_citySlug_updatedAt';
 
 const TZ_OFFSET = '-03:00';
 

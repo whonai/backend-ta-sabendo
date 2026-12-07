@@ -1,6 +1,7 @@
 import { MongoClient, type Document } from 'mongodb';
 import type { NormalizedSymplaEvent } from './types.js';
 import {
+  EVENTS_CITY_SLUG_UPDATED_AT_INDEX,
   EVENTS_EXPIRES_TTL_INDEX,
   EVENTS_EXPIRES_TTL_SECONDS,
   SOURCE_EXTERNAL_ID_INDEX,
@@ -94,7 +95,22 @@ export async function ensureSymplaEventsIndexes(client: MongoClient, dbName: str
       partialFilterExpression: { expiresAt: { $type: 'date' } },
     }
   );
+  await col.createIndex(
+    { citySlug: 1, updatedAt: -1 },
+    { name: EVENTS_CITY_SLUG_UPDATED_AT_INDEX }
+  );
 }
+
+type SymplaMongoBulkOp = {
+  updateOne: {
+    filter: {
+      source: 'sympla';
+      $or: Array<{ externalId: string } | { external_id: string }>;
+    };
+    update: Document;
+    upsert: true;
+  };
+};
 
 export async function upsertSymplaEventsToMongo(
   events: NormalizedSymplaEvent[],
@@ -122,6 +138,7 @@ export async function upsertSymplaEventsToMongo(
     let savedFilteredOut = 0;
 
     const unsetLegacy = legacyUnsetPayload();
+    const bulkOps: SymplaMongoBulkOp[] = [];
 
     for (const event of events) {
       const enriched = await enrichSymplaEventGeo(event);
@@ -133,47 +150,51 @@ export async function upsertSymplaEventsToMongo(
         createdAt: doc.createdAt,
       };
       const { id: _id, createdAt: _createdAt, ...setFields } = doc;
-      const result = await col.updateOne(
-        {
-          source: 'sympla',
-          $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
+      bulkOps.push({
+        updateOne: {
+          filter: {
+            source: 'sympla',
+            $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
+          },
+          update: {
+            $set: setFields as Document,
+            $setOnInsert: insertOnly,
+            $unset: { ...unsetLegacy, filterReason: '' },
+          },
+          upsert: true,
         },
-        {
-          $set: setFields as Document,
-          $setOnInsert: insertOnly,
-          $unset: { ...unsetLegacy, filterReason: '' },
-        },
-        { upsert: true }
-      );
-      upserted += result.upsertedCount ?? 0;
-      modified += result.modifiedCount ?? 0;
-      matched += result.matchedCount ?? 0;
+      });
     }
 
     for (const { event, filterReason } of quarantined) {
-      const curated = event;
-      const doc = symplaEventToFilteredOutDoc(curated, filterReason);
+      const doc = symplaEventToFilteredOutDoc(event, filterReason);
       savedFilteredOut += 1;
       const insertOnly = {
         id: doc.id,
         createdAt: doc.createdAt,
       };
       const { id: _id, createdAt: _createdAt, ...setFields } = doc;
-      const result = await col.updateOne(
-        {
-          source: 'sympla',
-          $or: [{ externalId: curated.external_id }, { external_id: curated.external_id }],
+      bulkOps.push({
+        updateOne: {
+          filter: {
+            source: 'sympla',
+            $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
+          },
+          update: {
+            $set: setFields as Document,
+            $setOnInsert: insertOnly,
+            $unset: { ...unsetLegacy, location: '', coordinates: '' },
+          },
+          upsert: true,
         },
-        {
-          $set: setFields as Document,
-          $setOnInsert: insertOnly,
-          $unset: { ...unsetLegacy, location: '', coordinates: '' },
-        },
-        { upsert: true }
-      );
-      upserted += result.upsertedCount ?? 0;
-      modified += result.modifiedCount ?? 0;
-      matched += result.matchedCount ?? 0;
+      });
+    }
+
+    if (bulkOps.length > 0) {
+      const bulk = await col.bulkWrite(bulkOps, { ordered: false });
+      upserted = bulk.upsertedCount ?? 0;
+      modified = bulk.modifiedCount ?? 0;
+      matched = bulk.matchedCount ?? 0;
     }
 
     return { upserted, modified, matched, savedPublished, savedPendingLocation, savedFilteredOut };

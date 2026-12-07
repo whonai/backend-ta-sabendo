@@ -2,11 +2,14 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
-    - cron: '0 17 * * *' # 14:00 BRT (teste de disparo automático)
+    # Tier 1 — diário 06:00 BRT (09:00 UTC)
+    - cron: '0 9 * * *'
+    # Tier 2 — seg–sáb 08:30 BRT (11:30 UTC); fatia = dia da semana no motor
+    - cron: '30 11 * * 1-6'
   workflow_dispatch:
     inputs:
       city:
-        description: 'Slug Sympla (vazio = todas do TIER; preencha para testar uma cidade)'
+        description: 'Slug Sympla (vazio = escopo do TIER)'
         required: false
         default: ''
       max_events:
@@ -14,16 +17,29 @@ on:
         required: false
         default: ''
       tier:
-        description: 'Vazio = uma cidade (CITY). 1 = TIER_1_DAILY, 2 = TIER_2_WEEKLY'
+        description: 'all = tier 1 depois tier 2; 1 = diário; 2 = fatia round-robin; vazio = CITY única'
         required: false
+        type: choice
+        options:
+          - ''
+          - 'all'
+          - '1'
+          - '2'
         default: ''
       batch:
-        description: 'Lote do tier (1 = cidades 1–15, 2 = 16–30…). Vazio = todas do tier.'
+        description: 'Fatia tier 2 (0–2). Vazio = automático pelo dia da semana'
         required: false
-        default: '1'
+        type: choice
+        options:
+          - ''
+          - '0'
+          - '1'
+          - '2'
+        default: ''
 
 concurrency:
-  group: scrape-sympla
+  # Crons distintos (tier 1 vs tier 2) não se cancelam; dispatch usa run_id.
+  group: scrape-sympla-${{ github.event.schedule || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -37,9 +53,8 @@ jobs:
       GITHUB_RUN_ID: ${{ github.run_id }}
       CITY: ${{ github.event.inputs.city }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
-      TIER: ${{ github.event.inputs.tier || (github.event_name == 'schedule' && '1') || '' }}
-      BATCH: ${{ github.event.inputs.batch || (github.event_name == 'schedule' && '1') || '' }}
       NOMINATIM_USER_AGENT: TaRolandoMotorSympla/1.0 (sympla-event-geocode; contact@tarolando.app)
+      SYMPLA_SCHEDULE_TZ: America/Sao_Paulo
 
     steps:
       - name: Checkout
@@ -70,4 +85,46 @@ jobs:
         working-directory: server
         env:
           NODE_ENV: production
-        run: npm run collect:sympla
+        run: |
+          set -euo pipefail
+          MANUAL_BATCH="${{ github.event.inputs.batch }}"
+          DISPATCH_TIER="${{ github.event.inputs.tier }}"
+
+          run_collect() {
+            local tier="$1"
+            local batch="${2:-}"
+            echo "[workflow] collect TIER=${tier} BATCH=${batch:-auto}"
+            export TIER="${tier}"
+            if [ -n "${batch}" ]; then
+              export BATCH="${batch}"
+              export TOTAL_BATCHES=3
+            else
+              unset BATCH
+            fi
+            npm run collect:sympla
+          }
+
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            case "${{ github.event.schedule }}" in
+              "0 9 * * *")
+                run_collect 1
+                ;;
+              "30 11 * * 1-6")
+                export TOTAL_BATCHES=3
+                run_collect 2
+                ;;
+              *)
+                echo "Cron desconhecido: ${{ github.event.schedule }}"
+                exit 1
+                ;;
+            esac
+          elif [ "${DISPATCH_TIER}" = "all" ]; then
+            run_collect 1
+            run_collect 2 "${MANUAL_BATCH}"
+          elif [ -n "${DISPATCH_TIER}" ]; then
+            run_collect "${DISPATCH_TIER}" "${MANUAL_BATCH}"
+          else
+            export TIER=""
+            unset BATCH
+            npm run collect:sympla
+          fi
