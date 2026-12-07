@@ -2,6 +2,7 @@ import { Router } from 'express';
 import EventModel from '../models/event';
 import { reprocessSymplaPendingLocation } from '../services/events/reprocessSymplaPendingLocation';
 import { migrateEventNormalization } from '../services/events/migrateEventNormalization';
+import { PUBLIC_EVENT_STATUS_FILTER } from '../utils/publicEvents';
 
 const router = Router();
 
@@ -20,16 +21,33 @@ export type AdminEventsByCityRow = {
 };
 
 router.get('/events/by-city', async (_req, res) => {
+  /** Mesmo critério do mapa/listas públicas — não só `published` literal no Mongo. */
   const rows = await EventModel.aggregate<{
     _id: string;
     published: number;
     municipalityName?: string;
     municipalityUf?: string;
   }>([
-    { $match: { status: 'published' } },
+    { $match: PUBLIC_EVENT_STATUS_FILTER },
+    {
+      $addFields: {
+        groupCityKey: {
+          $let: {
+            vars: { slug: { $ifNull: ['$citySlug', ''] } },
+            in: {
+              $cond: [
+                { $gt: [{ $strLenCP: '$$slug' }, 0] },
+                '$$slug',
+                { $ifNull: ['$municipalityIbgeId', 'sem-cidade'] },
+              ],
+            },
+          },
+        },
+      },
+    },
     {
       $group: {
-        _id: { $ifNull: ['$citySlug', 'sem-cidade'] },
+        _id: '$groupCityKey',
         published: { $sum: 1 },
         municipalityName: { $first: '$municipalityName' },
         municipalityUf: { $first: '$municipalityUf' },
