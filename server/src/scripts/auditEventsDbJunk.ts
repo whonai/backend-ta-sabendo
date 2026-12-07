@@ -64,10 +64,17 @@ async function main(): Promise<void> {
 
   const horizonFilter: Record<string, unknown> = {};
   applyPublicEventsDateHorizon(horizonFilter, {});
-  const foraHorizontePublic = await col.countDocuments({
-    ...PUBLIC_EVENT_STATUS_FILTER,
-    $nor: [horizonFilter.$and?.[0] as Record<string, unknown>],
-  });
+  const horizonAnd = horizonFilter.$and;
+  const horizonClause =
+    Array.isArray(horizonAnd) && horizonAnd.length > 0
+      ? (horizonAnd[0] as Record<string, unknown>)
+      : null;
+  const foraHorizontePublic = horizonClause
+    ? await col.countDocuments({
+        ...PUBLIC_EVENT_STATUS_FILTER,
+        $nor: [horizonClause],
+      })
+    : 0;
 
   const slugSemIbgePublic = await col.countDocuments({
     ...PUBLIC_EVENT_STATUS_FILTER,
