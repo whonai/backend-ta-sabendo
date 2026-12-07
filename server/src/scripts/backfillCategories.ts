@@ -5,8 +5,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import mongoose from 'mongoose';
-import { connectDb } from '../db';
-import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { connectMongoForScript } from '../db/scriptMongoConnect';
 
 dotenv.config();
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
@@ -19,7 +18,7 @@ const CATEGORY_RENAMES: Record<string, string> = {
 const BATCH_SIZE = 500;
 
 async function main(): Promise<void> {
-  await connectDb();
+  await connectMongoForScript();
 
   const collection = mongoose.connection.db?.collection('events');
   if (!collection) throw new Error('Coleção events não encontrada');
@@ -55,7 +54,6 @@ async function main(): Promise<void> {
     }
   }
 
-  invalidatePublicEventsListCache();
   console.log(`[backfill:categories] Concluído. Total atualizado: ${totalUpdated}`);
   await mongoose.disconnect();
   process.exit(0);

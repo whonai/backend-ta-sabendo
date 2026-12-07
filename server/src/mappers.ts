@@ -18,7 +18,7 @@ import {
   parseIsoToBahiaSchedule,
 } from './utils/eventSchedule';
 import { sanitizeEventTitle } from './utils/sanitizePublicEventText';
-import { normalizeAppEventCategory } from '@ta-rolando/motor-sympla';
+import { normalizeAppEventCategory } from './utils/eventAppCategory';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;

@@ -1,5 +1,5 @@
 import type mongoose from 'mongoose';
-import { syncEventLocationGeoJson } from '@ta-rolando/motor-sympla';
+import { syncEventLocationGeoJson } from '../utils/eventGeoIntegrity';
 import { PUBLIC_EVENTS_PARTIAL_FILTER } from '../utils/publicEvents';
 
 function guardPlainObject(doc: Record<string, unknown> | null | undefined): void {
