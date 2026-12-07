@@ -50,7 +50,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Transmissão Ao Vivo: Bahia x Vitória no Bar do Zé',
     description:
       'Clássico Ba-Vi no telão 4K com chopp duplo durante o primeiro tempo. Casa lotando cedo!',
-    category: 'ar_livre',
+    category: 'esporte',
     venueName: 'Bar & Choperia do Zé',
     address: 'Rua São Domingos, 180',
     neighborhood: 'Santa Mônica',
@@ -121,7 +121,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Feira Livre e Cultural do Tomba',
     description:
       'Frutas da região, tapioca, pastéis na hora e apresentações espontâneas de violeiros.',
-    category: 'ar_livre',
+    category: 'esporte',
     venueName: 'Praça do Tomba',
     address: 'Praça Macário Barreto',
     neighborhood: 'Tomba',
@@ -191,7 +191,7 @@ const curatedEventTemplates: AppEvent[] = [
     title: 'Samba de Roda Tradicional no Mercado de Arte',
     description:
       'Ancestralidade e alegria no coração da cidade com mestres do samba do recôncavo baiano.',
-    category: 'teatro_arte',
+    category: 'cultura',
     venueName: 'Mercado de Arte Popular (MAP)',
     address: 'Praça da Bandeira, Centro',
     neighborhood: 'Centro',

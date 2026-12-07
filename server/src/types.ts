@@ -5,9 +5,11 @@ export type Coordinates = { lat: number; lng: number; accuracy?: number };
 export type EventCategory =
   | 'shows'
   | 'barzinho'
+  | 'cultura'
+  | 'esporte'
   | 'infantil'
-  | 'teatro_arte'
-  | 'ar_livre'
+  | 'espiritualidade'
+  | 'palestras'
   | 'espontaneo';
 
 export type EventStatus =

@@ -1,43 +1,14 @@
 import type { NormalizedSymplaEvent } from './types.js';
-import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
+import { classifyEventCategory } from './eventAppCategory.js';
 import { normalizeSymplaMatchText } from './symplaTextNormalize.js';
 
-/** Fragmentos na categoria Sympla que indicam conteúdo indesejado (blacklist, não whitelist). */
-export const SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS = [
-  'relig',
-  'espiritual',
-  'congresso',
-  'palestra',
-  'curso',
-  'workshop',
-  'corporativo',
-  'online',
-] as const;
-
-/** Rótulos Sympla legados ainda bloqueados quando batem exato. */
+/** Rótulos Sympla que indicam evento virtual (quarentena). */
 export const SYMPLA_BLOCKED_CATEGORY_LABELS = [
-  'religiao e espiritualidade',
-  'congressos e palestras',
-  'cursos e workshops',
+  'online',
+  'evento virtual',
 ] as const;
 
-export const SYMPLA_TITLE_KEYWORD_BLACKLIST = [
-  'culto',
-  'igreja',
-  'retiro',
-  'gospel',
-  'missa',
-  'congresso',
-  'seminario',
-  'workshop',
-  'curso',
-  'mentoria',
-  'webinar',
-  'assembleia',
-  'treinamento',
-] as const;
-
-/** @deprecated Mantido para compat — curadoria usa blacklist, não whitelist. */
+/** @deprecated Mantido para compat — curadoria bloqueia só online. */
 export const SYMPLA_ALLOWED_CATEGORY_LABELS = [
   'festas e shows',
   'arte, cultura e lazer',
@@ -47,7 +18,16 @@ export const SYMPLA_ALLOWED_CATEGORY_LABELS = [
   'infantil',
   'passeios e tours',
   'esportes',
+  'religiao e espiritualidade',
+  'congressos e palestras',
+  'cursos e workshops',
 ] as const;
+
+/** @deprecated Blacklist de título desativada — use classificação em categorias. */
+export const SYMPLA_TITLE_KEYWORD_BLACKLIST = [] as const;
+
+/** @deprecated Blacklist de categoria desativada exceto online. */
+export const SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS = ['online'] as const;
 
 export type SymplaCurationRejectReason =
   | 'online_event'
@@ -61,13 +41,7 @@ function symplaCategoryKey(symplaCategory: string | null | undefined): string {
 export function isSymplaBlockedCategory(symplaCategory: string | null | undefined): boolean {
   const key = symplaCategoryKey(symplaCategory);
   if (!key) return false;
-  if (/\bonline\b|evento\s*virtual|virtual\b/.test(key)) return true;
-  for (const fragment of SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS) {
-    if (key.includes(fragment)) return true;
-  }
-  return SYMPLA_BLOCKED_CATEGORY_LABELS.some(
-    (blocked) => key === blocked || key.includes(blocked)
-  );
+  return /\bonline\b|evento\s*virtual|virtual\b/.test(key);
 }
 
 /** @deprecated Preferir `!isSymplaBlockedCategory` — demais categorias passam. */
@@ -75,38 +49,17 @@ export function isSymplaAllowedCategory(symplaCategory: string | null | undefine
   return !isSymplaBlockedCategory(symplaCategory);
 }
 
-export function symplaTitleMatchesKeywordBlacklist(title: string): boolean {
-  const normalizedTitle = normalizeSymplaMatchText(title);
-  if (!normalizedTitle) return false;
-  for (const keyword of SYMPLA_TITLE_KEYWORD_BLACKLIST) {
-    if (normalizedTitle.includes(keyword)) return true;
-  }
+/** @deprecated Sem blacklist de título — sempre false. */
+export function symplaTitleMatchesKeywordBlacklist(_title: string): boolean {
   return false;
 }
 
-/** Motivo auditável para quarentena Mongo (`filterReason`), ex.: `blacklist:curso`. */
+/** Motivo auditável para quarentena Mongo (`filterReason`). Apenas eventos online. */
 export function symplaBlacklistFilterReason(event: NormalizedSymplaEvent): string | null {
   if (event.is_online) return 'blacklist:online';
 
-  const normalizedTitle = normalizeSymplaMatchText(event.title);
-  for (const keyword of SYMPLA_TITLE_KEYWORD_BLACKLIST) {
-    if (normalizedTitle.includes(keyword)) return `blacklist:${keyword}`;
-  }
-
   const key = symplaCategoryKey(event.sympla_category);
-  if (key) {
-    if (/\bonline\b|evento\s*virtual|virtual\b/.test(key)) return 'blacklist:online';
-    for (const fragment of SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS) {
-      if (key.includes(fragment)) return `blacklist:${fragment}`;
-    }
-    for (const blocked of SYMPLA_BLOCKED_CATEGORY_LABELS) {
-      if (key === blocked || key.includes(blocked)) {
-        if (blocked.includes('relig')) return 'blacklist:religiao';
-        if (blocked.includes('congresso')) return 'blacklist:congresso';
-        return 'blacklist:curso';
-      }
-    }
-  }
+  if (key && /\bonline\b|evento\s*virtual|virtual\b/.test(key)) return 'blacklist:online';
 
   return null;
 }
@@ -116,17 +69,15 @@ export function rejectSymplaEventForAppCuration(
 ): SymplaCurationRejectReason | null {
   const reason = symplaBlacklistFilterReason(event);
   if (!reason) return null;
-  if (reason === 'blacklist:online') return 'online_event';
-  if (reason.startsWith('blacklist:') && SYMPLA_TITLE_KEYWORD_BLACKLIST.some((k) => reason === `blacklist:${k}`)) {
-    return 'title_blacklist';
-  }
-  return 'blocked_sympla_category';
+  return 'online_event';
 }
 
-const DEFAULT_APP_CATEGORY = 'shows' as const;
-
-/** Reaplica `app_category` após curadoria; categoria Sympla desconhecida → festas/shows. */
+/** Reaplica `app_category` via classificador (Sympla + texto). */
 export function withAppCategoryFromSympla(event: NormalizedSymplaEvent): NormalizedSymplaEvent {
-  const app_category = mapSymplaCategoryToApp(event.sympla_category) ?? DEFAULT_APP_CATEGORY;
+  const app_category = classifyEventCategory({
+    title: event.title,
+    symplaCategory: event.sympla_category,
+    sourceCategory: event.app_category,
+  });
   return { ...event, app_category };
 }

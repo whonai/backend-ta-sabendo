@@ -25,20 +25,20 @@ const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent 
   ...overrides,
 });
 
-test('blacklist ignora acento em seminario', () => {
-  assert.equal(symplaTitleMatchesKeywordBlacklist('Grande Seminário de Vendas'), true);
+test('blacklist de título desativada', () => {
+  assert.equal(symplaTitleMatchesKeywordBlacklist('Grande Seminário de Vendas'), false);
 });
 
 test('aceita festa em categoria permitida', () => {
   assert.equal(rejectSymplaEventForAppCuration(base({})), null);
 });
 
-test('rejeita religiao e workshop', () => {
+test('aceita religiao e workshop presencial', () => {
   assert.equal(
     rejectSymplaEventForAppCuration(base({ sympla_category: 'Religião e Espiritualidade' })),
-    'blocked_sympla_category'
+    null
   );
-  assert.equal(rejectSymplaEventForAppCuration(base({ title: 'Workshop de Excel' })), 'title_blacklist');
+  assert.equal(rejectSymplaEventForAppCuration(base({ title: 'Workshop de Excel' })), null);
 });
 
 test('rejeita online', () => {

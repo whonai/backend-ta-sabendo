@@ -2,8 +2,8 @@ import { normalizeFlyerIaGeminiCategory } from '../src/services/eventExtractor/f
 
 describe('normalizeFlyerIaGeminiCategory', () => {
   it('maps cultura and gastronomia', () => {
-    expect(normalizeFlyerIaGeminiCategory('cultura')).toBe('teatro_arte');
+    expect(normalizeFlyerIaGeminiCategory('cultura')).toBe('cultura');
     expect(normalizeFlyerIaGeminiCategory('gastronomia')).toBe('barzinho');
-    expect(normalizeFlyerIaGeminiCategory('esportes')).toBe('ar_livre');
+    expect(normalizeFlyerIaGeminiCategory('esportes')).toBe('esporte');
   });
 });

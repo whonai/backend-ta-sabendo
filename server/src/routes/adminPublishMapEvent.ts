@@ -28,10 +28,11 @@ const DEFAULT_CREATOR = {
 const CATEGORY_VALUES: EventCategory[] = [
   'shows',
   'barzinho',
+  'cultura',
+  'esporte',
   'infantil',
-  'teatro_arte',
-  'ar_livre',
-  'espontaneo',
+  'espiritualidade',
+  'palestras',
 ];
 
 export type AdminPublishMapEventBody = {

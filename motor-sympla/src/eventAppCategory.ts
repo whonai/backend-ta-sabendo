@@ -1,27 +1,35 @@
+import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
+
 /**
  * Categorias públicas fixas do app (mapa + aba Eventos).
  */
 export type AppEventCategory =
   | 'shows'
   | 'barzinho'
+  | 'cultura'
+  | 'esporte'
   | 'infantil'
-  | 'teatro_arte'
-  | 'ar_livre';
+  | 'espiritualidade'
+  | 'palestras';
 
 export const APP_EVENT_CATEGORY_VALUES: readonly AppEventCategory[] = [
   'shows',
   'barzinho',
+  'cultura',
+  'esporte',
   'infantil',
-  'teatro_arte',
-  'ar_livre',
+  'espiritualidade',
+  'palestras',
 ] as const;
 
 export const APP_EVENT_CATEGORY_LABELS: Record<AppEventCategory, string> = {
   shows: 'Shows & Festas',
   barzinho: 'Barzinho',
+  cultura: 'Cultura',
+  esporte: 'Esporte',
   infantil: 'Infantil',
-  teatro_arte: 'Teatro & Arte',
-  ar_livre: 'Esporte & Ar Livre',
+  espiritualidade: 'Espiritualidade',
+  palestras: 'Palestras',
 };
 
 const LEGACY_CATEGORY_MAP: Record<string, AppEventCategory> = {
@@ -37,18 +45,25 @@ const LEGACY_CATEGORY_MAP: Record<string, AppEventCategory> = {
   gastronomico: 'barzinho',
   gastronomia: 'barzinho',
   infantil: 'infantil',
-  teatro_arte: 'teatro_arte',
-  teatro: 'teatro_arte',
-  teatro_standup: 'teatro_arte',
-  cultural: 'teatro_arte',
-  cultura: 'teatro_arte',
-  cultura_leitura: 'teatro_arte',
-  ar_livre: 'ar_livre',
-  futebol: 'ar_livre',
-  feiras: 'ar_livre',
-  lazer_esporte: 'ar_livre',
-  esportes: 'ar_livre',
-  esporte: 'ar_livre',
+  cultura: 'cultura',
+  teatro_arte: 'cultura',
+  teatro: 'cultura',
+  teatro_standup: 'cultura',
+  cultural: 'cultura',
+  cultura_leitura: 'cultura',
+  esporte: 'esporte',
+  ar_livre: 'esporte',
+  futebol: 'esporte',
+  feiras: 'esporte',
+  lazer_esporte: 'esporte',
+  esportes: 'esporte',
+  espiritualidade: 'espiritualidade',
+  religiao: 'espiritualidade',
+  religiao_espiritualidade: 'espiritualidade',
+  palestras: 'palestras',
+  congressos: 'palestras',
+  cursos: 'palestras',
+  workshops: 'palestras',
 };
 
 type ClassifyInput = {
@@ -70,26 +85,34 @@ function normalizeText(parts: (string | undefined | null)[]): string {
     .toLowerCase();
 }
 
+const ESPIRITUALIDADE_PATTERN =
+  /\b(candomble|umbanda|terreiro|axe religioso|axe\b|gira|xire|orixa|orixas|iemanja|lavagem de|toque de|missa|culto|louvor|gospel|vigilia|novena|procissao|padroeiro|encontro catolic|encontro evangelic|centro espirita|kardec|espirita|espiritismo|retiro espiritual|meditacao|holistico|budismo|templo|igreja|oracao|terco|batismo|eucaristia|juventude catolic|congresso de jovens|congresso evangelic|festa de santos|umbandista|macumba|quimbanda|nacao|prece|sacramento)\b/i;
+
+const PALESTRAS_PATTERN =
+  /\b(palestra|seminario|workshop|congresso|curso|mentoria|treinamento|capacitacao|talk\b|forum|simposio|oficina|masterclass|encontro de negocios|formacao)\b/i;
+
 const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
   {
     category: 'infantil',
     pattern:
       /\b(infantil|infanto|crianca|criancas|kids|baby|bebe|circo|palhaco|contacao de hist|familia|pequenos|teen)\b/i,
   },
+  { category: 'espiritualidade', pattern: ESPIRITUALIDADE_PATTERN },
+  { category: 'palestras', pattern: PALESTRAS_PATTERN },
   {
     category: 'barzinho',
     pattern:
       /\b(barzinho|bar\b|pub\b|boteco|acustico|voz e violao|happy hour|chopp|drinks?|cervejaria|gastronomia|gastronomic|comida e bebida|jantar)\b/i,
   },
   {
-    category: 'teatro_arte',
+    category: 'cultura',
     pattern:
-      /\b(teatro|espetaculo|stand[\s-]?up|comedia|cinema|cine|mostra|exposicao|museu|galeria|arte\b|pcd|cultural|leitura|musical\b|danca\b|ballet)\b/i,
+      /\b(teatro|espetaculo|stand[\s-]?up|comedia|cinema|cine|mostra|exposicao|museu|galeria|arte\b|pcd|cultural|leitura|musical\b|danca\b|ballet|literatura|poesia)\b/i,
   },
   {
-    category: 'ar_livre',
+    category: 'esporte',
     pattern:
-      /\b(corrida|trilha|feira livre|parque|yoga|esporte|futebol|campeonato|maratona|outdoor|ar livre|ciclismo|bike)\b/i,
+      /\b(corrida|trilha|feira livre|parque|yoga|esporte|futebol|campeonato|maratona|outdoor|ar livre|ciclismo|bike|treino|crossfit|natacao|surf|skate|basquete|volei)\b/i,
   },
   {
     category: 'shows',
@@ -115,8 +138,9 @@ export function normalizeAppEventCategory(raw: string | null | undefined): AppEv
 
 /** Classificação automática por categoria de origem + palavras-chave no texto. */
 export function classifyEventCategory(input: ClassifyInput): AppEventCategory {
+  const symplaMapped = mapSymplaCategoryToApp(input.symplaCategory);
   const fromSource = normalizeAppEventCategory(
-    input.rawCategory || input.sourceCategory || input.symplaCategory || ''
+    input.rawCategory || input.sourceCategory || symplaMapped || input.symplaCategory || ''
   );
 
   const text = normalizeText([

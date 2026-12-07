@@ -21,6 +21,7 @@ Na raiz do repo: `npm run indexes:ensure` — ou `cd server && npm run indexes:e
 
 - `users`: `isActive + createdAt` (desc), `createdAt` (desc)
 - `events` (parcial status público): `municipalityIbgeId + date + startTime`, `citySlug + date + startTime`; também `location 2dsphere`
+- `events`: `citySlug + status + category + date` — filtro por chip de categoria na listagem
 - `event_participations`: `eventId + userId + kind` (único), `eventId + userId` (único parcial `going`), `eventId + kind + createdAt`, `userId + eventId`
 - `events`: `goingCount` (desc) parcial `goingCount > 0` — aba admin Presenças confirmadas
 - `events`: `startDate` (desc) + `status` parcial (públicos com `startDate`) — candidatos “tá rolando?”

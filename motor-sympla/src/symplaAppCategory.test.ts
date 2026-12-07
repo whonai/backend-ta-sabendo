@@ -7,11 +7,12 @@ test('mapSymplaCategoryToApp festas e shows', () => {
 });
 
 test('mapSymplaCategoryToApp teatro e stand up', () => {
-  assert.equal(mapSymplaCategoryToApp('Teatros e Espetáculos'), 'teatro_arte');
-  assert.equal(mapSymplaCategoryToApp('Stand Up Comedy'), 'teatro_arte');
+  assert.equal(mapSymplaCategoryToApp('Teatros e Espetáculos'), 'cultura');
+  assert.equal(mapSymplaCategoryToApp('Stand Up Comedy'), 'cultura');
 });
 
-test('mapSymplaCategoryToApp bloqueadas não mapeiam', () => {
-  assert.equal(mapSymplaCategoryToApp('Cursos e Workshops'), null);
-  assert.equal(mapSymplaCategoryToApp('Religião e Espiritualidade'), null);
+test('mapSymplaCategoryToApp religiao e workshops', () => {
+  assert.equal(mapSymplaCategoryToApp('Cursos e Workshops'), 'palestras');
+  assert.equal(mapSymplaCategoryToApp('Religião e Espiritualidade'), 'espiritualidade');
+  assert.equal(mapSymplaCategoryToApp('Congressos e Palestras'), 'palestras');
 });
