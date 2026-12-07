@@ -2,7 +2,14 @@ import { Router } from 'express';
 import EventModel from '../models/event';
 import { reprocessSymplaPendingLocation } from '../services/events/reprocessSymplaPendingLocation';
 import { migrateEventNormalization } from '../services/events/migrateEventNormalization';
-import { PUBLIC_EVENT_STATUS_FILTER } from '../utils/publicEvents';
+import {
+  buildPublicEventsMotorByCityMatch,
+  canonicalMotorCityGroupKey,
+} from '../services/events/publicEventsListFilter';
+import {
+  resolveMunicipalityByCitySlug,
+  resolveMunicipalityById,
+} from '../services/geo/municipalityResolver';
 
 const router = Router();
 
@@ -21,14 +28,14 @@ export type AdminEventsByCityRow = {
 };
 
 router.get('/events/by-city', async (_req, res) => {
-  /** Mesmo critério do mapa/listas públicas — não só `published` literal no Mongo. */
+  /** Mesmo critério de GET /events (status público + horizonte de datas). */
   const rows = await EventModel.aggregate<{
     _id: string;
     published: number;
     municipalityName?: string;
     municipalityUf?: string;
   }>([
-    { $match: PUBLIC_EVENT_STATUS_FILTER },
+    { $match: buildPublicEventsMotorByCityMatch() },
     {
       $addFields: {
         groupCityKey: {
@@ -56,12 +63,49 @@ router.get('/events/by-city', async (_req, res) => {
     { $sort: { published: -1, _id: 1 } },
   ]);
 
-  const cities: AdminEventsByCityRow[] = rows.map((row) => ({
-    citySlug: row._id,
-    municipalityName: String(row.municipalityName || '').trim() || row._id.replace(/-/g, ' '),
-    municipalityUf: String(row.municipalityUf || '').trim(),
-    published: row.published,
-  }));
+  const merged = new Map<
+    string,
+    { published: number; municipalityName: string; municipalityUf: string }
+  >();
+
+  for (const row of rows) {
+    const key = canonicalMotorCityGroupKey(
+      row._id,
+      row.municipalityName,
+      row.municipalityUf
+    );
+    const prev = merged.get(key);
+    const name = String(row.municipalityName || '').trim();
+    const uf = String(row.municipalityUf || '').trim();
+    const labelFields =
+      resolveMunicipalityByCitySlug(key) ?? resolveMunicipalityById(row._id);
+    const municipalityName =
+      labelFields?.municipalityName ||
+      name ||
+      key.replace(/-/g, ' ');
+    const municipalityUf = labelFields?.municipalityUf || uf;
+
+    if (prev) {
+      prev.published += row.published;
+      if (!prev.municipalityName && municipalityName) prev.municipalityName = municipalityName;
+      if (!prev.municipalityUf && municipalityUf) prev.municipalityUf = municipalityUf;
+    } else {
+      merged.set(key, {
+        published: row.published,
+        municipalityName,
+        municipalityUf,
+      });
+    }
+  }
+
+  const cities: AdminEventsByCityRow[] = [...merged.entries()]
+    .map(([citySlug, meta]) => ({
+      citySlug,
+      municipalityName: meta.municipalityName,
+      municipalityUf: meta.municipalityUf,
+      published: meta.published,
+    }))
+    .sort((a, b) => b.published - a.published || a.citySlug.localeCompare(b.citySlug));
 
   res.json({ cities, totalPublished: cities.reduce((sum, c) => sum + c.published, 0) });
 });

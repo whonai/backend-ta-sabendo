@@ -45,6 +45,9 @@ prisma/*.db-journal
 # Teste local Atlas (preencha URI com senha só na sua máquina)
 server/scripts/testAtlasMongo.local.ts
 
+# Reset local de eventos (JSONL de backup)
+server/backups/
+
 # Instagram pipeline (sessão + mídia baixada)
 server/data/*
 !server/data/municipios-br.min.json

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { MUNICIPALITIES_DATA_FILE } from '../../constants/municipality';
+import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 
 export type MunicipalityCatalogEntry = {
   id: string;
@@ -81,6 +82,18 @@ export function resolveMunicipalityById(ibgeId: string): MunicipalityFields | nu
   const rows = loadCatalog();
   const found = rows.find((r) => r.id === ibgeId);
   return found ? municipalityFieldsFromCatalogEntry(found) : null;
+}
+
+export function resolveMunicipalityByCitySlug(citySlug: string): MunicipalityFields | null {
+  const slug = citySlug.trim().toLowerCase();
+  if (!slug) return null;
+  const rows = loadCatalog();
+  for (const row of rows) {
+    if (municipalityToCitySlug(row.name, row.uf) === slug) {
+      return municipalityFieldsFromCatalogEntry(row);
+    }
+  }
+  return null;
 }
 
 /**

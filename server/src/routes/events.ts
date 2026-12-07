@@ -24,7 +24,6 @@ import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import VenueModel from '../models/venue';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
-import { parseEventsListQuery } from '../services/events/eventsListQuery';
 import { mapPublicEventsList } from '../services/events/mapPublicEventsList';
 import {
   buildPublicEventsListCacheKey,
@@ -33,10 +32,7 @@ import {
   setPublicEventsListCache,
 } from '../services/events/publicEventsListCache';
 import { PUBLIC_EVENTS_LIST_SELECT } from '../services/events/publicEventsListFields';
-import {
-  applyPublicEventsDateHorizon,
-  parsePublicEventsPagination,
-} from '../services/events/publicEventsListPagination';
+import { parsePublicEventsListRequest } from '../services/events/publicEventsListFilter';
 
 const router = Router();
 
@@ -110,17 +106,14 @@ router.get('/', async (req, res) => {
     return;
   }
 
-  const { filter, scope } = parseEventsListQuery(query);
-  applyPublicEventsDateHorizon(filter, query);
-  const { page, limit, skip } = parsePublicEventsPagination(query);
-
-  const mongoFilter = { ...filter, ...PUBLIC_EVENT_STATUS_FILTER };
+  const { filter: mongoFilter, scope, pagination } = parsePublicEventsListRequest(query);
+  const { page, limit, skip } = pagination;
 
   const [total, rows] = await Promise.all([
     EventModel.countDocuments(mongoFilter),
     EventModel.find(mongoFilter)
       .select(PUBLIC_EVENTS_LIST_SELECT)
-      .sort({ date: 1, startTime: 1 })
+      .sort({ date: 1, startTime: 1, id: 1 })
       .skip(skip)
       .limit(limit)
       .lean(),

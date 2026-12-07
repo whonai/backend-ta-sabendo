@@ -1,4 +1,4 @@
-import { connectDb, disconnectDb } from '../db';
+import { connectMongoForScript, disconnectMongoForScript } from './mongoScriptConnect';
 import { runSymplaMotorCollectBatch } from '../services/motor/runSymplaMotorCollect';
 import {
   finalizeSymplaScraperRunReport,
@@ -10,7 +10,7 @@ async function main(): Promise<void> {
   const trigger = resolveSymplaScraperTrigger(process.env);
   const ghEvent = process.env.GITHUB_EVENT_NAME?.trim() || '(none)';
   console.log(`[collect:sympla] relatorio trigger=${trigger} GITHUB_EVENT_NAME=${ghEvent}`);
-  await connectDb(5, { quiet: true, skipBootMaintenance: true });
+  await connectMongoForScript();
   try {
     const batch = await runSymplaMotorCollectBatch(process.env);
 
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
       process.exitCode = 2;
     }
   } finally {
-    await disconnectDb();
+    await disconnectMongoForScript();
   }
 }
 
@@ -47,5 +47,5 @@ main()
   })
   .catch((err: unknown) => {
     console.error('[collect:sympla] erro:', err);
-    void disconnectDb().finally(() => process.exit(1));
+    void disconnectMongoForScript().finally(() => process.exit(1));
   });
