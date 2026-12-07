@@ -43,7 +43,7 @@ test('symplaEventToEventsCollectionDoc produz documento enxuto', () => {
   assert.equal('dayLabel' in doc, false);
   assert.equal('external_id' in doc, false);
   assert.equal(doc.status, 'published');
-  assert.equal(doc.geoPrecision, undefined);
+  assert.equal(doc.geoPrecision, 'exact');
 });
 
 test('symplaEventToEventsCollectionDoc grava geoPrecision exact', () => {

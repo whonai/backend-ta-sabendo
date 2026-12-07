@@ -7,8 +7,8 @@ test('mapSymplaCategoryToApp festas e shows', () => {
 });
 
 test('mapSymplaCategoryToApp teatro e stand up', () => {
-  assert.equal(mapSymplaCategoryToApp('Teatros e Espetáculos'), 'teatro_standup');
-  assert.equal(mapSymplaCategoryToApp('Stand Up Comedy'), 'teatro_standup');
+  assert.equal(mapSymplaCategoryToApp('Teatros e Espetáculos'), 'teatro_arte');
+  assert.equal(mapSymplaCategoryToApp('Stand Up Comedy'), 'teatro_arte');
 });
 
 test('mapSymplaCategoryToApp bloqueadas não mapeiam', () => {

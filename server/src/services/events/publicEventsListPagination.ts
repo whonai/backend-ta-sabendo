@@ -28,14 +28,45 @@ export function parsePublicEventsPagination(
   return { page, limit, skip: (page - 1) * limit };
 }
 
-/** Reduz scan no Mongo — só programação recente/futura quando não há filtro de dia explícito. */
+function appendMongoAnd(filter: Record<string, unknown>, clause: Record<string, unknown>): void {
+  const prev = filter.$and;
+  if (Array.isArray(prev)) {
+    prev.push(clause);
+    return;
+  }
+  filter.$and = [clause];
+}
+
+/**
+ * Reduz scan no Mongo — só programação recente/futura quando não há filtro de dia explícito.
+ * Sympla/ingestão guarda `startDate` (Date) e faz $unset de `date` (legado) — o horizonte precisa dos dois.
+ */
 export function applyPublicEventsDateHorizon(
   filter: Record<string, unknown>,
   query: Record<string, string | undefined>
 ): void {
-  if (query.date) return;
+  if (query.date) {
+    const ymd = query.date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return;
+    delete filter.date;
+    const dayStart = new Date(`${ymd}T00:00:00-03:00`);
+    const dayEnd = new Date(`${ymd}T23:59:59.999-03:00`);
+    appendMongoAnd(filter, {
+      $or: [{ date: ymd }, { startDate: { $gte: dayStart, $lte: dayEnd } }],
+    });
+    return;
+  }
+
   const today = formatYmdInBahia();
   const minDate = addDaysToYmd(today, -1);
   const maxDate = addDaysToYmd(today, PUBLIC_EVENTS_TAB_HORIZON_DAYS);
-  filter.date = { $gte: minDate, $lte: maxDate };
+  const minStart = new Date(`${minDate}T00:00:00-03:00`);
+  const maxStart = new Date(`${maxDate}T23:59:59.999-03:00`);
+
+  appendMongoAnd(filter, {
+    $or: [
+      { date: { $gte: minDate, $lte: maxDate } },
+      { startDate: { $gte: minStart, $lte: maxStart } },
+    ],
+  });
 }
