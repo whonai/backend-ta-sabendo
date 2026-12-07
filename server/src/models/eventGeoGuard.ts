@@ -1,5 +1,6 @@
 import type mongoose from 'mongoose';
 import { syncEventLocationGeoJson } from '@ta-rolando/motor-sympla';
+import { PUBLIC_EVENTS_PARTIAL_FILTER } from '../utils/publicEvents';
 
 function guardPlainObject(doc: Record<string, unknown> | null | undefined): void {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return;
@@ -42,4 +43,22 @@ export function attachEventGeoGuard(schema: mongoose.Schema): void {
   schema.index({ status: 1, date: 1 }, { name: 'events_status_date' });
   schema.index({ status: 1, startDate: 1 }, { name: 'events_status_startDate' });
   schema.index({ status: 1, category: 1, date: 1 }, { name: 'events_status_category_date' });
+
+  /** `find(municipalityIbgeId + date + status público).sort({ date: 1, startTime: 1 })` */
+  schema.index(
+    { municipalityIbgeId: 1, date: 1, startTime: 1 },
+    {
+      name: 'events_public_municipality_date_startTime',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    }
+  );
+
+  /** `find(citySlug + date + status público).sort({ date: 1, startTime: 1 })` */
+  schema.index(
+    { citySlug: 1, date: 1, startTime: 1 },
+    {
+      name: 'events_public_citySlug_date_startTime',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    }
+  );
 }

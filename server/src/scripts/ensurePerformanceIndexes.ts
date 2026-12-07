@@ -18,6 +18,7 @@ async function main(): Promise<void> {
   console.log('[indexes] Conectado ao MongoDB');
 
   UserModel.schema.index({ createdAt: -1 }, { name: 'users_created_at_desc' });
+  UserModel.schema.index({ isActive: 1, createdAt: -1 }, { name: 'users_active_createdAt_desc' });
 
   EventParticipationModel.schema.index(
     { eventId: 1, userId: 1 },

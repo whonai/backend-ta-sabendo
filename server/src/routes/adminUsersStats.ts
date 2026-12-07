@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import UserModel from '../models/user';
+import { ADMIN_ACTIVE_USERS_FILTER } from '../services/users/adminActiveUsersFilter';
 
 const router = Router();
 
@@ -44,11 +45,13 @@ router.get('/users/stats', async (req, res) => {
   const { page, limit, skip } = parsePageLimit(query);
   const since = new Date(Date.now() - SEVEN_DAYS_MS);
 
+  const activeFilter = ADMIN_ACTIVE_USERS_FILTER;
+
   const [total, newLast7Days, rows] = await Promise.all([
-    UserModel.countDocuments({}),
-    UserModel.countDocuments({ createdAt: { $gte: since } }),
-    UserModel.find({})
-      .select('id email name createdAt')
+    UserModel.countDocuments(activeFilter),
+    UserModel.countDocuments({ ...activeFilter, createdAt: { $gte: since } }),
+    UserModel.find(activeFilter)
+      .select('id email name createdAt isActive')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)

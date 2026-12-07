@@ -18,14 +18,33 @@ cd server && npm run indexes:ensure
 
 Índices relevantes (ver também `models/eventGeoGuard.ts`, `models/user.ts`):
 
-- `users.createdAt` (desc)
-- `events`: `status + municipalityIbgeId + date`, `status + citySlug + date`, `location 2dsphere`
+- `users`: `isActive + createdAt` (desc), `createdAt` (desc)
+- `events` (parcial status público): `municipalityIbgeId + date + startTime`, `citySlug + date + startTime`; também `location 2dsphere`
 - `event_participations`: `eventId + userId`
 
 ### Shell mongo (referência)
 
 ```javascript
 db.users.createIndex({ createdAt: -1 }, { name: "users_created_at_desc" });
+db.users.createIndex({ isActive: 1, createdAt: -1 }, { name: "users_active_createdAt_desc" });
+db.events.createIndex(
+  { municipalityIbgeId: 1, date: 1, startTime: 1 },
+  {
+    name: "events_public_municipality_date_startTime",
+    partialFilterExpression: {
+      status: { $nin: ["pending", "rejected", "pending_location", "filtered_out"] },
+    },
+  }
+);
+db.events.createIndex(
+  { citySlug: 1, date: 1, startTime: 1 },
+  {
+    name: "events_public_citySlug_date_startTime",
+    partialFilterExpression: {
+      status: { $nin: ["pending", "rejected", "pending_location", "filtered_out"] },
+    },
+  }
+);
 db.eventparticipations.createIndex({ eventId: 1, userId: 1 }, { name: "participation_event_user" });
 ```
 

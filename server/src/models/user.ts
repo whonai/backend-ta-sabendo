@@ -10,6 +10,8 @@ const UserSchema = new mongoose.Schema(
     name: String,
     avatarUrl: String,
     isAdmin: Boolean,
+    /** Conta ativa (admin); legado sem campo = ativo. */
+    isActive: { type: Boolean, default: true },
     role: String,
     reputationLevel: String,
     trustworthinessScore: Number,
@@ -18,6 +20,7 @@ const UserSchema = new mongoose.Schema(
 );
 
 UserSchema.index({ createdAt: -1 }, { name: 'users_created_at_desc' });
+UserSchema.index({ isActive: 1, createdAt: -1 }, { name: 'users_active_createdAt_desc' });
 
 const UserModel = mongoose.model('User', UserSchema);
 export default UserModel;
