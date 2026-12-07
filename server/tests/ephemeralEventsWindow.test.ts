@@ -7,7 +7,7 @@ function baseEvent(overrides: Partial<AppEvent>): AppEvent {
     id: 'user-event-1',
     title: 'Festa',
     description: '',
-    category: 'festas',
+    category: 'shows',
     venueName: 'Local',
     address: '',
     neighborhood: 'Centro',

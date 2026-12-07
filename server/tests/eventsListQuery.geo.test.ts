@@ -1,7 +1,3 @@
-jest.mock('@ta-rolando/motor-sympla', () => ({
-  INGEST_GEO_MAX_RADIUS_KM: 45,
-}));
-
 import { parseEventsListQuery } from '../src/services/events/eventsListQuery';
 
 describe('parseEventsListQuery geo guard', () => {
