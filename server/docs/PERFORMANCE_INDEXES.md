@@ -32,7 +32,12 @@ db.events.createIndex(
   {
     name: "events_public_municipality_date_startTime",
     partialFilterExpression: {
-      status: { $nin: ["pending", "rejected", "pending_location", "filtered_out"] },
+      status: {
+        $in: [
+          "published", "unconfirmed", "confirmed", "high_confidence",
+          "disputed", "closed", "active", "live",
+        ],
+      },
     },
   }
 );
@@ -41,7 +46,12 @@ db.events.createIndex(
   {
     name: "events_public_citySlug_date_startTime",
     partialFilterExpression: {
-      status: { $nin: ["pending", "rejected", "pending_location", "filtered_out"] },
+      status: {
+        $in: [
+          "published", "unconfirmed", "confirmed", "high_confidence",
+          "disputed", "closed", "active", "live",
+        ],
+      },
     },
   }
 );

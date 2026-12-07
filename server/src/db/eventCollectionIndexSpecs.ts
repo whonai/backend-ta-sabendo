@@ -1,0 +1,49 @@
+import type { CreateIndexesOptions, IndexSpecification } from 'mongodb';
+import { PUBLIC_EVENTS_PARTIAL_FILTER } from '../utils/publicEvents';
+
+export type MongoIndexSpec = {
+  key: IndexSpecification;
+  options: CreateIndexesOptions;
+};
+
+/** Espelha `attachEventGeoGuard` — sem importar `@ta-rolando/motor-sympla` (ESM). */
+export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
+  {
+    key: { location: '2dsphere' },
+    options: { name: 'events_location_2dsphere', sparse: true },
+  },
+  {
+    key: { status: 1, citySlug: 1, date: 1 },
+    options: { name: 'events_status_citySlug_date' },
+  },
+  {
+    key: { status: 1, municipalityIbgeId: 1, date: 1 },
+    options: { name: 'events_status_municipality_date' },
+  },
+  {
+    key: { status: 1, date: 1 },
+    options: { name: 'events_status_date' },
+  },
+  {
+    key: { status: 1, startDate: 1 },
+    options: { name: 'events_status_startDate' },
+  },
+  {
+    key: { status: 1, category: 1, date: 1 },
+    options: { name: 'events_status_category_date' },
+  },
+  {
+    key: { municipalityIbgeId: 1, date: 1, startTime: 1 },
+    options: {
+      name: 'events_public_municipality_date_startTime',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    },
+  },
+  {
+    key: { citySlug: 1, date: 1, startTime: 1 },
+    options: {
+      name: 'events_public_citySlug_date_startTime',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    },
+  },
+];

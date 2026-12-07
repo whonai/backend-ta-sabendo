@@ -21,4 +21,9 @@ describe('utils/publicEvents', () => {
       expect.arrayContaining(['pending', 'rejected'])
     );
   });
+
+  it('status públicos conhecidos estão na allowlist do índice parcial', () => {
+    expect(isPublicEventStatus('published')).toBe(true);
+    expect(isPublicEventStatus('pending')).toBe(false);
+  });
 });

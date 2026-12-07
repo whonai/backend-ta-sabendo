@@ -5,6 +5,18 @@ const PUBLIC_EVENT_STATUS_EXCLUDED = [
   'filtered_out',
 ] as const;
 
+/** Allowlist para índice parcial no Mongo (`$nin` não é suportado no partialFilterExpression). */
+export const PUBLIC_EVENT_STATUS_INCLUDED = [
+  'published',
+  'unconfirmed',
+  'confirmed',
+  'high_confidence',
+  'disputed',
+  'closed',
+  'active',
+  'live',
+] as const;
+
 /** Eventos visíveis no app público (mapa, pulse, listagens). */
 export const PUBLIC_EVENT_STATUS_FILTER = {
   status: {
@@ -12,9 +24,9 @@ export const PUBLIC_EVENT_STATUS_FILTER = {
   },
 };
 
-/** Índices parciais alinhados ao `GET /api/events`. */
+/** Índices parciais — subset indexado do filtro público (`$in` only). */
 export const PUBLIC_EVENTS_PARTIAL_FILTER = {
-  status: { $nin: [...PUBLIC_EVENT_STATUS_EXCLUDED] },
+  status: { $in: [...PUBLIC_EVENT_STATUS_INCLUDED] },
 } as const;
 
 export function isPublicEventStatus(status: string | undefined): boolean {
