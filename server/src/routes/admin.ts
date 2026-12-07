@@ -7,6 +7,7 @@ import adminInstagramRouter from './adminInstagram';
 import adminMotorSymplaRouter from './adminMotorSympla';
 import adminFlyerIaRouter from './adminFlyerIa';
 import adminEventsMotorRouter from './adminEventsMotor';
+import adminUsersStatsRouter from './adminUsersStats';
 import adminVenuesRouter from './adminVenues';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';
@@ -24,6 +25,7 @@ router.use(requireAdmin);
 router.use(adminVenuesRouter);
 /** Rotas literais (/events/stats, /events/by-city) antes do Instagram GET /events/:id */
 router.use(adminEventsMotorRouter);
+router.use(adminUsersStatsRouter);
 router.use(adminFlyerIaRouter);
 router.use(adminMotorSymplaRouter);
 router.use(adminInstagramRouter);
