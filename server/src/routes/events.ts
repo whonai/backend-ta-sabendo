@@ -9,22 +9,16 @@ import {
   addParticipationOnce,
   applyUserFlagsToEvent,
   getUserEngagementFlags,
-  syncEventEngagementToDocument,
+  toggleGoingParticipation,
   toggleParticipation,
 } from '../services/eventEngagement';
-import { isPublicEventStatus, PUBLIC_EVENT_STATUS_FILTER } from '../utils/publicEvents';
-import {
-  filterEventsForPublicListing,
-  isEphemeralEvent,
-  sanitizeEventAttendeesForApi,
-  shouldHideEphemeralFromPublicLists,
-} from '../utils/ephemeralEvents';
-import { isInLiveConfirmationWindow } from '../utils/eventSchedule';
+import { mapPublicEventsList } from '../services/events/mapPublicEventsList';
+import { isPublicEventStatus } from '../utils/publicEvents';
+import { sanitizeEventAttendeesForApi, shouldHideEphemeralFromPublicLists } from '../utils/ephemeralEvents';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import VenueModel from '../models/venue';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
-import { mapPublicEventsList } from '../services/events/mapPublicEventsList';
 import {
   buildPublicEventsListCacheKey,
   getPublicEventsListCache,
@@ -33,6 +27,10 @@ import {
 } from '../services/events/publicEventsListCache';
 import { PUBLIC_EVENTS_LIST_SELECT } from '../services/events/publicEventsListFields';
 import { parsePublicEventsListRequest } from '../services/events/publicEventsListFilter';
+import {
+  listLiveConfirmationCandidates,
+  parseLiveConfirmationCandidatesQuery,
+} from '../services/events/liveConfirmationCandidates';
 
 const router = Router();
 
@@ -44,7 +42,6 @@ const DEFAULT_CREATOR = {
 };
 
 async function findEventMapped(id: string, userId: string | null): Promise<AppEvent | null> {
-  await syncEventEngagementToDocument(id);
   const raw = await EventModel.findOne({ id }).lean();
   if (!raw) return null;
   const event = toAppEvent(raw as Record<string, unknown>);
@@ -69,31 +66,13 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
   return toAppEvent(persisted) as AppEvent;
 }
 
-async function mapEventList(rows: Record<string, unknown>[], userId: string | null): Promise<AppEvent[]> {
-  const ids = rows.map(r => String(r.id));
-  await Promise.all(ids.map(id => syncEventEngagementToDocument(id)));
-  const refreshed = await EventModel.find({ id: { $in: ids } }).lean();
-  const events = refreshed.map(r => toAppEvent(r as Record<string, unknown>));
-  const mapped = !userId
-    ? events
-    : await Promise.all(
-        events.map(async ev => {
-          const flags = await getUserEngagementFlags(ev.id, userId);
-          return applyUserFlagsToEvent(ev, flags);
-        })
-      );
-  return filterEventsForPublicListing(mapped);
-}
-
 router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
-  const now = new Date();
-  const rows = await EventModel.find(PUBLIC_EVENT_STATUS_FILTER).lean();
   const userId = getRequestUserId(req);
-  const events = await mapEventList(rows as Record<string, unknown>[], userId);
-  const candidates = events.filter(
-    e => isEphemeralEvent(e) && isInLiveConfirmationWindow(e, now)
+  const pagination = parseLiveConfirmationCandidatesQuery(
+    req.query as Record<string, string | undefined>
   );
-  res.json(candidates.map(sanitizeEventAttendeesForApi));
+  const payload = await listLiveConfirmationCandidates(userId, pagination);
+  res.json(payload);
 });
 
 router.get('/', async (req, res) => {
@@ -215,13 +194,39 @@ router.post('/', async (req, res) => {
 router.post('/:id/rsvp', requireAuth, async (req, res) => {
   const userId = getRequestUserId(req)!;
   const type = req.body?.type === 'interested' ? 'interested' : 'going';
-  const exists = await EventModel.findOne({ id: req.params.id }).lean();
+  const exists = await EventModel.findOne({ id: req.params.id }).select('id').lean();
   if (!exists) return res.status(404).json({ message: 'Evento não encontrado' });
 
-  await toggleParticipation(req.params.id, userId, type);
+  const toggle =
+    type === 'going'
+      ? await toggleGoingParticipation(req.params.id, userId)
+      : await toggleParticipation(req.params.id, userId, type);
   const ev = await findEventMapped(req.params.id, userId);
   if (!ev) return res.status(404).json({ message: 'Evento não encontrado' });
-  res.json({ success: true, event: ev });
+  res.json({
+    success: true,
+    active: toggle.active,
+    goingCount: toggle.counts.goingCount,
+    interestedCount: toggle.counts.interestedCount,
+    event: ev,
+  });
+});
+
+router.put('/:id/going', requireAuth, async (req, res) => {
+  const userId = getRequestUserId(req)!;
+  const exists = await EventModel.findOne({ id: req.params.id }).select('id').lean();
+  if (!exists) return res.status(404).json({ message: 'Evento não encontrado' });
+
+  const toggle = await toggleGoingParticipation(req.params.id, userId);
+  const ev = await findEventMapped(req.params.id, userId);
+  if (!ev) return res.status(404).json({ message: 'Evento não encontrado' });
+  res.json({
+    success: true,
+    active: toggle.active,
+    goingCount: toggle.counts.goingCount,
+    hasUserRsvpGoing: toggle.active,
+    event: ev,
+  });
 });
 
 router.post('/:id/check-in', requireAuth, async (req, res) => {

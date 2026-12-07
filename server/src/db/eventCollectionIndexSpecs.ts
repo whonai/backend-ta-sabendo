@@ -46,4 +46,21 @@ export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
       partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
     },
   },
+  {
+    key: { goingCount: -1, date: -1 },
+    options: {
+      name: 'events_goingCount_desc_date',
+      partialFilterExpression: { goingCount: { $gt: 0 } },
+    },
+  },
+  {
+    key: { startDate: -1, status: 1 },
+    options: {
+      name: 'events_live_confirmation_startDate_status',
+      partialFilterExpression: {
+        ...PUBLIC_EVENTS_PARTIAL_FILTER,
+        startDate: { $exists: true },
+      },
+    },
+  },
 ];

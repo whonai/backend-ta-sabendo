@@ -10,6 +10,7 @@ import adminEventsMotorRouter from './adminEventsMotor';
 import adminUsersStatsRouter from './adminUsersStats';
 import adminPublishMapEventRouter from './adminPublishMapEvent';
 import adminVenuesRouter from './adminVenues';
+import adminEventParticipantsRouter from './adminEventParticipants';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';
 import {
@@ -24,7 +25,8 @@ const router = Router();
 router.use(requireAdmin);
 
 router.use(adminVenuesRouter);
-/** Rotas literais (/events/stats, /events/by-city) antes do Instagram GET /events/:id */
+/** Rotas literais (/events/stats, /events/confirmed-attendance) antes de /events/:id */
+router.use(adminEventParticipantsRouter);
 router.use(adminEventsMotorRouter);
 router.use(adminUsersStatsRouter);
 router.use(adminPublishMapEventRouter);

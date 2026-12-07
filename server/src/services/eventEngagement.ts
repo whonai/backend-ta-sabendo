@@ -2,6 +2,11 @@ import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
 import EventParticipationModel, { ParticipationKind } from '../models/eventParticipation';
 import { AppEvent, EventStatus } from '../types';
+import {
+  countFieldForParticipationKind,
+  engagementCountsFromDoc,
+} from './eventEngagementCounters';
+import { invalidatePublicEventsListCache } from './events/publicEventsListCache';
 
 export type EngagementCounts = {
   confirmationsCount: number;
@@ -16,6 +21,11 @@ export type UserEngagementFlags = {
   hasUserRsvpGoing?: boolean;
   hasUserRsvpInterested?: boolean;
   hasUserCheckedIn?: boolean;
+};
+
+export type ParticipationToggleResult = {
+  active: boolean;
+  counts: EngagementCounts;
 };
 
 function deriveStatus(event: AppEvent, counts: EngagementCounts): EventStatus {
@@ -94,7 +104,9 @@ export async function getUserEngagementFlagsForEvents(
   const rows = await EventParticipationModel.find({
     eventId: { $in: eventIds },
     userId,
-  }).lean();
+  })
+    .select('eventId kind')
+    .lean();
 
   const kindsByEventId = new Map<string, Set<ParticipationKind>>();
   for (const id of eventIds) {
@@ -142,34 +154,103 @@ export async function syncEventEngagementToDocument(eventId: string): Promise<Ap
 
 const TOGGLE_KINDS: ParticipationKind[] = ['going', 'interested'];
 
+const ENGAGEMENT_COUNT_FIELDS =
+  'confirmationsCount goingCount interestedCount currentAttendees disputesCount';
+
+async function loadEngagementCounts(eventId: string): Promise<EngagementCounts> {
+  const raw = await EventModel.findOne({ id: eventId })
+    .select(ENGAGEMENT_COUNT_FIELDS)
+    .lean();
+  return engagementCountsFromDoc(raw as Record<string, unknown> | null);
+}
+
+async function applyAtomicEngagementDelta(
+  eventId: string,
+  kind: ParticipationKind,
+  delta: 1 | -1
+): Promise<void> {
+  const field = countFieldForParticipationKind(kind);
+  const now = new Date().toISOString();
+
+  if (delta > 0) {
+    await EventModel.updateOne({ id: eventId }, { $inc: { [field]: 1 }, $set: { updatedAt: now } });
+  } else {
+    await EventModel.updateOne({ id: eventId }, { $inc: { [field]: -1 }, $set: { updatedAt: now } });
+    await EventModel.updateOne(
+      { id: eventId, [field]: { $lt: 0 } },
+      { $set: { [field]: 0, updatedAt: now } }
+    );
+  }
+
+  if (kind === 'confirm' || kind === 'dispute') {
+    await refreshEventStatusFromDenormalizedCounts(eventId);
+  } else if (kind === 'going') {
+    await EventModel.updateOne({ id: eventId }, { $inc: { reliabilityScore: delta } });
+    await EventModel.updateOne(
+      { id: eventId, reliabilityScore: { $lt: 0 } },
+      { $set: { reliabilityScore: 0 } }
+    );
+    await EventModel.updateOne(
+      { id: eventId, reliabilityScore: { $gt: 99 } },
+      { $set: { reliabilityScore: 99 } }
+    );
+  }
+}
+
+async function refreshEventStatusFromDenormalizedCounts(eventId: string): Promise<void> {
+  const raw = await EventModel.findOne({ id: eventId }).lean();
+  if (!raw) return;
+
+  const rawEvent = raw as unknown as AppEvent;
+  const counts = engagementCountsFromDoc(raw as Record<string, unknown>);
+  const base = Number(rawEvent.reliabilityScore) || 50;
+  const status = deriveStatus(rawEvent, counts);
+  const reliabilityScore = deriveReliabilityScore(counts, Math.min(base, 55));
+  const now = new Date().toISOString();
+
+  await EventModel.updateOne(
+    { id: eventId },
+    { $set: { status, reliabilityScore, updatedAt: now } }
+  );
+}
+
 export async function setParticipation(
   eventId: string,
   userId: string,
   kind: ParticipationKind,
   active: boolean
-): Promise<EngagementCounts> {
+): Promise<ParticipationToggleResult> {
   const filter = { eventId, userId, kind };
+  let changed = false;
 
   if (active) {
-    await EventParticipationModel.updateOne(
-      filter,
-      {
-        $setOnInsert: {
+    const existing = await EventParticipationModel.findOne(filter).select('_id').lean();
+    if (!existing) {
+      try {
+        await EventParticipationModel.create({
           id: uuidv4(),
           eventId,
           userId,
           kind,
           createdAt: new Date().toISOString(),
-        },
-      },
-      { upsert: true }
-    );
+        });
+        changed = true;
+      } catch (err: unknown) {
+        const code = (err as { code?: number })?.code;
+        if (code !== 11000) throw err;
+      }
+    }
   } else {
-    await EventParticipationModel.deleteOne(filter);
+    const result = await EventParticipationModel.deleteOne(filter);
+    changed = result.deletedCount > 0;
   }
 
-  await syncEventEngagementToDocument(eventId);
-  return countEngagement(eventId);
+  if (changed) {
+    await applyAtomicEngagementDelta(eventId, kind, active ? 1 : -1);
+    invalidatePublicEventsListCache();
+  }
+
+  return { active, counts: await loadEngagementCounts(eventId) };
 }
 
 /** Confirm / check-in / dispute: uma vez por usuário (não toggle). */
@@ -178,35 +259,33 @@ export async function addParticipationOnce(
   userId: string,
   kind: ParticipationKind
 ): Promise<{ added: boolean; counts: EngagementCounts }> {
-  const existing = await EventParticipationModel.findOne({ eventId, userId, kind }).lean();
-  if (existing) {
-    const counts = await countEngagement(eventId);
-    return { added: false, counts };
-  }
-
-  await EventParticipationModel.create({
-    id: uuidv4(),
-    eventId,
-    userId,
-    kind,
-    createdAt: new Date().toISOString(),
-  });
-
-  await syncEventEngagementToDocument(eventId);
-  const counts = await countEngagement(eventId);
-  return { added: true, counts };
+  const before = await EventParticipationModel.findOne({ eventId, userId, kind })
+    .select('_id')
+    .lean();
+  const { counts } = await setParticipation(eventId, userId, kind, true);
+  return { added: !before, counts };
 }
 
 export async function toggleParticipation(
   eventId: string,
   userId: string,
   kind: 'going' | 'interested'
-): Promise<EngagementCounts> {
+): Promise<ParticipationToggleResult> {
   if (!TOGGLE_KINDS.includes(kind)) {
     throw new Error('Tipo inválido para toggle');
   }
-  const existing = await EventParticipationModel.findOne({ eventId, userId, kind }).lean();
+  const existing = await EventParticipationModel.findOne({ eventId, userId, kind })
+    .select('_id')
+    .lean();
   return setParticipation(eventId, userId, kind, !existing);
+}
+
+/** Toggle idempotente de presença “Tô dentro” (going). */
+export async function toggleGoingParticipation(
+  eventId: string,
+  userId: string
+): Promise<ParticipationToggleResult> {
+  return toggleParticipation(eventId, userId, 'going');
 }
 
 export function applyUserFlagsToEvent(event: AppEvent, flags: UserEngagementFlags): AppEvent {

@@ -13,8 +13,27 @@ const EventParticipationSchema = new mongoose.Schema(
   { versionKey: false }
 );
 
-EventParticipationSchema.index({ eventId: 1, userId: 1, kind: 1 }, { unique: true });
-EventParticipationSchema.index({ eventId: 1, userId: 1 }, { name: 'participation_event_user' });
+EventParticipationSchema.index(
+  { eventId: 1, userId: 1, kind: 1 },
+  { unique: true, name: 'participation_event_user_kind_unique' }
+);
+/** Um “Tô dentro” (going) por usuário/evento — evita race em clique duplo. */
+EventParticipationSchema.index(
+  { eventId: 1, userId: 1 },
+  {
+    unique: true,
+    name: 'participation_event_user_going_unique',
+    partialFilterExpression: { kind: 'going' },
+  }
+);
+EventParticipationSchema.index(
+  { eventId: 1, kind: 1, createdAt: -1 },
+  { name: 'participation_event_kind_createdAt_desc' }
+);
+EventParticipationSchema.index(
+  { userId: 1, eventId: 1 },
+  { name: 'participation_user_event' }
+);
 
 const EventParticipationModel = mongoose.model('EventParticipation', EventParticipationSchema);
 export default EventParticipationModel;
