@@ -13,7 +13,7 @@
 ## Aplicar índices no MongoDB
 
 ```bash
-cd server && npm run indexes:ensure
+Na raiz do repo: `npm run indexes:ensure` — ou `cd server && npm run indexes:ensure`
 ```
 
 Índices relevantes (ver também `models/eventGeoGuard.ts`, `models/user.ts`):
