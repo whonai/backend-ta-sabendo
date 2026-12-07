@@ -33,6 +33,10 @@ import {
   setPublicEventsListCache,
 } from '../services/events/publicEventsListCache';
 import { PUBLIC_EVENTS_LIST_SELECT } from '../services/events/publicEventsListFields';
+import {
+  applyPublicEventsDateHorizon,
+  parsePublicEventsPagination,
+} from '../services/events/publicEventsListPagination';
 
 const router = Router();
 
@@ -107,12 +111,24 @@ router.get('/', async (req, res) => {
   }
 
   const { filter, scope } = parseEventsListQuery(query);
+  applyPublicEventsDateHorizon(filter, query);
+  const { page, limit, skip } = parsePublicEventsPagination(query);
 
-  const rows = await EventModel.find({ ...filter, ...PUBLIC_EVENT_STATUS_FILTER })
-    .select(PUBLIC_EVENTS_LIST_SELECT)
-    .lean();
+  const mongoFilter = { ...filter, ...PUBLIC_EVENT_STATUS_FILTER };
+
+  const [total, rows] = await Promise.all([
+    EventModel.countDocuments(mongoFilter),
+    EventModel.find(mongoFilter)
+      .select(PUBLIC_EVENTS_LIST_SELECT)
+      .sort({ date: 1, startTime: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
+
   const events = await mapPublicEventsList(rows as Record<string, unknown>[], userId);
-  const payload = { events, scope };
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const payload = { events, scope, page, limit, total, totalPages };
   setPublicEventsListCache(cacheKey, payload);
   res.json(payload);
 });

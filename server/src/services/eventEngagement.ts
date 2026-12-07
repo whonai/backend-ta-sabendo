@@ -39,14 +39,30 @@ function deriveReliabilityScore(counts: EngagementCounts, base = 50): number {
 }
 
 export async function countEngagement(eventId: string): Promise<EngagementCounts> {
-  const rows = await EventParticipationModel.find({ eventId }).lean();
-  return {
-    confirmationsCount: rows.filter(r => r.kind === 'confirm').length,
-    goingCount: rows.filter(r => r.kind === 'going').length,
-    interestedCount: rows.filter(r => r.kind === 'interested').length,
-    currentAttendees: rows.filter(r => r.kind === 'check_in').length,
-    disputesCount: rows.filter(r => r.kind === 'dispute').length,
+  const grouped = await EventParticipationModel.aggregate<{ _id: ParticipationKind; n: number }>([
+    { $match: { eventId } },
+    { $group: { _id: '$kind', n: { $sum: 1 } } },
+  ]);
+
+  const counts: EngagementCounts = {
+    confirmationsCount: 0,
+    goingCount: 0,
+    interestedCount: 0,
+    currentAttendees: 0,
+    disputesCount: 0,
   };
+
+  for (const row of grouped) {
+    const kind = row._id;
+    const n = row.n ?? 0;
+    if (kind === 'confirm') counts.confirmationsCount = n;
+    else if (kind === 'going') counts.goingCount = n;
+    else if (kind === 'interested') counts.interestedCount = n;
+    else if (kind === 'check_in') counts.currentAttendees = n;
+    else if (kind === 'dispute') counts.disputesCount = n;
+  }
+
+  return counts;
 }
 
 function flagsFromParticipationKinds(kinds: Set<ParticipationKind>): UserEngagementFlags {

@@ -21,6 +21,7 @@
     "collect:sympla": "ts-node --transpile-only src/scripts/runSymplaMotorCollect.ts",
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",
     "migrate:normalize-events": "tsx src/scripts/migrateNormalizeEventPayload.ts",
+    "indexes:ensure": "ts-node --transpile-only src/scripts/ensurePerformanceIndexes.ts",
     "test": "jest -c jest.config.cjs",
     "test:watch": "jest -c jest.config.cjs --watch",
     "test:atlas": "ts-node --transpile-only scripts/testAtlasMongo.ts"

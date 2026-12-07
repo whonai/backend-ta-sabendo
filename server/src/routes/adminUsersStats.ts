@@ -4,11 +4,17 @@ import UserModel from '../models/user';
 const router = Router();
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 100;
 
 export type AdminUsersStatsResponse = {
   total: number;
   newLast7Days: number;
   users: { id: string; displayName: string }[];
+  page: number;
+  limit: number;
+  totalPages: number;
 };
 
 function displayNameFromUser(row: Record<string, unknown>): string {
@@ -19,40 +25,55 @@ function displayNameFromUser(row: Record<string, unknown>): string {
   return email || 'Usuário sem nome';
 }
 
-router.get('/users/stats', async (_req, res) => {
+function parsePageLimit(query: Record<string, string | undefined>): {
+  page: number;
+  limit: number;
+  skip: number;
+} {
+  const pageRaw = Number.parseInt(String(query.page ?? DEFAULT_PAGE), 10);
+  const limitRaw = Number.parseInt(String(query.limit ?? DEFAULT_LIMIT), 10);
+  const page = Number.isFinite(pageRaw) ? Math.max(1, pageRaw) : DEFAULT_PAGE;
+  const limit = Number.isFinite(limitRaw)
+    ? Math.min(MAX_LIMIT, Math.max(1, limitRaw))
+    : DEFAULT_LIMIT;
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+router.get('/users/stats', async (req, res) => {
+  const query = req.query as Record<string, string | undefined>;
+  const { page, limit, skip } = parsePageLimit(query);
   const since = new Date(Date.now() - SEVEN_DAYS_MS);
-  const rows = await UserModel.find({})
-    .select('id email name createdAt')
-    .sort({ createdAt: -1 })
-    .lean();
 
-  const seenIds = new Set<string>();
-  const seenEmails = new Set<string>();
-  const users: AdminUsersStatsResponse['users'] = [];
-  let newLast7Days = 0;
+  const [total, newLast7Days, rows] = await Promise.all([
+    UserModel.countDocuments({}),
+    UserModel.countDocuments({ createdAt: { $gte: since } }),
+    UserModel.find({})
+      .select('id email name createdAt')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
 
-  for (const raw of rows) {
-    const row = raw as Record<string, unknown>;
-    const id = String(row.id ?? '').trim();
-    if (!id || seenIds.has(id)) continue;
+  const users = rows
+    .map((raw) => {
+      const row = raw as Record<string, unknown>;
+      const id = String(row.id ?? '').trim();
+      if (!id) return null;
+      return { id, displayName: displayNameFromUser(row) };
+    })
+    .filter((row): row is { id: string; displayName: string } => row != null);
 
-    const emailNorm = String(row.email ?? '')
-      .trim()
-      .toLowerCase();
-    if (emailNorm && seenEmails.has(emailNorm)) continue;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    seenIds.add(id);
-    if (emailNorm) seenEmails.add(emailNorm);
-    users.push({ id, displayName: displayNameFromUser(row) });
-
-    const created =
-      row.createdAt instanceof Date ? row.createdAt : new Date(String(row.createdAt ?? ''));
-    if (!Number.isNaN(created.getTime()) && created >= since) newLast7Days += 1;
-  }
-
-  const total = users.length;
-
-  res.json({ total, newLast7Days, users } satisfies AdminUsersStatsResponse);
+  res.json({
+    total,
+    newLast7Days,
+    users,
+    page,
+    limit,
+    totalPages,
+  } satisfies AdminUsersStatsResponse);
 });
 
 export default router;

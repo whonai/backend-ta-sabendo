@@ -17,5 +17,7 @@ const UserSchema = new mongoose.Schema(
   { strict: false, timestamps: true }
 );
 
+UserSchema.index({ createdAt: -1 }, { name: 'users_created_at_desc' });
+
 const UserModel = mongoose.model('User', UserSchema);
 export default UserModel;

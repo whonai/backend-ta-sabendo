@@ -14,6 +14,7 @@ const EventParticipationSchema = new mongoose.Schema(
 );
 
 EventParticipationSchema.index({ eventId: 1, userId: 1, kind: 1 }, { unique: true });
+EventParticipationSchema.index({ eventId: 1, userId: 1 }, { name: 'participation_event_user' });
 
 const EventParticipationModel = mongoose.model('EventParticipation', EventParticipationSchema);
 export default EventParticipationModel;
