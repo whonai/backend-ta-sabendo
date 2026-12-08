@@ -13,6 +13,17 @@ describe('apiFootball stadiums', () => {
     expect(barradao?.citySlug).toBe('salvador-ba');
   });
 
+  it('resolve estádios do Campeonato Baiano (FBF)', () => {
+    const galdino = lookupBrazilianStadium('Galdino Leite (Vila Canária)');
+    expect(galdino?.citySlug).toBe('feira-de-santana-ba');
+
+    const leao = lookupBrazilianStadium('Academia do Leão');
+    expect(leao?.citySlug).toBe('salvador-ba');
+
+    const itapetinga = lookupBrazilianStadium('Itapetinga');
+    expect(itapetinga?.citySlug).toBe('itapetinga-ba');
+  });
+
   it('resolve Joia da Princesa e Arena Cajueiro em Feira', () => {
     const joia = lookupBrazilianStadium('Estádio Joia da Princesa');
     expect(joia?.citySlug).toBe('feira-de-santana-ba');

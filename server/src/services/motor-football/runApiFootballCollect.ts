@@ -106,6 +106,11 @@ export async function runApiFootballCollectBatch(
       console.log(
         `[collect:football] liga=${leagueId} fixtures=${fetchResult.fixtures.length} mapeados=${mapped} skipped=${skipped}`
       );
+      if (fetchResult.fixtures.length === 0 && leagueId !== 606) {
+        console.log(
+          `[collect:football] liga=${leagueId} sem jogos na janela ${fromYmd}→${toYmd} (entressafra ou agenda ainda não publicada)`
+        );
+      }
     }
 
     const mongo = await upsertApiFootballEventsToMongo(drafts);

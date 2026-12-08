@@ -73,6 +73,24 @@ const STADIUMS: BrazilianStadiumRecord[] = [
     coordinates: [-38.4131, -12.9196],
   },
   {
+    name: 'Estádio Municipal Galdino Leite Filho',
+    address: 'Vila Canária, Feira de Santana - BA',
+    citySlug: 'feira-de-santana-ba',
+    coordinates: [-38.9478, -12.2814],
+  },
+  {
+    name: 'Academia do Leão',
+    address: 'Barra, Salvador - BA',
+    citySlug: 'salvador-ba',
+    coordinates: [-38.5236, -13.0075],
+  },
+  {
+    name: 'Estádio Municipal de Itapetinga',
+    address: 'Itapetinga - BA',
+    citySlug: 'itapetinga-ba',
+    coordinates: [-40.2483, -15.2542],
+  },
+  {
     name: 'Maracanã',
     address: 'Av. Pres. Castelo Branco, Rio de Janeiro - RJ',
     citySlug: 'rio-de-janeiro-rj',
@@ -251,6 +269,12 @@ const ALIASES: Record<string, string> = {
   'estadio morumbi': 'morumbi',
   'estadio beira rio': 'estadio beira rio',
   'arena do gremio': 'arena do gremio',
+  'galdino leite vila canaria': 'estadio municipal galdino leite filho',
+  'galdino leite': 'estadio municipal galdino leite filho',
+  'vila canaria': 'estadio municipal galdino leite filho',
+  'academia do leao': 'academia do leao',
+  'academia do leão': 'academia do leao',
+  itapetinga: 'estadio municipal de itapetinga',
 };
 
 const BY_KEY = new Map<string, BrazilianStadiumRecord>();

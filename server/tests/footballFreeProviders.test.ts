@@ -5,6 +5,7 @@ import {
   parseFbfGameDetailHtml,
 } from '../src/services/motor-football/fbfBaianoScraper';
 import { stableNumericFixtureId } from '../src/services/motor-football/footballFixtureId';
+import { mapFixtureToEventDraft } from '../src/services/motor-football/mapFixtureToEventDoc';
 
 describe('football free providers', () => {
   it('stableNumericFixtureId é determinístico', () => {
@@ -79,5 +80,9 @@ describe('football free providers', () => {
     const fixture = mapFbfGameToFixture(parsed!, 606, 'Campeonato Baiano', 2026);
     expect(fixture.league.id).toBe(606);
     expect(fixture.fixture.date).toContain('2026-12-09');
+    expect(fixture.fixture.venue?.city).toBe('Feira de Santana');
+
+    const mapped = mapFixtureToEventDraft(fixture, new Date().toISOString());
+    expect(mapped.outcome).toBe('published');
   });
 });

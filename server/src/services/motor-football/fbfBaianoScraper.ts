@@ -30,6 +30,39 @@ function parseBrazilianDateToYmd(raw: string): string | null {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+/** Nomes de estádio/cidade a partir do texto da FBF (Campeonato Baiano). */
+export function normalizeFbfBaianoVenue(venueName: string): {
+  stadiumName: string;
+  venueCity: string;
+} {
+  const raw = venueName.trim();
+  const folded = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  if (folded.includes('itapetinga')) {
+    return {
+      stadiumName: 'Estádio Municipal de Itapetinga',
+      venueCity: 'Itapetinga',
+    };
+  }
+  if (folded.includes('galdino') || folded.includes('vila canaria') || folded.includes('canaria')) {
+    return {
+      stadiumName: 'Estádio Municipal Galdino Leite Filho',
+      venueCity: 'Feira de Santana',
+    };
+  }
+  if (folded.includes('academia do leao') || folded.includes('academia do leão')) {
+    return {
+      stadiumName: 'Academia do Leão',
+      venueCity: 'Salvador',
+    };
+  }
+
+  return { stadiumName: raw || 'Estádio', venueCity: 'Salvador' };
+}
+
 function parseTimeHm(raw: string): string | null {
   const match = raw.match(/(\d{1,2}):(\d{2})/);
   if (!match) return null;
@@ -67,6 +100,7 @@ export function mapFbfGameToFixture(
   leagueName: string,
   season: number
 ): ApiFootballFixtureResponseItem {
+  const venue = normalizeFbfBaianoVenue(detail.venueName);
   const startIso = `${detail.dateYmd}T${detail.timeHm}:00-03:00`;
   const startMs = Date.parse(startIso);
   return {
@@ -75,7 +109,7 @@ export function mapFbfGameToFixture(
       date: startIso,
       timestamp: Number.isFinite(startMs) ? Math.floor(startMs / 1000) : 0,
       status: { short: 'NS' },
-      venue: { name: detail.venueName, city: undefined },
+      venue: { name: venue.stadiumName, city: venue.venueCity },
     },
     league: { id: leagueId, name: leagueName, season },
     teams: {
