@@ -89,7 +89,7 @@ export function buildInstagramEventsCollectionDoc(
         }
       : {}),
     ...(hasGeo && input.geoPrecision ? { geoPrecision: input.geoPrecision } : {}),
-    price: input.priceStr || (isFree ? 'Grátis' : undefined),
+    price: input.priceStr || (isFree ? 'Gratuito' : undefined),
     isFree,
     imageUrl: input.imageUrl,
     externalLink: input.externalLink,

@@ -19,6 +19,7 @@ import {
 } from './utils/eventSchedule';
 import { sanitizeEventTitle } from './utils/sanitizePublicEventText';
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
+import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -204,7 +205,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     startTime: schedule.startTime,
     timeTbd: raw.timeTbd === true ? true : undefined,
     endTime: schedule.endTime,
-    price: String(raw.price ?? 'Gratuito'),
+    price: normalizeEventPriceLabel(raw.price as string | undefined),
     imageUrl: String(
       raw.imageUrl ||
         'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80'

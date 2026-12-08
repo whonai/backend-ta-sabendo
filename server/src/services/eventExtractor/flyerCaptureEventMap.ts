@@ -121,7 +121,7 @@ export function mapCaptureEventToFlyerFields(
     state,
     suggestedAddress,
     isOnline,
-    price: gratuito ? 'Grátis' : '',
+    price: gratuito ? 'Gratuito' : '',
     isFree: gratuito,
   };
 }

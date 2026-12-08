@@ -52,7 +52,7 @@ export function mapSescEventToEventDraft(
     address: location.address,
     citySlug: location.kind === 'exact' ? location.citySlug : location.citySlug,
     isFree: event.isFree,
-    price: event.isFree ? 'Grátis' : event.priceText || 'Ingressos',
+    price: event.isFree ? 'Gratuito' : event.priceText || 'Ingressos',
     imageUrl: event.imageUrl?.trim() || undefined,
     externalLink: event.sourceUrl,
     status: location.kind === 'exact' ? 'published' : 'pending_location',

@@ -52,7 +52,7 @@ async function main() {
       startTime: '22:00',
       endTime: '02:00',
       dayLabel: 'Sábado',
-      price: 'Grátis',
+      price: 'Gratuito',
       isVerified: true,
       origin: 'platform',
       status: 'scheduled',

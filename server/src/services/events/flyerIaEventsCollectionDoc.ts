@@ -81,7 +81,7 @@ export function buildFlyerIaEventsCollectionDoc(
         }
       : {}),
     ...(hasGeo && input.geoPrecision ? { geoPrecision: input.geoPrecision } : {}),
-    price: isFree ? 'Grátis' : priceRaw || undefined,
+    price: isFree ? 'Gratuito' : priceRaw || undefined,
     isFree,
     ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),
     externalLink: (input.externalLink || '').trim() || 'https://tarolando.app',

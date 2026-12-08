@@ -15,7 +15,7 @@ function baseEvent(overrides: Partial<AppEvent>): AppEvent {
     date: '2026-01-01',
     dayLabel: 'Amanhã',
     startTime: '22:00',
-    price: 'Grátis',
+    price: 'Gratuito',
     imageUrl: 'https://example.com/img.jpg',
     interestedCount: 0,
     goingCount: 0,

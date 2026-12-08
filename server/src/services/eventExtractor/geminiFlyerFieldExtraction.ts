@@ -82,7 +82,7 @@ export function coerceFlyerEventItem(data: Record<string, unknown>): GeminiFlyer
     state: state || 'BA',
     suggestedAddress: String(data.suggestedAddress || '').trim(),
     isOnline,
-    price: isFree ? 'Grátis' : price || '',
+    price: isFree ? 'Gratuito' : price || '',
     isFree,
   };
 }
