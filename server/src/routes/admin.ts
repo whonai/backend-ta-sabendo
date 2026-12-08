@@ -11,6 +11,7 @@ import adminUsersStatsRouter from './adminUsersStats';
 import adminPublishMapEventRouter from './adminPublishMapEvent';
 import adminVenuesRouter from './adminVenues';
 import adminEventParticipantsRouter from './adminEventParticipants';
+import adminEventEngagementRouter from './adminEventEngagement';
 import { requireAdmin } from '../middleware/requireAdmin';
 import { bearerUserId } from '../auth/bearer';
 import {
@@ -25,7 +26,8 @@ const router = Router();
 router.use(requireAdmin);
 
 router.use(adminVenuesRouter);
-/** Rotas literais (/events/stats, /events/confirmed-attendance) antes de /events/:id */
+/** Rotas literais (/events/stats, /events/engagement, …) antes de /events/:id */
+router.use(adminEventEngagementRouter);
 router.use(adminEventParticipantsRouter);
 router.use(adminEventsMotorRouter);
 router.use(adminUsersStatsRouter);
