@@ -1,3 +1,4 @@
+import { parsePeNewsEventSchedule } from '../src/services/motor-sesc/adapters/sescPeAdapter';
 import { classifySescEventCategory } from '../src/services/motor-sesc/sescCategory';
 import { detectSescIsFree } from '../src/services/motor-sesc/sescIsFree';
 import { formatEventTitle } from '../src/services/motor-sesc/formatEventTitle';
@@ -34,6 +35,18 @@ describe('motor-sesc helpers', () => {
     const dt = parseBrazilianSlashDate('19/12/2026');
     expect(dt).not.toBeNull();
     expect(dt!.getFullYear()).toBe(2026);
+  });
+
+  it('parsePeNewsEventSchedule lê (dd/mm) e horário', () => {
+    const pub = new Date('2026-11-25T12:00:00.000Z');
+    const parsed = parsePeNewsEventSchedule(
+      'Hoje (25/11), show a partir das 20h no Sesc Santa Rita',
+      pub
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed!.date.getMonth()).toBe(10);
+    expect(parsed!.date.getDate()).toBe(25);
+    expect(parsed!.timeTbd).toBe(false);
   });
 
   it('isSescEventInCollectRange exige data >= hoje em Bahia', () => {

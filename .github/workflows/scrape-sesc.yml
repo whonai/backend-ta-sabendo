@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       uf:
-        description: 'UF (ex. BA, SP, RJ, MG — vazio = todos)'
+        description: 'UF (ex. BA, SP, RJ, MG, PE, CE — vazio = todos os adaptadores ativos)'
         required: false
         default: ''
 

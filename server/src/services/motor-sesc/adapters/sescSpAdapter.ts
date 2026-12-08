@@ -32,11 +32,15 @@ const SP_UNIT_CITY: Record<string, string> = {
   pompeia: 'São Paulo',
   pinheiros: 'São Paulo',
   '24 de maio': 'São Paulo',
-  'belenzinho': 'São Paulo',
+  belenzinho: 'São Paulo',
+  'sao jose dos campos': 'São José dos Campos',
   campinas: 'Campinas',
   santos: 'Santos',
   ribeirao: 'Ribeirão Preto',
   sorocaba: 'Sorocaba',
+  piracicaba: 'Piracicaba',
+  bauru: 'Bauru',
+  franca: 'Franca',
 };
 
 function resolveSpCity(unitName: string): string {
