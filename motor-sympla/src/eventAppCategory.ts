@@ -25,12 +25,47 @@ export const APP_EVENT_CATEGORY_VALUES: readonly AppEventCategory[] = [
 export const APP_EVENT_CATEGORY_LABELS: Record<AppEventCategory, string> = {
   shows: 'Shows & Festas',
   barzinho: 'Barzinho',
-  cultura: 'Cultura',
+  cultura: 'Arte & Teatro',
   esporte: 'Esporte',
-  infantil: 'Infantil',
-  espiritualidade: 'Espiritualidade',
+  infantil: 'Kids',
+  espiritualidade: 'Fé & Espiritualidade',
   palestras: 'Palestras',
 };
+
+/** Rótulos antigos ainda possíveis no Mongo até a migração. */
+const LEGACY_STORED_CATEGORY_LABELS: Partial<Record<AppEventCategory, readonly string[]>> = {
+  cultura: ['Cultura'],
+  infantil: ['Infantil'],
+  espiritualidade: ['Espiritualidade'],
+  palestras: ['Palestra'],
+};
+
+const LEGACY_HUMAN_LABEL_TO_SLUG: Record<string, AppEventCategory> = {
+  cultura: 'cultura',
+  infantil: 'infantil',
+  espiritualidade: 'espiritualidade',
+  palestra: 'palestras',
+  palestras: 'palestras',
+};
+
+function foldCategoryLabel(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s*&\s*/g, ' e ');
+}
+
+function categorySlugFromHumanLabel(raw: string): AppEventCategory | null {
+  const folded = foldCategoryLabel(raw);
+  for (const slug of APP_EVENT_CATEGORY_VALUES) {
+    if (folded === foldCategoryLabel(APP_EVENT_CATEGORY_LABELS[slug])) {
+      return slug;
+    }
+  }
+  return LEGACY_HUMAN_LABEL_TO_SLUG[folded] ?? null;
+}
 
 const LEGACY_CATEGORY_MAP: Record<string, AppEventCategory> = {
   shows: 'shows',
@@ -121,8 +156,13 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
 ];
 
 export function normalizeAppEventCategory(raw: string | null | undefined): AppEventCategory {
-  const key = (raw || '')
-    .trim()
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return 'shows';
+
+  const fromLabel = categorySlugFromHumanLabel(trimmed);
+  if (fromLabel) return fromLabel;
+
+  const key = trimmed
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -134,6 +174,16 @@ export function normalizeAppEventCategory(raw: string | null | undefined): AppEv
     return key as AppEventCategory;
   }
   return LEGACY_CATEGORY_MAP[key] ?? 'shows';
+}
+
+/** Valores exatos de `category` no Mongo para filtro indexado (`$in`). */
+export function appEventCategoryFilterValues(raw: string | null | undefined): string[] {
+  const slug = normalizeAppEventCategory(raw);
+  const values = new Set<string>([slug, APP_EVENT_CATEGORY_LABELS[slug]]);
+  for (const legacy of LEGACY_STORED_CATEGORY_LABELS[slug] ?? []) {
+    values.add(legacy);
+  }
+  return [...values];
 }
 
 /** Classificação automática por categoria de origem + palavras-chave no texto. */

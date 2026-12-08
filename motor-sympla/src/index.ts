@@ -27,6 +27,7 @@ export {
   classifyEventCategory,
   classifyAndNormalizeEventCategory,
   normalizeAppEventCategory,
+  appEventCategoryFilterValues,
   type AppEventCategory,
 } from './eventAppCategory.js';
 export {

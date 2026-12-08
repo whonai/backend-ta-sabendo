@@ -1,4 +1,7 @@
-import { INGEST_GEO_MAX_RADIUS_KM, normalizeAppEventCategory } from '@ta-rolando/motor-sympla';
+import {
+  INGEST_GEO_MAX_RADIUS_KM,
+  appEventCategoryFilterValues,
+} from '@ta-rolando/motor-sympla';
 import {
   resolveMunicipalityByCoordinates,
   resolveMunicipalityById,
@@ -22,7 +25,8 @@ export function parseEventsListQuery(query: Record<string, string | undefined>):
   const { category, date, neighborhood, municipality, municipalityIbgeId, citySlug } = query;
   const categoryKey = (category || '').trim();
   if (categoryKey && categoryKey !== 'all') {
-    filter.category = normalizeAppEventCategory(categoryKey);
+    const categoryValues = appEventCategoryFilterValues(categoryKey);
+    filter.category = categoryValues.length === 1 ? categoryValues[0]! : { $in: categoryValues };
   }
   if (date) filter.date = date;
   if (neighborhood) filter.neighborhood = neighborhood;

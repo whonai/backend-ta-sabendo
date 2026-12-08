@@ -1,11 +1,12 @@
 /**
- * Migra slugs legados de categoria no Mongo (`teatro_arte` → `cultura`, `ar_livre` → `esporte`).
+ * Migra categorias legadas no Mongo (slugs antigos e rótulos humanos desatualizados).
  * Uso: npm run backfill:categories
  */
 import dotenv from 'dotenv';
 import path from 'path';
 import mongoose from 'mongoose';
 import { connectMongoForScript } from '../db/scriptMongoConnect';
+import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 
 dotenv.config();
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
@@ -13,6 +14,10 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 const CATEGORY_RENAMES: Record<string, string> = {
   teatro_arte: 'cultura',
   ar_livre: 'esporte',
+  Cultura: 'Arte & Teatro',
+  Infantil: 'Kids',
+  Palestra: 'Palestras',
+  Espiritualidade: 'Fé & Espiritualidade',
 };
 
 const BATCH_SIZE = 500;
@@ -55,6 +60,8 @@ async function main(): Promise<void> {
   }
 
   console.log(`[backfill:categories] Concluído. Total atualizado: ${totalUpdated}`);
+  invalidatePublicEventsListCache();
+  console.log('[backfill:categories] publicEventsListCache invalidado (processo local).');
   await mongoose.disconnect();
   process.exit(0);
 }
