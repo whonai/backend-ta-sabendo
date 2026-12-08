@@ -5,6 +5,45 @@ import type { ApiFootballCollectBatchSummary } from './runApiFootballCollect';
 
 export type ApiFootballScraperTrigger = 'manual' | 'cron' | 'local';
 
+/** Cron GitHub Actions `scrape-football.yml` — diário 06:00 BRT. */
+export const FOOTBALL_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
+
+export const FOOTBALL_CRON_SCHEDULE_STALE_ALERT =
+  '⚠️ A cron de coleta de jogos (futebol) não rodou nas últimas 24h';
+
+export type FootballCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+};
+
+export function evaluateFootballCronScheduleStatus(
+  lastCronFinishedAt: string | null,
+  nowMs: number = Date.now()
+): FootballCronScheduleStatus {
+  if (!lastCronFinishedAt) {
+    return {
+      stale: true,
+      lastCronFinishedAt: null,
+      alertMessage: FOOTBALL_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const finishedMs = Date.parse(lastCronFinishedAt);
+  if (!Number.isFinite(finishedMs)) {
+    return {
+      stale: true,
+      lastCronFinishedAt,
+      alertMessage: FOOTBALL_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const stale = nowMs - finishedMs > FOOTBALL_CRON_SCHEDULE_STALE_MS;
+  return {
+    stale,
+    lastCronFinishedAt,
+    alertMessage: stale ? FOOTBALL_CRON_SCHEDULE_STALE_ALERT : undefined,
+  };
+}
+
 export type ApiFootballLeagueRunStats = {
   leagueId: number;
   leagueLabel: string;

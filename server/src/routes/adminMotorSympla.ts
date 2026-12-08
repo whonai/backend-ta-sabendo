@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { dispatchSymplaGithubWorkflow } from '../services/motor/dispatchSymplaGithubWorkflow';
 import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
+import { evaluateFootballCronScheduleStatus } from '../services/motor-football/footballScraperRunReport';
 import { evaluateSymplaCronScheduleStatus } from '../services/motor/symplaScraperRunReport';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
@@ -77,6 +78,7 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       items: [],
       count: 0,
       cronSchedule: { stale: false, lastCronFinishedAt: null },
+      footballCronSchedule: { stale: false, lastCronFinishedAt: null },
     });
   }
 
@@ -95,7 +97,14 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
         }
       })();
     const col = client.db(dbName).collection('scraper_runs');
-    const [rows, lastCron] = await Promise.all([
+    function finishedAtIso(doc: { finishedAt?: unknown } | null): string | null {
+      if (!doc?.finishedAt) return null;
+      if (typeof doc.finishedAt === 'string') return doc.finishedAt;
+      if (doc.finishedAt instanceof Date) return doc.finishedAt.toISOString();
+      return null;
+    }
+
+    const [rows, lastSymplaCron, lastFootballCron] = await Promise.all([
       col
         .find({ source: { $in: ['sympla', 'api_football'] } })
         .sort({ finishedAt: -1 })
@@ -105,17 +114,17 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
         { source: 'sympla', trigger: 'cron' },
         { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
       ),
+      col.findOne(
+        { source: 'api_football', trigger: 'cron' },
+        { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
+      ),
     ]);
-    const lastCronFinishedAt =
-      typeof lastCron?.finishedAt === 'string'
-        ? lastCron.finishedAt
-        : lastCron?.finishedAt instanceof Date
-          ? lastCron.finishedAt.toISOString()
-          : null;
+
     res.json({
       items: rows,
       count: rows.length,
-      cronSchedule: evaluateSymplaCronScheduleStatus(lastCronFinishedAt),
+      cronSchedule: evaluateSymplaCronScheduleStatus(finishedAtIso(lastSymplaCron)),
+      footballCronSchedule: evaluateFootballCronScheduleStatus(finishedAtIso(lastFootballCron)),
     });
   } finally {
     await client.close().catch(() => undefined);
