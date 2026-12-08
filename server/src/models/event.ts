@@ -67,8 +67,6 @@ EventSchema.add({
   eventPushNotifiedAt: String,
   eventPushLastSent: Number,
   eventPushLastSubscriptionCount: Number,
-  vibeTags: { type: [String], default: [] },
-  vibeTagsLocked: { type: Boolean, default: false },
 });
 
 attachEventGeoGuard(EventSchema);

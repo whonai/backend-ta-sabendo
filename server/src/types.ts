@@ -78,9 +78,6 @@ export type AppEvent = {
   eventPushLastSubscriptionCount?: number;
   /** Qualidade da geolocalização na ingestão (Sympla / flyer / Instagram). */
   geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center';
-  /** Selos de ocasião / linguagem jovem (classificados na escrita). */
-  vibeTags?: string[];
-  vibeTagsLocked?: boolean;
 };
 
 /** Campos extras para revisão admin (pipeline Instagram). */

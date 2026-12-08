@@ -239,9 +239,6 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
         ? Number(raw.eventPushLastSubscriptionCount)
         : undefined,
     ...(geoPrecision ? { geoPrecision } : {}),
-    vibeTags: Array.isArray(raw.vibeTags)
-      ? raw.vibeTags.map((t) => String(t)).filter(Boolean)
-      : [],
   };
 }
 

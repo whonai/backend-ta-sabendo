@@ -4,7 +4,6 @@ import {
   resolveMunicipalityById,
   type MunicipalityFields,
 } from '../geo/municipalityResolver';
-import { OFFICIAL_VIBE_TAGS } from '../../utils/eventVibeTags';
 
 export const PUBLIC_EVENTS_DEFAULT_RADIUS_KM = INGEST_GEO_MAX_RADIUS_KM;
 
@@ -27,11 +26,6 @@ export function parseEventsListQuery(query: Record<string, string | undefined>):
   }
   if (date) filter.date = date;
   if (neighborhood) filter.neighborhood = neighborhood;
-
-  const vibeTag = (query.vibeTag || '').trim();
-  if (vibeTag && (OFFICIAL_VIBE_TAGS as readonly string[]).includes(vibeTag)) {
-    filter.vibeTags = vibeTag;
-  }
 
   const municipalityId = (municipalityIbgeId || municipality || '').trim();
   if (municipalityId) {
