@@ -1,8 +1,13 @@
 import { sescBahiaAdapter } from './sescBahiaAdapter';
 import { sescCeAdapter } from './sescCeAdapter';
+import { sescDfAdapter } from './sescDfAdapter';
+import { sescGoAdapter } from './sescGoAdapter';
 import { sescMgAdapter } from './sescMgAdapter';
 import { sescPeAdapter } from './sescPeAdapter';
+import { sescPrAdapter } from './sescPrAdapter';
 import { sescRioAdapter } from './sescRioAdapter';
+import { sescRsAdapter } from './sescRsAdapter';
+import { sescScAdapter } from './sescScAdapter';
 import { sescSpAdapter } from './sescSpAdapter';
 import type { SescRegionalAdapter } from '../types';
 
@@ -13,6 +18,11 @@ export const SESC_REGIONAL_ADAPTERS: SescRegionalAdapter[] = [
   sescMgAdapter,
   sescPeAdapter,
   sescCeAdapter,
+  sescPrAdapter,
+  sescRsAdapter,
+  sescScAdapter,
+  sescDfAdapter,
+  sescGoAdapter,
 ];
 
 const BY_UF = new Map(SESC_REGIONAL_ADAPTERS.map((adapter) => [adapter.uf.toUpperCase(), adapter]));
