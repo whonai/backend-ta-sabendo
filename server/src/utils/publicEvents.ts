@@ -3,6 +3,7 @@ const PUBLIC_EVENT_STATUS_EXCLUDED = [
   'rejected',
   'pending_location',
   'filtered_out',
+  'closed',
 ] as const;
 
 /** Allowlist para índice parcial no Mongo (`$nin` não é suportado no partialFilterExpression). */
@@ -12,7 +13,6 @@ export const PUBLIC_EVENT_STATUS_INCLUDED = [
   'confirmed',
   'high_confidence',
   'disputed',
-  'closed',
   'active',
   'live',
 ] as const;
@@ -34,6 +34,7 @@ export function isPublicEventStatus(status: string | undefined): boolean {
     status !== 'pending' &&
     status !== 'rejected' &&
     status !== 'pending_location' &&
-    status !== 'filtered_out'
+    status !== 'filtered_out' &&
+    status !== 'closed'
   );
 }

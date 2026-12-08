@@ -1,5 +1,7 @@
 /** Helpers de agenda/TTL para documentos enxutos na coleção `events` (ingestão). */
 
+import { normalizeHm } from './eventSchedule';
+
 const TZ_OFFSET = '-03:00';
 
 export const EVENTS_INGEST_LEGACY_UNSET: string[] = [
@@ -53,6 +55,27 @@ export function bahiaYmdHmToStartDate(ymd: string, hm: string): Date {
   const iso = `${y}-${pad(m)}-${pad(d)}T${pad(h)}:${pad(min)}:00${TZ_OFFSET}`;
   const dt = new Date(iso);
   return Number.isNaN(dt.getTime()) ? new Date() : dt;
+}
+
+/** `startDate` + `expiresAt` para POST comunidade / ingestão manual com date YMD. */
+export function resolveEventStartAndExpiresAt(
+  dateYmd: string,
+  startTimeHm: string,
+  endTimeHm?: string
+): { startDate: Date; expiresAt: Date } {
+  const startTime = normalizeHm(startTimeHm);
+  const startDate = bahiaYmdHmToStartDate(dateYmd, startTime);
+  if (!endTimeHm?.trim()) {
+    return { startDate, expiresAt: computeExpiresAtFromStart(startDate) };
+  }
+  const end = bahiaYmdHmToStartDate(dateYmd, normalizeHm(endTimeHm));
+  if (end.getTime() > startDate.getTime()) {
+    return {
+      startDate,
+      expiresAt: computeExpiresAtFromStart(startDate, end.toISOString()),
+    };
+  }
+  return { startDate, expiresAt: computeExpiresAtFromStart(startDate) };
 }
 
 export function computeExpiresAtFromStart(start: Date, endIso?: string | null): Date {

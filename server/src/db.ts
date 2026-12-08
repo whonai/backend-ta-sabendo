@@ -17,7 +17,10 @@ import {
 import { hashPassword } from './auth/token';
 import { isLegacyEventDoc } from './mappers';
 import { closeStaleNonCuratedPastEvents, syncCuratedCatalog } from './services/curatedCatalogSync';
-import { purgeExpiredEphemeralEvents } from './services/ephemeralEventPurge';
+import {
+  purgeExpiredEphemeralEvents,
+  purgeOrphanEventParticipations,
+} from './services/ephemeralEventPurge';
 import { realignAllEventEngagement } from './services/eventEngagement';
 
 dotenv.config();
@@ -185,6 +188,7 @@ async function runBootMaintenance(): Promise<void> {
   }
 
   await purgeExpiredEphemeralEvents(new Date());
+  await purgeOrphanEventParticipations();
 
   await seedUsersIfEmpty();
 }

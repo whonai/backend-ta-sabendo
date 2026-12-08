@@ -10,15 +10,15 @@ describe('utils/publicEvents', () => {
     expect(isPublicEventStatus('filtered_out')).toBe(false);
   });
 
-  it('published, closed e unconfirmed são públicos', () => {
+  it('published e unconfirmed são públicos; closed não', () => {
     expect(isPublicEventStatus('published')).toBe(true);
-    expect(isPublicEventStatus('closed')).toBe(true);
+    expect(isPublicEventStatus('closed')).toBe(false);
     expect(isPublicEventStatus('unconfirmed')).toBe(true);
   });
 
-  it('PUBLIC_EVENT_STATUS_FILTER exclui pending e rejected', () => {
+  it('PUBLIC_EVENT_STATUS_FILTER exclui pending, rejected e closed', () => {
     expect(PUBLIC_EVENT_STATUS_FILTER.status.$nin).toEqual(
-      expect.arrayContaining(['pending', 'rejected'])
+      expect.arrayContaining(['pending', 'rejected', 'closed'])
     );
   });
 

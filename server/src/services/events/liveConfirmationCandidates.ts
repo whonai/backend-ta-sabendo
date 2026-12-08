@@ -62,7 +62,7 @@ export function buildLiveConfirmationCandidatesMongoFilter(now = new Date()): Re
 
   return {
     status: {
-      $in: PUBLIC_EVENT_STATUS_INCLUDED.filter((status) => status !== 'closed'),
+      $in: [...PUBLIC_EVENT_STATUS_INCLUDED],
     },
     id: { $nin: CURATED_EVENT_IDS },
     $or: [

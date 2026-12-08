@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
 import { AppEvent, ReputationLevel } from '../types';
 import { toAppEvent } from '../mappers';
+import { resolveEventStartAndExpiresAt } from '../utils/eventsIngestSchedule';
 import { dayLabelForEvent, ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
 import { getRequestUserId, requireAuth } from '../middleware/requireAuth';
 import {
@@ -183,8 +184,17 @@ router.post('/', async (req, res) => {
         existingEventId: dup.existingEventId,
       });
     }
-    await saveEvent(newEvent);
-    res.status(201).json(newEvent);
+    const { startDate, expiresAt } = resolveEventStartAndExpiresAt(
+      schedule.date,
+      schedule.startTime,
+      schedule.endTime
+    );
+    const persisted = await saveEvent({
+      ...newEvent,
+      startDate,
+      expiresAt,
+    } as AppEvent);
+    res.status(201).json(persisted);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Erro desconhecido';
     res.status(500).json({ message: 'Erro criando evento', error: message });

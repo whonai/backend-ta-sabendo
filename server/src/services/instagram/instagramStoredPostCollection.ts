@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { purgeEventById } from '../ephemeralEventPurge';
 import InstagramStoryModel from '../../models/instagramStory';
 import { formatYmdInBahia } from '../../utils/eventSchedule';
 import { parentPostKey } from './instagramPostGroupKey';
@@ -235,8 +236,10 @@ export async function purgeStoredPostCollection(rawUsername: string): Promise<{
       : { deletedCount: 0 };
   let deletedEvents = 0;
   if (eventIds.length > 0) {
-    const evDel = await EventModel.deleteMany({ id: { $in: eventIds } });
-    deletedEvents = evDel.deletedCount ?? 0;
+    for (const eventId of eventIds) {
+      await purgeEventById(eventId);
+      deletedEvents += 1;
+    }
   }
 
   return {

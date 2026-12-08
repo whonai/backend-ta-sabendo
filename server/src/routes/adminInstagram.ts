@@ -24,6 +24,7 @@ import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutco
 import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { purgeEventById } from '../services/ephemeralEventPurge';
 
 const router = Router();
 
@@ -289,10 +290,11 @@ router.patch('/events/:id', async (req, res) => {
 });
 
 router.delete('/events/:id', async (req, res) => {
-  const result = await EventModel.deleteOne({ id: req.params.id });
-  if (!result.deletedCount) {
+  const exists = await EventModel.findOne({ id: req.params.id }).select('id').lean();
+  if (!exists) {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
+  await purgeEventById(req.params.id);
   invalidatePublicEventsListCache();
   res.json({ success: true });
 });

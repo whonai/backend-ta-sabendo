@@ -1,4 +1,4 @@
-import { purgeExpiredEphemeralEvents } from './ephemeralEventPurge';
+import { purgeExpiredEphemeralEvents, purgeOrphanEventParticipations } from './ephemeralEventPurge';
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
@@ -12,6 +12,7 @@ export function startEphemeralEventPurgeScheduler(): void {
     running = true;
     try {
       await purgeExpiredEphemeralEvents(new Date());
+      await purgeOrphanEventParticipations();
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('[ephemeral] Purge tick failed', err);
