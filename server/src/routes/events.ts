@@ -60,7 +60,9 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
     ensureMunicipalityOnRecord(doc);
   }
   Object.assign(normalized, doc);
-  const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>);
+  const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>, {
+    preserveCuratorialStatus: true,
+  });
   await EventModel.findOneAndUpdate({ id: normalized.id }, persisted, { upsert: true, new: true });
   invalidatePublicEventsListCache();
   return toAppEvent(persisted) as AppEvent;

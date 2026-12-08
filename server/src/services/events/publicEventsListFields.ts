@@ -34,4 +34,6 @@ export const PUBLIC_EVENTS_LIST_SELECT = [
   'municipalityName',
   'municipalityUf',
   'citySlug',
+  'vibeTags',
+  'isFree',
 ].join(' ');

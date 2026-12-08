@@ -24,6 +24,7 @@ import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutco
 import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { applyVibeTagsOnWrite, sanitizeManualVibeTags } from '../utils/eventVibeTags';
 
 const router = Router();
 
@@ -232,10 +233,19 @@ router.patch('/events/:id', async (req, res) => {
     'municipalityIbgeId',
     'municipalityName',
     'municipalityUf',
+    'vibeTags',
+    'vibeTagsLocked',
   ] as const;
 
   for (const key of editable) {
     if (body[key] !== undefined) patch[key] = body[key];
+  }
+
+  if (body.vibeTags !== undefined) {
+    patch.vibeTags = sanitizeManualVibeTags(body.vibeTags);
+    patch.vibeTagsLocked = true;
+  } else if (body.vibeTagsLocked === true) {
+    patch.vibeTagsLocked = true;
   }
 
   if (body.date || body.startTime || body.endTime) {
@@ -276,7 +286,11 @@ router.patch('/events/:id', async (req, res) => {
   ensureMunicipalityOnRecord(patch, venueForMunicipality as Record<string, unknown> | null);
 
   patch.updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
+  if (patch.vibeTagsLocked !== true) {
+    applyVibeTagsOnWrite(patch);
+  }
+  const persisted = normalizeEventPayload(patch, { preserveCuratorialStatus: true });
+  await EventModel.findOneAndUpdate({ id: req.params.id }, persisted, { upsert: true });
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);

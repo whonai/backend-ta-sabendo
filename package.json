@@ -15,6 +15,7 @@
     "build:server": "cd server && npm ci && npm run build",
     "migrate:normalize-events": "cd server && npm run migrate:normalize-events",
     "indexes:ensure": "cd server && npm run indexes:ensure",
+    "backfill:vibe-tags": "cd server && npm run backfill:vibe-tags",
     "start:prod": "cd server && npm start",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

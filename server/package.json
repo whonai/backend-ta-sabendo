@@ -20,6 +20,7 @@
     "purge:ephemeral": "ts-node --transpile-only src/scripts/purgeEphemeralEvents.ts",
     "backfill:municipalities": "ts-node --transpile-only src/scripts/backfillEventMunicipalities.ts",
     "backfill:categories": "ts-node --transpile-only src/scripts/backfillCategories.ts",
+    "backfill:vibe-tags": "ts-node --transpile-only src/scripts/backfillVibeTags.ts",
     "collect:sympla": "tsx src/scripts/runSymplaMotorCollect.ts",
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",
     "migrate:normalize-events": "tsx src/scripts/migrateNormalizeEventPayload.ts",
