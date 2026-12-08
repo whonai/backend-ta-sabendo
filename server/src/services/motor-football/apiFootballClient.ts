@@ -1,18 +1,10 @@
-import {
-  API_FOOTBALL_BASE_URL,
-  API_FOOTBALL_TIMEZONE,
-  assertApiFootballKeyConfigured,
-} from './apiFootballEnv';
-import {
-  API_FOOTBALL_HTTP_MAX_ATTEMPTS,
-  API_FOOTBALL_RETRY_BASE_DELAY_MS,
-  apiFootballHttpAbortSignal,
-  isApiFootballRetryableHttpStatus,
-  isApiFootballTransientFetchError,
-  parseRetryAfterMs,
-} from './apiFootballHttpPolicy';
+import { API_FOOTBALL_LEAGUE_LABELS } from './apiFootballLeagues';
+import { fetchBrasileiraoFixturesFromApiNinjas } from './apiNinjasSoccerClient';
+import { fetchEspnLeagueFixturesInRange } from './espnSoccerClient';
+import { fetchFbfBaianoFixturesInRange } from './fbfBaianoScraper';
+import { resolveFootballLeagueFetchStrategy } from './footballLeagueProviders';
+import { getApiNinjasApiKey } from './apiFootballEnv';
 import type { ApiFootballFixturesApiResponse } from './apiFootballTypes';
-import { sleepMs } from './apiFootballSleep';
 
 export type FetchLeagueFixturesParams = {
   leagueId: number;
@@ -28,103 +20,84 @@ export type FetchLeagueFixturesResult = {
   apiRequests: number;
 };
 
-function parseApiFootballErrors(errors: unknown): string | null {
-  if (!errors) return null;
-  if (typeof errors === 'string' && errors.trim()) return errors;
-  if (typeof errors === 'object') {
-    const entries = Object.entries(errors as Record<string, unknown>);
-    const parts = entries
-      .map(([k, v]) => `${k}: ${String(v)}`)
-      .filter(Boolean);
-    if (parts.length > 0) return parts.join('; ');
-  }
-  return 'Erro desconhecido na API-Football';
-}
-
-async function fetchFixturesOnce(
-  url: string,
-  apiKey: string
-): Promise<{ status: number; headers: Headers; body: ApiFootballFixturesApiResponse }> {
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      'x-apisports-key': apiKey,
-    },
-    signal: apiFootballHttpAbortSignal(),
-  });
-  const body = (await res.json()) as ApiFootballFixturesApiResponse;
-  return { status: res.status, headers: res.headers, body };
-}
-
 export async function fetchLeagueFixturesInRange(
   params: FetchLeagueFixturesParams
 ): Promise<FetchLeagueFixturesResult> {
-  const apiKey = params.apiKey ?? assertApiFootballKeyConfigured();
-  const url = new URL(`${API_FOOTBALL_BASE_URL}/fixtures`);
-  url.searchParams.set('league', String(params.leagueId));
-  url.searchParams.set('season', String(params.season));
-  url.searchParams.set('from', params.fromYmd);
-  url.searchParams.set('to', params.toYmd);
-  url.searchParams.set('timezone', API_FOOTBALL_TIMEZONE);
+  const leagueLabel = API_FOOTBALL_LEAGUE_LABELS[params.leagueId] ?? `Liga ${params.leagueId}`;
+  const strategy = resolveFootballLeagueFetchStrategy(params.leagueId);
 
-  let lastError: Error | null = null;
-  let apiRequests = 0;
-
-  for (let attempt = 1; attempt <= API_FOOTBALL_HTTP_MAX_ATTEMPTS; attempt += 1) {
-    apiRequests += 1;
-    try {
-      const { status, headers, body } = await fetchFixturesOnce(url.toString(), apiKey);
-      const apiError = parseApiFootballErrors(body.errors);
-
-      if (status === 429 || isApiFootballRetryableHttpStatus(status)) {
-        const retryable = attempt < API_FOOTBALL_HTTP_MAX_ATTEMPTS;
-        if (retryable) {
-          const waitMs = parseRetryAfterMs(headers) ?? API_FOOTBALL_RETRY_BASE_DELAY_MS;
-          console.warn(
-            `[collect:football] API liga=${params.leagueId} HTTP ${status} — retry em ${waitMs}ms (tentativa ${attempt}/${API_FOOTBALL_HTTP_MAX_ATTEMPTS})`
-          );
-          await sleepMs(waitMs);
-          continue;
-        }
-        throw new Error(
-          apiError
-            ? `API-Football HTTP ${status}: ${apiError}`
-            : `API-Football HTTP ${status} (liga ${params.leagueId})`
-        );
-      }
-
-      if (!status || status < 200 || status >= 300) {
-        throw new Error(
-          apiError
-            ? `API-Football HTTP ${status}: ${apiError}`
-            : `API-Football HTTP ${status} (liga ${params.leagueId})`
-        );
-      }
-
-      if (apiError) {
-        throw new Error(`API-Football liga ${params.leagueId}: ${apiError}`);
-      }
-
-      return {
-        leagueId: params.leagueId,
-        fixtures: Array.isArray(body.response) ? body.response : [],
-        apiRequests,
-      };
-    } catch (err: unknown) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      const retryable =
-        attempt < API_FOOTBALL_HTTP_MAX_ATTEMPTS &&
-        isApiFootballTransientFetchError(lastError);
-      if (retryable) {
+  if (strategy === 'api_ninjas_brasileirao') {
+    const ninjasKey = params.apiKey ?? getApiNinjasApiKey();
+    if (ninjasKey) {
+      try {
+        const ninjas = await fetchBrasileiraoFixturesFromApiNinjas({
+          fromYmd: params.fromYmd,
+          toYmd: params.toYmd,
+          season: params.season,
+          leagueId: params.leagueId,
+          leagueName: leagueLabel,
+          apiKey: ninjasKey,
+        });
+        return {
+          leagueId: params.leagueId,
+          fixtures: ninjas.fixtures,
+          apiRequests: ninjas.apiRequests,
+        };
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
         console.warn(
-          `[collect:football] rede/timeout liga=${params.leagueId} — retry em ${API_FOOTBALL_RETRY_BASE_DELAY_MS}ms (${lastError.message})`
+          `[collect:football] API Ninjas liga=${params.leagueId} falhou — fallback ESPN bra.1 (${message})`
         );
-        await sleepMs(API_FOOTBALL_RETRY_BASE_DELAY_MS);
-        continue;
       }
-      throw lastError;
+    } else {
+      console.warn(
+        `[collect:football] API_NINJAS_KEY ausente — usando ESPN bra.1 para liga ${params.leagueId}`
+      );
     }
+
+    const espnFallback = await fetchEspnLeagueFixturesInRange({
+      leagueId: params.leagueId,
+      leagueName: leagueLabel,
+      season: params.season,
+      fromYmd: params.fromYmd,
+      toYmd: params.toYmd,
+    });
+    return {
+      leagueId: params.leagueId,
+      fixtures: espnFallback.fixtures,
+      apiRequests: espnFallback.apiRequests,
+    };
   }
 
-  throw lastError ?? new Error(`API-Football liga ${params.leagueId}: falha após tentativas`);
+  if (strategy === 'fbf_baiano') {
+    const fbf = await fetchFbfBaianoFixturesInRange({
+      leagueId: params.leagueId,
+      leagueName: leagueLabel,
+      season: params.season,
+      fromYmd: params.fromYmd,
+      toYmd: params.toYmd,
+    });
+    return {
+      leagueId: params.leagueId,
+      fixtures: fbf.fixtures,
+      apiRequests: fbf.apiRequests,
+    };
+  }
+
+  if (strategy === 'espn_scoreboard') {
+    const espn = await fetchEspnLeagueFixturesInRange({
+      leagueId: params.leagueId,
+      leagueName: leagueLabel,
+      season: params.season,
+      fromYmd: params.fromYmd,
+      toYmd: params.toYmd,
+    });
+    return {
+      leagueId: params.leagueId,
+      fixtures: espn.fixtures,
+      apiRequests: espn.apiRequests,
+    };
+  }
+
+  throw new Error(`Estratégia de coleta não implementada para liga ${params.leagueId}`);
 }

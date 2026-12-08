@@ -1,5 +1,11 @@
-/** Plano gratuito API-Football — até ~10 req/min; espaçamento entre ligas. */
+/** Espaçamento entre ligas (Ninjas / ESPN / FBF) — evita burst no GitHub Actions. */
 export const API_FOOTBALL_INTER_LEAGUE_DELAY_MS = 1_750;
+
+/** Entre dias no calendário ESPN (scoreboard público). */
+export const FOOTBALL_ESPN_INTER_DAY_DELAY_MS = 450;
+
+/** Entre páginas/jogos no scrape FBF. */
+export const FOOTBALL_FBF_INTER_GAME_DELAY_MS = 500;
 
 /** Anti-timeout: cada request HTTP aborta após 15s. */
 export const API_FOOTBALL_HTTP_TIMEOUT_MS = 15_000;

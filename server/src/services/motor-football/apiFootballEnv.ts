@@ -1,10 +1,15 @@
 export const ENV_API_FOOTBALL_KEY = 'API_FOOTBALL_KEY';
+export const ENV_API_NINJAS_KEY = 'API_NINJAS_KEY';
 export const ENV_API_FOOTBALL_EXTRA_LEAGUE_IDS = 'API_FOOTBALL_EXTRA_LEAGUE_IDS';
-export const API_FOOTBALL_BASE_URL = 'https://v3.football.api-sports.io';
 export const API_FOOTBALL_TIMEZONE = 'America/Bahia';
 
+/** @deprecated Coleta usa API Ninjas + ESPN + FBF; mantido só para migração de env. */
 export function getApiFootballApiKey(env: NodeJS.ProcessEnv = process.env): string {
   return env[ENV_API_FOOTBALL_KEY]?.trim() ?? '';
+}
+
+export function getApiNinjasApiKey(env: NodeJS.ProcessEnv = process.env): string {
+  return env[ENV_API_NINJAS_KEY]?.trim() ?? '';
 }
 
 export function parseApiFootballExtraLeagueIds(env: NodeJS.ProcessEnv = process.env): number[] {
@@ -18,24 +23,22 @@ export function parseApiFootballExtraLeagueIds(env: NodeJS.ProcessEnv = process.
   return [...new Set(ids)];
 }
 
-export function assertApiFootballKeyConfigured(env: NodeJS.ProcessEnv = process.env): string {
-  const key = getApiFootballApiKey(env);
-  if (!key) {
-    throw new Error(
-      `${ENV_API_FOOTBALL_KEY} não configurada — cadastre no .env local e no GitHub Actions (Secrets).`
-    );
-  }
-  return key;
+/** Coleta gratuita: Ninjas (Série A) + ESPN + FBF — não exige chave paga. */
+export function assertApiFootballKeyConfigured(_env: NodeJS.ProcessEnv = process.env): string {
+  return getApiNinjasApiKey(_env);
 }
 
 export type ApiFootballRuntimeStatus = {
   configured: boolean;
+  apiNinjasConfigured: boolean;
   extraLeagueIds: number[];
 };
 
 export function getApiFootballRuntimeStatus(env: NodeJS.ProcessEnv = process.env): ApiFootballRuntimeStatus {
+  const apiNinjasConfigured = Boolean(getApiNinjasApiKey(env));
   return {
-    configured: Boolean(getApiFootballApiKey(env)),
+    configured: true,
+    apiNinjasConfigured,
     extraLeagueIds: parseApiFootballExtraLeagueIds(env),
   };
 }

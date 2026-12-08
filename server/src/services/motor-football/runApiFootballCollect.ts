@@ -3,7 +3,7 @@ import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from '../events/publicEventsListPagina
 import { fetchLeagueFixturesInRange } from './apiFootballClient';
 import { API_FOOTBALL_INTER_LEAGUE_DELAY_MS } from './apiFootballHttpPolicy';
 import { sleepMs } from './apiFootballSleep';
-import { assertApiFootballKeyConfigured } from './apiFootballEnv';
+import { getApiNinjasApiKey } from './apiFootballEnv';
 import {
   API_FOOTBALL_LEAGUE_LABELS,
   resolveApiFootballLeagueIds,
@@ -37,7 +37,7 @@ export type ApiFootballCollectBatchSummary = {
 export async function runApiFootballCollectBatch(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<ApiFootballCollectBatchSummary> {
-  const apiKey = assertApiFootballKeyConfigured(env);
+  const apiKey = getApiNinjasApiKey(env) || undefined;
   const fromYmd = formatYmdInBahia(new Date());
   const toYmd = addDaysToYmd(fromYmd, PUBLIC_EVENTS_TAB_HORIZON_DAYS);
   const season = resolveApiFootballSeasonForDate(fromYmd);

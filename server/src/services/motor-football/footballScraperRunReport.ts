@@ -171,7 +171,7 @@ export async function finalizeApiFootballScraperRunReport(
   const record = buildApiFootballScraperRunRecord(batch, startedAt, finishedAt, env);
   logApiFootballScraperRunConsole(record);
   await appendGithubStepSummary(
-    `## API-Football\n\n- Requisições: **${record.totals.apiRequests}**\n- Publicados: **${record.totals.savedPublished}**\n- \`pending_location\`: **${record.totals.savedPendingLocation}**\n`
+    `## Coleta futebol (API Ninjas / ESPN / FBF)\n\n- Requisições: **${record.totals.apiRequests}**\n- Publicados: **${record.totals.savedPublished}**\n- \`pending_location\`: **${record.totals.savedPendingLocation}**\n`
   );
   await persistApiFootballScraperRun(record);
   return record;
