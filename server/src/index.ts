@@ -25,6 +25,7 @@ import {
 } from './instagram/instagramRuntimeStatus';
 import { getApifyRuntimeStatus } from './instagram/apifyRuntimeStatus';
 import { getGeminiRuntimeStatus } from './services/vision/geminiRuntimeStatus';
+import { getApiFootballRuntimeStatus } from './services/motor-football/apiFootballEnv';
 import { initializeGeminiVisionModel } from './services/vision/geminiVisionModelResolve';
 import { configureWebPush, isWebPushConfigured } from './services/push/webPushService';
 
@@ -103,6 +104,7 @@ app.get('/api/health', (_req, res) => {
     },
     apify: getApifyRuntimeStatus(),
     gemini: getGeminiRuntimeStatus(),
+    apiFootball: getApiFootballRuntimeStatus(),
     push: {
       enabled: isWebPushConfigured(),
     },

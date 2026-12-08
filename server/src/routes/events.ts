@@ -92,7 +92,7 @@ router.get('/', async (req, res) => {
     EventModel.countDocuments(mongoFilter),
     EventModel.find(mongoFilter)
       .select(PUBLIC_EVENTS_LIST_SELECT)
-      .sort({ date: 1, startTime: 1, id: 1 })
+      .sort({ date: 1, startTime: 1, startDate: 1, id: 1 })
       .skip(skip)
       .limit(limit)
       .lean(),

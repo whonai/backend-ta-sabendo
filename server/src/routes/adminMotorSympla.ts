@@ -96,7 +96,11 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       })();
     const col = client.db(dbName).collection('scraper_runs');
     const [rows, lastCron] = await Promise.all([
-      col.find({ source: 'sympla' }).sort({ finishedAt: -1 }).limit(limit).toArray(),
+      col
+        .find({ source: { $in: ['sympla', 'api_football'] } })
+        .sort({ finishedAt: -1 })
+        .limit(limit)
+        .toArray(),
       col.findOne(
         { source: 'sympla', trigger: 'cron' },
         { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }

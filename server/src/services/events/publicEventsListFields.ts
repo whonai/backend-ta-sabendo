@@ -1,4 +1,7 @@
-/** Campos consumidos por cards do app e pins do mapa — sem metadados pesados de ingestão. */
+/**
+ * Campos consumidos por cards do app e pins do mapa — sem metadados pesados de ingestão.
+ * Inclui `date`, `startTime`, `startDate`, `location` e `citySlug` (Sympla, Instagram, api_football).
+ */
 export const PUBLIC_EVENTS_LIST_SELECT = [
   'id',
   'title',
