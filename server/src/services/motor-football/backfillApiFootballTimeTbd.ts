@@ -1,4 +1,4 @@
-import { MongoClient, type Document } from 'mongodb';
+import { MongoClient, ObjectId, type AnyBulkWriteOperation, type Document } from 'mongodb';
 import {
   formatYmdInBahia,
   isValidYmd,
@@ -111,7 +111,7 @@ export async function backfillFutureApiFootballTimeTbd(options?: {
       )
       .batchSize(BATCH_SIZE);
 
-    let bulk: Document[] = [];
+    let bulk: AnyBulkWriteOperation<Document>[] = [];
 
     const flush = async (): Promise<void> => {
       if (bulk.length === 0) return;
@@ -129,9 +129,12 @@ export async function backfillFutureApiFootballTimeTbd(options?: {
       const $set = buildTimeTbdPatch(doc, nowIso);
       if (!$set) continue;
 
+      const rowId = doc._id;
+      if (!(rowId instanceof ObjectId)) continue;
+
       bulk.push({
         updateOne: {
-          filter: { _id: doc._id },
+          filter: { _id: rowId },
           update: { $set },
         },
       });

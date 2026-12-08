@@ -97,10 +97,14 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
         }
       })();
     const col = client.db(dbName).collection('scraper_runs');
-    function finishedAtIso(doc: { finishedAt?: unknown } | null): string | null {
-      if (!doc?.finishedAt) return null;
-      if (typeof doc.finishedAt === 'string') return doc.finishedAt;
-      if (doc.finishedAt instanceof Date) return doc.finishedAt.toISOString();
+    function finishedAtIso(doc: unknown): string | null {
+      const finishedAt =
+        doc && typeof doc === 'object' && 'finishedAt' in doc
+          ? (doc as { finishedAt?: unknown }).finishedAt
+          : undefined;
+      if (!finishedAt) return null;
+      if (typeof finishedAt === 'string') return finishedAt;
+      if (finishedAt instanceof Date) return finishedAt.toISOString();
       return null;
     }
 
