@@ -24,6 +24,7 @@ jobs:
       CI: true
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      APIFY_INSTAGRAM_STORIES_ACTOR_ID: ${{ secrets.APIFY_INSTAGRAM_STORIES_ACTOR_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GITHUB_EVENT_NAME: ${{ github.event_name }}
       GITHUB_RUN_ID: ${{ github.run_id }}
