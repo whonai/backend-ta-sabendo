@@ -20,6 +20,7 @@
     "purge:ephemeral": "ts-node --transpile-only src/scripts/purgeEphemeralEvents.ts",
     "backfill:municipalities": "ts-node --transpile-only src/scripts/backfillEventMunicipalities.ts",
     "backfill:categories": "ts-node --transpile-only src/scripts/backfillCategories.ts",
+    "backfill:football-time-tbd": "ts-node --transpile-only src/scripts/backfillFootballTimeTbd.ts",
     "collect:sympla": "tsx src/scripts/runSymplaMotorCollect.ts",
     "collect:football": "tsx src/scripts/runApiFootballCollect.ts",
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",

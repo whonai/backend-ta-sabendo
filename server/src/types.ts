@@ -42,6 +42,8 @@ export type AppEvent = {
   date: string;
   dayLabel?: string;
   startTime: string;
+  /** Horário do jogo ainda não confirmado (futebol / API Ninjas). */
+  timeTbd?: boolean;
   endTime?: string;
   price: string;
   imageUrl: string;

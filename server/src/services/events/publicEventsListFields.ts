@@ -15,6 +15,7 @@ export const PUBLIC_EVENTS_LIST_SELECT = [
   'date',
   'dayLabel',
   'startTime',
+  'timeTbd',
   'endTime',
   'startDate',
   'price',

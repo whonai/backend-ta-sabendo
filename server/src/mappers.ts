@@ -202,6 +202,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     date: schedule.date,
     dayLabel: schedule.dayLabel,
     startTime: schedule.startTime,
+    timeTbd: raw.timeTbd === true ? true : undefined,
     endTime: schedule.endTime,
     price: String(raw.price ?? 'Gratuito'),
     imageUrl: String(

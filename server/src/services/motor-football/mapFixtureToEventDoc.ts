@@ -72,6 +72,8 @@ export function mapFixtureToEventDraft(
   const externalId = String(fixtureId);
   const appId = `api-football-${externalId}`;
 
+  const timeTbd = item.timeTbd === true;
+
   const baseDraft: Record<string, unknown> = {
     id: appId,
     externalId,
@@ -79,6 +81,7 @@ export function mapFixtureToEventDraft(
     title,
     category: API_FOOTBALL_PUBLIC_CATEGORY,
     startDate,
+    timeTbd,
     expiresAt: expiresAtNormalized,
     venueName: location.venueName,
     address: location.address,

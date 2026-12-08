@@ -10,6 +10,7 @@ import {
 import { getApiNinjasApiKey } from './apiFootballEnv';
 import { stableNumericFixtureId } from './footballFixtureId';
 import { sleepMs } from './apiFootballSleep';
+import { resolveApiNinjasMatchKickoff } from './apiNinjasMatchKickoff';
 
 const API_NINJAS_SOCCER_MATCHES_URL = 'https://api.api-ninjas.com/v1/soccermatches';
 const API_NINJAS_BRASILEIRAO_LEAGUE = 'brasileirao';
@@ -22,7 +23,7 @@ export type ApiNinjasSoccerMatch = {
   season: number;
   round?: string | null;
   date: string;
-  start_time: string;
+  start_time: string | null;
   status: string;
   home_team: { team_id?: string; name: string; abbreviation?: string };
   away_team: { team_id?: string; name: string; abbreviation?: string };
@@ -50,14 +51,16 @@ export function mapApiNinjasMatchToFixture(
   leagueId: number,
   leagueName: string
 ): ApiFootballFixtureResponseItem {
-  const gameId = match.game_id?.trim() || `${match.home_team?.name}-${match.away_team?.name}-${match.start_time}`;
-  const startIso = match.start_time?.trim() || `${match.date}T12:00:00Z`;
-  const startMs = Date.parse(startIso);
+  const gameId =
+    match.game_id?.trim() ||
+    `${match.home_team?.name}-${match.away_team?.name}-${match.start_time ?? match.date}`;
+  const kickoff = resolveApiNinjasMatchKickoff(match);
   return {
+    timeTbd: kickoff.timeTbd,
     fixture: {
       id: stableNumericFixtureId(`ninjas:${gameId}`),
-      date: startIso,
-      timestamp: Number.isFinite(startMs) ? Math.floor(startMs / 1000) : 0,
+      date: kickoff.startIso,
+      timestamp: Number.isFinite(kickoff.startMs) ? Math.floor(kickoff.startMs / 1000) : 0,
       status: { short: mapNinjasStatusToShort(match.status) },
       venue: {
         name: match.venue?.name ?? undefined,

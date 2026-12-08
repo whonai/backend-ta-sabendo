@@ -30,6 +30,8 @@ EventSchema.add({
   date: { type: String, required: false },
   dayLabel: String,
   startTime: String,
+  /** Jogos de futebol (API Ninjas) com horário ainda não confirmado pela CBF. */
+  timeTbd: { type: Boolean, default: false },
   endTime: String,
   price: String,
   imageUrl: String,

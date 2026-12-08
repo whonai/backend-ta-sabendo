@@ -5,6 +5,8 @@ export type ApiFootballFixtureTeam = {
 };
 
 export type ApiFootballFixtureResponseItem = {
+  /** Definido na ingestão API Ninjas quando a CBF ainda não confirmou o horário. */
+  timeTbd?: boolean;
   fixture: {
     id: number;
     date: string;

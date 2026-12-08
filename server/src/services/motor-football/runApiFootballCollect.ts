@@ -16,6 +16,7 @@ import {
   type ApiFootballMongoUpsertResult,
 } from './upsertApiFootballEvents';
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
+import { backfillFutureApiFootballTimeTbd } from './backfillApiFootballTimeTbd';
 
 export type ApiFootballLeagueCollectResult = {
   leagueId: number;
@@ -114,6 +115,18 @@ export async function runApiFootballCollectBatch(
     }
 
     const mongo = await upsertApiFootballEventsToMongo(drafts);
+
+    try {
+      const timeTbdBackfill = await backfillFutureApiFootballTimeTbd();
+      if (timeTbdBackfill.updated > 0) {
+        console.log(
+          `[collect:football] backfill timeTbd: scanned=${timeTbdBackfill.scanned} updated=${timeTbdBackfill.updated}`
+        );
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn(`[collect:football] backfill timeTbd ignorado: ${message}`);
+    }
 
     return {
       fromYmd,
