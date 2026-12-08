@@ -1,4 +1,9 @@
-import { addDaysToYmd, formatYmdInBahia } from '../../utils/eventSchedule';
+import {
+  addDaysToYmd,
+  formatYmdInBahia,
+  parsePublicEventsWhen,
+  resolvePublicEventsWhenYmdRange,
+} from '../../utils/eventSchedule';
 
 /** Alinhado ao front (`PUBLIC_EVENTS_TAB_HORIZON_DAYS`). */
 export const PUBLIC_EVENTS_TAB_HORIZON_DAYS = 45;
@@ -37,6 +42,22 @@ function appendMongoAnd(filter: Record<string, unknown>, clause: Record<string, 
   filter.$and = [clause];
 }
 
+/** Range fechado em `date` (string YMD) e `startDate` (Date) — usa índice composto com `date`. */
+function appendPublicEventsClosedDateRange(
+  filter: Record<string, unknown>,
+  startYmd: string,
+  endYmd: string
+): void {
+  const rangeStart = new Date(`${startYmd}T00:00:00-03:00`);
+  const rangeEnd = new Date(`${endYmd}T23:59:59.999-03:00`);
+  appendMongoAnd(filter, {
+    $or: [
+      { date: { $gte: startYmd, $lte: endYmd } },
+      { startDate: { $gte: rangeStart, $lte: rangeEnd } },
+    ],
+  });
+}
+
 /**
  * Reduz scan no Mongo — só programação recente/futura quando não há filtro de dia explícito.
  * Sympla/ingestão guarda `startDate` (Date) e faz $unset de `date` (legado) — o horizonte precisa dos dois.
@@ -45,15 +66,18 @@ export function applyPublicEventsDateHorizon(
   filter: Record<string, unknown>,
   query: Record<string, string | undefined>
 ): void {
+  const when = parsePublicEventsWhen(query.when);
+  if (when) {
+    const { startYmd, endYmd } = resolvePublicEventsWhenYmdRange(when);
+    appendPublicEventsClosedDateRange(filter, startYmd, endYmd);
+    return;
+  }
+
   if (query.date) {
     const ymd = query.date.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return;
     delete filter.date;
-    const dayStart = new Date(`${ymd}T00:00:00-03:00`);
-    const dayEnd = new Date(`${ymd}T23:59:59.999-03:00`);
-    appendMongoAnd(filter, {
-      $or: [{ date: ymd }, { startDate: { $gte: dayStart, $lte: dayEnd } }],
-    });
+    appendPublicEventsClosedDateRange(filter, ymd, ymd);
     return;
   }
 

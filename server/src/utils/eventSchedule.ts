@@ -31,6 +31,55 @@ export function dayDiffYmd(fromYmd: string, toYmd: string): number {
 }
 
 /** Soma dias em calendário (YYYY-MM-DD), sem drift de fuso. */
+/** Segunda e domingo (YYYY-MM-DD) da semana calendário atual em America/Bahia. */
+export function getCalendarWeekBoundsYmd(referenceDate = new Date()): {
+  startYmd: string;
+  endYmd: string;
+} {
+  const todayYmd = formatYmdInBahia(referenceDate);
+  const anchor = new Date(`${todayYmd}T12:00:00-03:00`);
+  const dayOfWeek = anchor.getDay();
+  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(anchor);
+  monday.setDate(monday.getDate() + mondayOffset);
+  const sunday = new Date(monday);
+  sunday.setDate(sunday.getDate() + 6);
+  return {
+    startYmd: formatYmdInBahia(monday),
+    endYmd: formatYmdInBahia(sunday),
+  };
+}
+
+export type PublicEventsWhenFilter = 'today' | 'tomorrow' | 'this_week' | 'weekend';
+
+export function parsePublicEventsWhen(raw: unknown): PublicEventsWhenFilter | null {
+  const v = String(raw ?? '').trim().toLowerCase();
+  if (v === 'today' || v === 'tomorrow' || v === 'this_week' || v === 'weekend') {
+    return v;
+  }
+  return null;
+}
+
+/** Intervalos fechados para `GET /api/events?when=` — alinhados aos chips da listagem. */
+export function resolvePublicEventsWhenYmdRange(
+  when: PublicEventsWhenFilter,
+  now = new Date()
+): { startYmd: string; endYmd: string } {
+  const todayYmd = formatYmdInBahia(now);
+  if (when === 'today') {
+    return { startYmd: todayYmd, endYmd: todayYmd };
+  }
+  if (when === 'tomorrow') {
+    const tomorrowYmd = addDaysToYmd(todayYmd, 1);
+    return { startYmd: tomorrowYmd, endYmd: tomorrowYmd };
+  }
+  const { startYmd: mondayYmd, endYmd: sundayYmd } = getCalendarWeekBoundsYmd(now);
+  if (when === 'this_week') {
+    return { startYmd: todayYmd, endYmd: sundayYmd };
+  }
+  return { startYmd: addDaysToYmd(mondayYmd, 4), endYmd: sundayYmd };
+}
+
 export function addDaysToYmd(ymd: string, days: number): string {
   if (!isValidYmd(ymd)) {
     throw new Error(`Data inválida: ${ymd}`);
