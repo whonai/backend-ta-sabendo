@@ -133,6 +133,11 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
           );
           sink.addEvents(keptEvents);
         }
+        const discoveredUrls = extractEventUrlsFromSymplaApiJson(json);
+        const mergedUrls = [...new Set([...keptUrls, ...discoveredUrls])];
+        if (mergedUrls.length > 0) {
+          sink.addUrls(mergedUrls);
+        }
         if (keptUrls.length > 0) {
           sink.log.info(`[Sympla API] +${keptUrls.length} link(s) elegíveis ← ${url.slice(0, 100)}`);
         } else if (apiEvents.length === 0) {

@@ -17,13 +17,21 @@ function pickString(obj: Record<string, unknown>, keys: string[]): string | null
 }
 
 function categoryFromApi(obj: Record<string, unknown>): string | null {
-  const direct = pickString(obj, ['sympla_category', 'category', 'category_name', 'categoryName']);
+  const direct = pickString(obj, [
+    'sympla_category',
+    'category',
+    'category_name',
+    'categoryName',
+    'event_category',
+  ]);
   if (direct) return direct;
   const nested = obj.category;
   const catObj = asRecord(nested);
   if (catObj) {
     return pickString(catObj, ['name', 'title', 'label']);
   }
+  const eventType = pickString(obj, ['event_type', 'type']);
+  if (eventType && !/^normal$/i.test(eventType)) return eventType;
   return null;
 }
 
@@ -83,6 +91,16 @@ function geoFromApiLocation(obj: Record<string, unknown>): {
     lng = typeof lngRaw === 'number' ? lngRaw : lngRaw != null ? Number(lngRaw) : NaN;
     if (Number.isNaN(lat)) lat = null;
     if (Number.isNaN(lng)) lng = null;
+  }
+  if (lat == null || lng == null) {
+    const latTop = loc.latitude ?? loc.lat;
+    const lngTop = loc.longitude ?? loc.lon ?? loc.lng;
+    const latN = typeof latTop === 'number' ? latTop : latTop != null ? Number(latTop) : NaN;
+    const lngN = typeof lngTop === 'number' ? lngTop : lngTop != null ? Number(lngTop) : NaN;
+    if (Number.isFinite(latN) && Number.isFinite(lngN)) {
+      lat = latN;
+      lng = lngN;
+    }
   }
 
   return { lat, lng, venue_name, address };
@@ -211,8 +229,10 @@ export function sortSymplaEventsByStartDate(events: NormalizedSymplaEvent[]): No
 export function isSymplaApiEventDetailComplete(event: NormalizedSymplaEvent): boolean {
   if (event.is_online) return false;
   const hasSchedule = Boolean(event.title && event.start_date && event.external_id);
-  const hasPlace =
-    ((event.address ?? '').trim().length >= 8 || (event.venue_name ?? '').trim().length >= 2) &&
-    (event.sympla_category ?? '').trim().length > 1;
+  const hasAddressOrVenue =
+    (event.address ?? '').trim().length >= 8 || (event.venue_name ?? '').trim().length >= 2;
+  const hasCategory = (event.sympla_category ?? '').trim().length > 1;
+  const hasGeoPin = event.latitude != null && event.longitude != null;
+  const hasPlace = hasAddressOrVenue && (hasCategory || hasGeoPin);
   return hasSchedule && hasPlace;
 }
