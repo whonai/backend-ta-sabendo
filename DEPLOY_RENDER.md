@@ -49,9 +49,23 @@ Detalhes: `ta-sabendo/DEPLOY_VERCEL.md`.
 | Campo | Valor |
 |-------|--------|
 | Root Directory | `server` |
-| Build Command | `npm ci --include=dev && npm run build` |
+| Build Command | `cd ../motor-sympla && npm ci && npm run build && cd ../server && npm ci --include=dev && npm run build` |
 | Start Command | `npm start` |
 | Health Check Path | `/api/health` |
+
+### Erro comum (`ts-node-dev: not found`)
+
+Se o Render estiver na **raiz** do repo com **Build** `npm run build` (só Nest legado) e **Start** `npm run start` antigo, o deploy compila mas cai no `ts-node-dev` (devDependency, não roda em `NODE_ENV=production`).
+
+Corrija no dashboard **ou** use o blueprint:
+
+| Campo | Valor (raiz do repo) |
+|-------|----------------------|
+| Root Directory | *(vazio)* |
+| Build Command | `npm run build` → agora roda `motor-sympla` + `server` (`tsc`) |
+| Start Command | `npm start` → `node server/dist/index.js` |
+
+Prefira **Root Directory `server`** (tabela acima) ou o `render.yaml`.
 
 ## Validar
 
