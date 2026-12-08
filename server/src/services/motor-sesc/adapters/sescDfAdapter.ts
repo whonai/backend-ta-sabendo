@@ -65,12 +65,14 @@ function absoluteDfAsset(path: string): string {
 }
 
 function resolveDfVenue(row: DfEventRow, text: string): { venueName: string; cityName: string } {
+  const localObj =
+    row.local != null && typeof row.local !== 'string' ? row.local : null;
   const localCandidates = [
     row.eventLocal?.localName,
     row.eventLocal?.name,
     typeof row.local === 'string' ? row.local : null,
-    row.local?.localName,
-    row.local?.name,
+    localObj?.localName,
+    localObj?.name,
     row.localName,
   ]
     .map((value) => String(value || '').trim())
