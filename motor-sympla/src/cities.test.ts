@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  TIER_1_DAILY,
   TIER_2_WEEKLY,
   partitionCitySlugsRoundRobin,
   resolveCitySlugsForTier,
+  resolveTier1BatchIndexFromSchedule,
   resolveTier2BatchIndexFromSchedule,
   weekdayIndexMon0InTimeZone,
 } from './cities.js';
@@ -46,4 +48,22 @@ test('BATCH explícito 0|1|2 com TOTAL_BATCHES=3', () => {
   const slugs = resolveCitySlugsForTier(env);
   const expected = partitionCitySlugsRoundRobin(TIER_2_WEEKLY, 1, 3);
   assert.deepEqual(slugs, expected);
+});
+
+test('tier 1 automático usa fatia round-robin (~13 cidades com 6 fatias)', () => {
+  const mon = new Date('2026-12-07T12:00:00.000Z');
+  const batchIndex = resolveTier1BatchIndexFromSchedule(mon, { SYMPLA_SCHEDULE_TZ: 'UTC' });
+  const slugs = resolveCitySlugsForTier({
+    TIER: '1',
+    TOTAL_BATCHES: '6',
+    BATCH: String(batchIndex),
+  });
+  const expected = partitionCitySlugsRoundRobin(TIER_1_DAILY, batchIndex, 6);
+  assert.deepEqual(slugs, expected);
+  assert.ok(slugs.length >= 10 && slugs.length <= 14);
+});
+
+test('tier 1 SYMPLA_TIER1_BATCH_MODE=full mantém todas as cidades', () => {
+  const slugs = resolveCitySlugsForTier({ TIER: '1', SYMPLA_TIER1_BATCH_MODE: 'full' });
+  assert.deepEqual(slugs, TIER_1_DAILY);
 });

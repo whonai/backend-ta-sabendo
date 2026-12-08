@@ -78,7 +78,7 @@ export type SymplaApiCaptureSink = {
   addEvents?: (events: NormalizedSymplaEvent[]) => void;
   onListingRejected?: (event: NormalizedSymplaEvent, reason: string) => void;
   onListingQuarantined?: (event: NormalizedSymplaEvent, filterReason: string) => void;
-  onHttpStatus?: (status: number, url: string) => void;
+  onHttpStatus?: (status: number, url: string, contentType: string) => void;
   citySlug: string;
   scrapedAtIso: string;
   listingDateWindow: SymplaCollectDateWindow;
@@ -95,8 +95,8 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
       try {
         const url = response.url();
         const status = response.status();
-        sink.onHttpStatus?.(status, url);
         const contentType = response.headers()['content-type'] ?? '';
+        sink.onHttpStatus?.(status, url, contentType);
         if (status < 200 || status >= 300) return;
         if (!looksLikeSymplaListingApi(url, contentType)) return;
 

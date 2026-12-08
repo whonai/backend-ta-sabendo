@@ -23,7 +23,9 @@ async function main(): Promise<void> {
 
     for (const result of batch.results) {
       console.log(
-        `[collect:sympla] ${result.citySlug} links=${result.eventLinksFound} salvos=${result.eventsScraped} mongo upsert=${result.mongo.upserted} modified=${result.mongo.modified}`
+        `[collect:sympla] ${result.citySlug} links=${result.eventLinksFound} salvos=${result.eventsScraped} ` +
+          `mongo upsert=${result.mongo.upserted} modified=${result.mongo.modified} ` +
+          `skippedFilter=${result.eventsSkippedFilter ?? 0} skippedFreshMongo=${result.eventPagesSkippedFreshMongo ?? 0}`
       );
       console.log(`[collect:sympla] arquivo=${result.outputFile}`);
       if (result.circuitBreakerTripped) {

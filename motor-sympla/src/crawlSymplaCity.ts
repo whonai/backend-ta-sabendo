@@ -49,7 +49,11 @@ import {
   sleepMs,
   SYMPLA_EVENT_PAGE_DELAY_MS,
   SYMPLA_LISTING_PAGE_DELAY_MS,
+  SYMPLA_LISTING_SCROLL_PAUSE_MS,
 } from './symplaCrawlDelays.js';
+import { resolveSymplaMaxRequestsPerMinute } from './symplaCrawlRateLimit.js';
+import { resolveSymplaProxyConfiguration } from './symplaProxyConfiguration.js';
+import { shouldTrackSymplaRateLimitResponse } from './symplaHttpRateLimitSignals.js';
 import { resolveMaxEventPagesForTier } from './cities.js';
 import { findRecentlyUpdatedSymplaExternalIds } from './symplaMongoFreshSkip.js';
 
@@ -208,9 +212,13 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     }
   };
 
+  const proxyConfiguration = resolveSymplaProxyConfiguration();
+  const maxRequestsPerMinute = resolveSymplaMaxRequestsPerMinute();
+
   const crawler = new PlaywrightCrawler({
     maxConcurrency,
-    maxRequestsPerMinute: 12,
+    maxRequestsPerMinute,
+    ...(proxyConfiguration ? { proxyConfiguration } : {}),
     browserPoolOptions: {
       useFingerprints: true,
     },
@@ -225,7 +233,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           listingDateWindow,
           listingEarlyStop,
           log,
-          onHttpStatus: (status) => {
+          onHttpStatus: (status, url, contentType) => {
+            if (!shouldTrackSymplaRateLimitResponse(url, contentType)) return;
             circuitBreaker.recordHttpStatus(status);
             if (circuitBreaker.tripped) crawlState.aborted = true;
           },
@@ -308,7 +317,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
         await scrollSymplaListingWithEarlyStop(page, {
           maxScrolls: listingMaxScrolls,
-          pauseMs: { min: 1500, max: 3000 },
+          pauseMs: SYMPLA_LISTING_SCROLL_PAUSE_MS,
           citySlug,
           scrapedAtIso: runStartedAt,
           dateWindow: listingDateWindow,
@@ -353,7 +362,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           }
           await scrollSymplaListingWithEarlyStop(page, {
             maxScrolls: Math.min(listingMaxScrolls, 10),
-            pauseMs: { min: 2000, max: 3500 },
+            pauseMs: SYMPLA_LISTING_SCROLL_PAUSE_MS,
             citySlug,
             scrapedAtIso: runStartedAt,
             dateWindow: listingDateWindow,
@@ -444,7 +453,9 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           });
         } else {
           log.info(
-            `Sympla: nenhuma página individual necessária (coletados via API: ${collected.length}).`
+            `Sympla: nenhuma página individual enfileirada (salvos=${collected.length}, ` +
+              `ignoradosFiltro=${eventsSkippedFilter}, freshMongo=${skippedFreshThisBatch}, ` +
+              `maxEventPages=${maxEventPages}${crawlState.aborted ? ', circuitBreaker' : ''}).`
           );
         }
         syncCounters();

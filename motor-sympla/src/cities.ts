@@ -8,6 +8,9 @@ export const SYMPLA_TIER_CITIES_PER_BATCH = 15;
 /** Fatias round-robin do tier 2 (seg–sáb, cada fatia 2×/semana). */
 export const SYMPLA_TIER_2_ROTATION_BATCHES = 3;
 
+/** Fatias round-robin do tier 1 (~75 cidades; padrão 6 fatias ≈ 13 cidades/execução diária). */
+export const SYMPLA_TIER_1_ROTATION_BATCHES = 6;
+
 export const DEFAULT_SYMPLA_SCHEDULE_TZ = 'America/Sao_Paulo';
 
 /** ~75 cidades — cron diário (TIER=1). Slugs Sympla: cidade-uf, minúsculo, sem acento. */
@@ -179,9 +182,20 @@ export function parseSymplaBatchIndex(raw: string | undefined): number | null {
   return n;
 }
 
+function tierFromEnv(env: NodeJS.ProcessEnv): string | undefined {
+  return env.TIER?.trim();
+}
+
+export function resolveTier1TotalBatches(env: NodeJS.ProcessEnv = process.env): number {
+  const explicit = parsePositiveInt(env.TOTAL_BATCHES ?? env.SYMPLA_TOTAL_BATCHES, 0);
+  if (explicit > 0) return explicit;
+  return SYMPLA_TIER_1_ROTATION_BATCHES;
+}
+
 export function resolveTotalBatches(env: NodeJS.ProcessEnv = process.env): number {
   const explicit = parsePositiveInt(env.TOTAL_BATCHES ?? env.SYMPLA_TOTAL_BATCHES, 0);
   if (explicit > 0) return explicit;
+  if (tierFromEnv(env) === '1') return SYMPLA_TIER_1_ROTATION_BATCHES;
   return SYMPLA_TIER_2_ROTATION_BATCHES;
 }
 
@@ -216,6 +230,33 @@ export function resolveTier2BatchIndex(
   const total = resolveTotalBatches(env);
   if (fromEnv != null) return fromEnv % total;
   return resolveTier2BatchIndexFromSchedule(now, env);
+}
+
+export function resolveTier1BatchIndexFromSchedule(
+  now: Date = new Date(),
+  env: NodeJS.ProcessEnv = process.env
+): number {
+  const tz = env.SYMPLA_SCHEDULE_TZ?.trim() || DEFAULT_SYMPLA_SCHEDULE_TZ;
+  const mon0 = weekdayIndexMon0InTimeZone(now, tz);
+  const total = resolveTier1TotalBatches(env);
+  return mon0 % total;
+}
+
+export function resolveTier1BatchIndex(
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date()
+): number {
+  const fromEnv = parseSymplaBatchIndex(env.BATCH ?? env.SYMPLA_BATCH);
+  const total = resolveTier1TotalBatches(env);
+  if (fromEnv != null) return fromEnv % total;
+  return resolveTier1BatchIndexFromSchedule(now, env);
+}
+
+function tier1UsesFullListBatch(env: NodeJS.ProcessEnv): boolean {
+  const mode = (env.SYMPLA_TIER1_BATCH_MODE ?? env.SYMPLA_TIER_1_BATCH_MODE ?? '')
+    .trim()
+    .toLowerCase();
+  return mode === 'full' || mode === 'all' || mode === 'complete';
 }
 
 export function partitionCitySlugsRoundRobin(
@@ -273,7 +314,12 @@ export function describeSymplaTierBatch(env: NodeJS.ProcessEnv = process.env): s
   if (tier === '1') {
     const chunk = parsePositiveInt(env.BATCH ?? env.SYMPLA_BATCH, 0);
     if (chunk > 0) return `tier=1 chunk legado BATCH=${chunk}`;
-    return 'tier=1 completo';
+    if (tier1UsesFullListBatch(env)) return 'tier=1 completo (SYMPLA_TIER1_BATCH_MODE=full)';
+    const total = resolveTier1TotalBatches(env);
+    const batchIndex = resolveTier1BatchIndex(env);
+    const fromEnv = parseSymplaBatchIndex(env.BATCH ?? env.SYMPLA_BATCH);
+    const source = fromEnv != null ? 'manual' : 'agenda';
+    return `tier=1 fatia=${batchIndex}/${total} (${source})`;
   }
   return null;
 }
@@ -283,7 +329,10 @@ export function resolveCitySlugsForTier(env: NodeJS.ProcessEnv = process.env): s
   if (tier === '1') {
     const legacyChunk = parsePositiveInt(env.BATCH ?? env.SYMPLA_BATCH, 0);
     if (legacyChunk > 0) return sliceCitySlugsForBatch(TIER_1_DAILY, env);
-    return [...TIER_1_DAILY];
+    if (tier1UsesFullListBatch(env)) return [...TIER_1_DAILY];
+    const batchIndex = resolveTier1BatchIndex(env);
+    const total = resolveTier1TotalBatches(env);
+    return partitionCitySlugsRoundRobin(TIER_1_DAILY, batchIndex, total);
   }
   if (tier === '2') return resolveTier2CitySlugs(env);
   return null;

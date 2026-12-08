@@ -107,6 +107,7 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             case "${{ github.event.schedule }}" in
               "0 9 * * *")
+                export TOTAL_BATCHES=6
                 run_collect 1
                 ;;
               "30 11 * * 1-6")
