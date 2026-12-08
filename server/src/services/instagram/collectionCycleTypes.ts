@@ -16,6 +16,10 @@ export type ApifyGeminiReelsCollectMeta = {
   /** Já no banco, sem evento — rodou frame + Gemini de novo. */
   reelsReprocessed: number;
   reelsSkippedAlreadyKnown: number;
+  /** Duplicata no mesmo lote Apify (shortcode/permalink). */
+  reelsSkippedDedupeInBatch: number;
+  /** Já visto na mesma rodada Radar (ex. reel antes de posts). */
+  reelsSkippedCrossType: number;
   reelsSkippedNoVideo: number;
   reelsFrameExtractionErrors: number;
 };
@@ -34,6 +38,9 @@ export type ApifyGeminiCollectMeta = {
   postsResolvedVenueFromTag: number;
   /** Slides sem tag de local, enviados ao Gemini com venue “flyer”. */
   postsProcessedWithoutLocationTag: number;
+  postsSkippedDedupeInBatch: number;
+  postsSkippedCrossType: number;
+  postsSkippedAlreadyKnown: number;
   /** IDs únicos de venues criados/atualizados a partir da tag no post. */
   venueIdsFromPostTags: string[];
 };
@@ -61,6 +68,32 @@ export type CollectionCycleSummary = {
   /** Último erro ao buscar stories (ex.: sessão IG inválida). */
   lastProfileError?: string;
 };
+
+/** Combina resumos de reels + posts na mesma rodada Radar IG. */
+export function mergeCollectionCycleSummaries(
+  left: CollectionCycleSummary,
+  right: CollectionCycleSummary
+): CollectionCycleSummary {
+  return {
+    targetUsername: left.targetUsername ?? right.targetUsername,
+    apifyGemini: right.apifyGemini ?? left.apifyGemini,
+    reelsGemini: right.reelsGemini ?? left.reelsGemini,
+    profilesActive: Math.max(left.profilesActive, right.profilesActive),
+    profilesChecked: Math.max(left.profilesChecked, right.profilesChecked),
+    profilesFailed: (left.profilesFailed ?? 0) + (right.profilesFailed ?? 0),
+    storiesFromApi: left.storiesFromApi + right.storiesFromApi,
+    storiesNew: left.storiesNew + right.storiesNew,
+    storiesProcessed: left.storiesProcessed + right.storiesProcessed,
+    pendingEventsCreated: left.pendingEventsCreated + right.pendingEventsCreated,
+    createdPendingEventIds: [...left.createdPendingEventIds, ...right.createdPendingEventIds],
+    storiesIgnoredNotEvent: left.storiesIgnoredNotEvent + right.storiesIgnoredNotEvent,
+    storiesIgnoredLowConfidence:
+      left.storiesIgnoredLowConfidence + right.storiesIgnoredLowConfidence,
+    storiesSkippedDuplicate: left.storiesSkippedDuplicate + right.storiesSkippedDuplicate,
+    storyProcessingErrors: left.storyProcessingErrors + right.storyProcessingErrors,
+    lastProfileError: right.lastProfileError ?? left.lastProfileError,
+  };
+}
 
 export function emptyCollectionSummary(): CollectionCycleSummary {
   return {
@@ -168,6 +201,8 @@ export function emptyApifyGeminiReelsCollectMeta(
     reelsOcrImageCount: 0,
     reelsReprocessed: 0,
     reelsSkippedAlreadyKnown: 0,
+    reelsSkippedDedupeInBatch: 0,
+    reelsSkippedCrossType: 0,
     reelsSkippedNoVideo: 0,
     reelsFrameExtractionErrors: 0,
   };
@@ -181,6 +216,9 @@ export function emptyApifyGeminiCollectMeta(sourceUsername: string): ApifyGemini
     postsSkippedNoPostLocation: 0,
     postsResolvedVenueFromTag: 0,
     postsProcessedWithoutLocationTag: 0,
+    postsSkippedDedupeInBatch: 0,
+    postsSkippedCrossType: 0,
+    postsSkippedAlreadyKnown: 0,
     venueIdsFromPostTags: [],
   };
 }

@@ -18,6 +18,11 @@ import { extractAgendaFrameFromReelVideo } from './reelAgendaFrameExtractor';
 import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline, type StoryPipelineInput } from './storyProcessingPipeline';
+import {
+  dedupeRadarMediaBatch,
+  filterRadarMediaByReservedKeys,
+  registerRadarMediaKeys,
+} from './instagramRadarMediaSieve';
 
 export type RunInstagramReelsApifyGeminiCollectOptions = {
   username?: string;
@@ -29,6 +34,8 @@ export type RunInstagramReelsApifyGeminiCollectOptions = {
   apifyOnlyPostsNewerThan?: string;
   /** Reforço: descarta reels fora da janela após mapear timestamp. */
   apifyLookbackDays?: number;
+  /** Chaves já reservadas na mesma rodada Radar (ex. antes de posts). */
+  sharedDedupeKeys?: Set<string>;
 };
 
 export class InstagramReelsApifyGeminiCollectService {
@@ -122,6 +129,28 @@ export class InstagramReelsApifyGeminiCollectService {
     }
     summary.targetUsername = username;
     summary.reelsGemini = emptyApifyGeminiReelsCollectMeta(username);
+
+    const afterCross = filterRadarMediaByReservedKeys(reels, options.sharedDedupeKeys);
+    if (afterCross.skippedCrossType > 0) {
+      summary.reelsGemini!.reelsSkippedCrossType += afterCross.skippedCrossType;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Instagram][Reels] Peneira cross-tipo: ${afterCross.skippedCrossType} reel(s) já vistos na rodada`
+      );
+    }
+
+    const batchDedupe = dedupeRadarMediaBatch(afterCross.items);
+    if (batchDedupe.skippedInBatch > 0) {
+      summary.reelsGemini!.reelsSkippedDedupeInBatch += batchDedupe.skippedInBatch;
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Instagram][Reels] Peneira lote: ${batchDedupe.skippedInBatch} duplicata(s) shortcode/URL`
+      );
+    }
+    reels = batchDedupe.items;
+    if (options.sharedDedupeKeys) {
+      registerRadarMediaKeys(reels, options.sharedDedupeKeys);
+    }
 
     summary.storiesFromApi = reels.length;
     summary.reelsGemini!.reelsFromApi = reels.length;

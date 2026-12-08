@@ -94,9 +94,15 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return buildLegacyActorInput(clean);
   }
 
-  private actorInputForPosts(username: string, limit?: number): Record<string, unknown> {
+  private actorInputForPosts(
+    username: string,
+    limit?: number,
+    onlyPostsNewerThan?: string
+  ): Record<string, unknown> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
-    return buildInstagramScraperActorInput(clean, 'posts', limit ?? defaultApifyPostsLimit());
+    return buildInstagramScraperActorInput(clean, 'posts', limit ?? defaultApifyPostsLimit(), {
+      onlyPostsNewerThan,
+    });
   }
 
   private actorInputForReels(
@@ -129,11 +135,25 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
 
   async fetchPostsBundle(
     username: string,
-    limit?: number
+    limit?: number,
+    options?: { onlyPostsNewerThan?: string; lookbackDaysForClientFilter?: number }
   ): Promise<{ rawRows: Record<string, unknown>[]; posts: InstagramPostItem[] }> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
-    const items = await this.runActor(this.actorInputForPosts(clean, limit));
-    const posts = mapApifyRowsToPosts(items, clean);
+    const items = await this.runActor(
+      this.actorInputForPosts(clean, limit, options?.onlyPostsNewerThan)
+    );
+    let posts = mapApifyRowsToPosts(items, clean);
+    const lookback = options?.lookbackDaysForClientFilter;
+    if (lookback != null && lookback > 0) {
+      const before = posts.length;
+      posts = filterMediaItemsByLookbackDays(posts, lookback);
+      if (before !== posts.length) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Apify] Filtro ${lookback}d: ${posts.length}/${before} slide(s) de post dentro da janela (@${clean})`
+        );
+      }
+    }
     // eslint-disable-next-line no-console
     console.log(
       `[Instagram][Apify] ${posts.length} imagem(ns) de post(s) mapeadas para @${clean} (carrosséis expandidos)`
@@ -141,8 +161,12 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return { rawRows: items, posts };
   }
 
-  async getPosts(username: string, limit?: number): Promise<InstagramPostItem[]> {
-    const bundle = await this.fetchPostsBundle(username, limit);
+  async getPosts(
+    username: string,
+    limit?: number,
+    options?: { onlyPostsNewerThan?: string; lookbackDaysForClientFilter?: number }
+  ): Promise<InstagramPostItem[]> {
+    const bundle = await this.fetchPostsBundle(username, limit, options);
     return bundle.posts;
   }
 

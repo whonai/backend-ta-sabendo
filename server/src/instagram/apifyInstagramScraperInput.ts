@@ -75,6 +75,12 @@ export function instagramRadarReelsLimit(): number {
   return Number.isFinite(n) && n > 0 ? Math.min(30, Math.floor(n)) : 3;
 }
 
+/** Limite de posts (pai) por @ na cron Radar IG — slides do carrossel expandem depois. */
+export function instagramRadarPostsLimit(): number {
+  const n = Number(process.env.INSTAGRAM_RADAR_POSTS_LIMIT ?? '5');
+  return Number.isFinite(n) && n > 0 ? Math.min(30, Math.floor(n)) : 5;
+}
+
 export function defaultApifyStoriesLimit(): number {
   const n = Number(process.env.APIFY_INSTAGRAM_STORIES_LIMIT || process.env.APIFY_RESULTS_LIMIT || 10);
   return Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 10;

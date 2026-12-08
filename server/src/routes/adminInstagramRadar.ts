@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { MongoClient } from 'mongodb';
 import { v4 as uuidv4 } from 'uuid';
 import InstagramRadarProfileModel from '../models/instagramRadarProfile';
 import { normalizeInstagramRadarHandle } from '../services/instagram/normalizeInstagramRadarHandle';
+import { evaluateInstagramRadarCronScheduleStatus } from '../services/instagram/instagramRadarScraperRunReport';
 
 const router = Router();
 
@@ -37,10 +39,45 @@ function toDto(row: Record<string, unknown>): InstagramRadarProfileDto {
   };
 }
 
+function finishedAtFromDoc(doc: unknown): string | null {
+  const finishedAt =
+    doc && typeof doc === 'object' && 'finishedAt' in doc
+      ? (doc as { finishedAt?: unknown }).finishedAt
+      : undefined;
+  if (!finishedAt) return null;
+  if (typeof finishedAt === 'string') return finishedAt;
+  if (finishedAt instanceof Date) return finishedAt.toISOString();
+  return null;
+}
+
 router.get('/instagram-radar', async (_req, res) => {
   const rows = await InstagramRadarProfileModel.find().sort({ createdAt: -1 }).lean();
+
+  let cronSchedule = evaluateInstagramRadarCronScheduleStatus(null);
+  const uri = (process.env.MONGODB_URI ?? '').trim();
+  if (uri) {
+    const client = new MongoClient(uri, { serverSelectionTimeoutMS: 15_000 });
+    try {
+      await client.connect();
+      const dbName = process.env.MONGODB_DB?.trim() || 'ta_rolando';
+      const lastCron = await client
+        .db(dbName)
+        .collection('scraper_runs')
+        .findOne(
+          { source: 'instagram_radar', trigger: 'cron' },
+          { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
+        );
+      cronSchedule = evaluateInstagramRadarCronScheduleStatus(finishedAtFromDoc(lastCron));
+    } catch {
+      /* agenda indisponível — mantém stale */
+    } finally {
+      await client.close().catch(() => undefined);
+    }
+  }
+
   res.json({
     items: rows.map((r) => toDto(r as Record<string, unknown>)),
+    cronSchedule,
   });
 });
 

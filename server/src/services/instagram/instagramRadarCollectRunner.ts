@@ -1,9 +1,15 @@
 import InstagramRadarProfileModel from '../../models/instagramRadarProfile';
 import { InstagramReelsApifyGeminiCollectService } from './instagramReelsApifyGeminiCollectService';
-import { emptyCollectionSummary, type CollectionCycleSummary } from './collectionCycleTypes';
+import { InstagramPostsApifyGeminiCollectService } from './instagramPostsApifyGeminiCollectService';
+import {
+  emptyCollectionSummary,
+  mergeCollectionCycleSummaries,
+  type CollectionCycleSummary,
+} from './collectionCycleTypes';
 import { parseInstagramTestHandlesEnv } from './normalizeInstagramRadarHandle';
 import {
   instagramRadarLookbackDays,
+  instagramRadarPostsLimit,
   instagramRadarReelsLimit,
   onlyPostsNewerThanFromLookbackDays,
 } from '../../instagram/apifyInstagramScraperInput';
@@ -27,10 +33,6 @@ export type InstagramRadarBatchSummary = {
 function maxConsecutiveEmptyRuns(): number {
   const raw = Number(process.env.INSTAGRAM_RADAR_MAX_CONSECUTIVE_EMPTY_RUNS ?? '6');
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 6;
-}
-
-function reelsApifyLimit(): number {
-  return instagramRadarReelsLimit();
 }
 
 function isEmptyRadarRun(summary: CollectionCycleSummary): boolean {
@@ -105,72 +107,107 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
 
 export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBatchSummary> {
   const { handles, profiles, fromEnvOverride } = await resolveInstagramRadarHandlesForCollect();
-  const limit = reelsApifyLimit();
-  const collector = InstagramReelsApifyGeminiCollectService.create();
+  const reelsLimit = instagramRadarReelsLimit();
+  const postsLimit = instagramRadarPostsLimit();
+  const reelsCollector = InstagramReelsApifyGeminiCollectService.create();
+  const postsCollector = InstagramPostsApifyGeminiCollectService.create();
   const results: InstagramRadarProfileRunResult[] = [];
 
   for (const profile of profiles) {
     const { handle, id: profileId } = profile;
+    const lookbackDays = instagramRadarLookbackDays();
+    const newerThan = onlyPostsNewerThanFromLookbackDays(lookbackDays);
+    const sharedDedupeKeys = new Set<string>();
+
+    let merged = emptyCollectionSummary();
+    merged.profilesActive = 1;
+    merged.targetUsername = handle;
+    let reelsFromApi = 0;
+    let postsSlidesFromApi = 0;
+
     // eslint-disable-next-line no-console
-    console.log(`[Instagram][Radar] Coletando reels @${handle} (limit=${limit})…`);
-
+    console.log(
+      `[Instagram][Radar] @${handle} — 1/2 reels (limit=${reelsLimit}, lookback=${lookbackDays}d)…`
+    );
     try {
-      const lookbackDays = instagramRadarLookbackDays();
-      const summary = await collector.run({
+      const reelsSummary = await reelsCollector.run({
         username: handle,
-        maxReelsPerRun: limit,
-        apifyResultsLimit: limit,
-        apifyOnlyPostsNewerThan: onlyPostsNewerThanFromLookbackDays(lookbackDays),
+        maxReelsPerRun: reelsLimit,
+        apifyResultsLimit: reelsLimit,
+        apifyOnlyPostsNewerThan: newerThan,
         apifyLookbackDays: lookbackDays,
+        sharedDedupeKeys,
       });
-      const eventsCreated = summary.pendingEventsCreated;
-      let emptyRun = isEmptyRadarRun(summary);
-      let autoPaused = false;
-
-      if (!fromEnvOverride) {
-        const recorded = await recordRadarRunAfterSummary(profileId, summary);
-        emptyRun = recorded.emptyRun;
-        autoPaused = recorded.autoPaused;
-        if (autoPaused) {
-          // eslint-disable-next-line no-console
-          console.log(
-            `[Instagram][Radar] @${handle} pausado após ${maxConsecutiveEmptyRuns()} rodadas sem eventos.`
-          );
-        }
-      }
-
-      results.push({
-        handle,
-        profileId,
-        summary,
-        eventsCreated,
-        emptyRun,
-        autoPaused,
-      });
+      reelsFromApi = reelsSummary.storiesFromApi;
+      merged = mergeCollectionCycleSummaries(merged, reelsSummary);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
+      merged.profilesFailed += 1;
+      merged.lastProfileError = message;
       // eslint-disable-next-line no-console
-      console.error(`[Instagram][Radar] Falha @${handle}: ${message}`);
-      if (!fromEnvOverride) {
-        const now = new Date();
-        await InstagramRadarProfileModel.updateOne(
-          { id: profileId },
-          { lastScrapedAt: now, updatedAt: now }
+      console.error(`[Instagram][Radar] Falha reels @${handle}: ${message}`);
+    }
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Radar] @${handle} — 2/2 posts (limit=${postsLimit}, lookback=${lookbackDays}d)…`
+    );
+    try {
+      const postsSummary = await postsCollector.run({
+        username: handle,
+        maxPostsPerRun: postsLimit,
+        apifyResultsLimit: postsLimit,
+        apifyOnlyPostsNewerThan: newerThan,
+        apifyLookbackDays: lookbackDays,
+        sharedDedupeKeys,
+      });
+      postsSlidesFromApi = postsSummary.storiesFromApi;
+      merged = mergeCollectionCycleSummaries(merged, postsSummary);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      merged.profilesFailed += 1;
+      merged.lastProfileError = merged.lastProfileError
+        ? `${merged.lastProfileError} | posts: ${message}`
+        : message;
+      // eslint-disable-next-line no-console
+      console.error(`[Instagram][Radar] Falha posts @${handle}: ${message}`);
+    }
+
+    const eventsCreated = merged.pendingEventsCreated;
+    let emptyRun = isEmptyRadarRun(merged);
+    let autoPaused = false;
+
+    if (!fromEnvOverride) {
+      const recorded = await recordRadarRunAfterSummary(profileId, merged);
+      emptyRun = recorded.emptyRun;
+      autoPaused = recorded.autoPaused;
+      if (autoPaused) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Radar] @${handle} pausado após ${maxConsecutiveEmptyRuns()} rodadas sem eventos.`
         );
       }
-      const failedSummary = emptyCollectionSummary();
-      failedSummary.profilesActive = 1;
-      failedSummary.profilesFailed = 1;
-      failedSummary.lastProfileError = message;
-      results.push({
-        handle,
-        profileId,
-        summary: failedSummary,
-        eventsCreated: 0,
-        emptyRun: true,
-        autoPaused: false,
-      });
     }
+
+    const reelMeta = merged.reelsGemini;
+    const postMeta = merged.apifyGemini;
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Radar] @${handle} resumo: eventos=${eventsCreated}` +
+        ` | reels api=${reelsFromApi || reelMeta?.reelsFromApi || 0} já_banco=${reelMeta?.reelsSkippedAlreadyKnown ?? 0}` +
+        ` peneira_lote=${reelMeta?.reelsSkippedDedupeInBatch ?? 0}` +
+        ` | posts api=${postsSlidesFromApi} já_banco=${postMeta?.postsSkippedAlreadyKnown ?? 0}` +
+        ` peneira_lote=${postMeta?.postsSkippedDedupeInBatch ?? 0}`
+    );
+
+    results.push({
+      handle,
+      profileId,
+      summary: merged,
+      eventsCreated,
+      emptyRun,
+      autoPaused,
+    });
   }
 
   return {
