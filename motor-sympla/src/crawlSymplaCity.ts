@@ -454,6 +454,9 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       if (label === EVENT_LABEL || isSymplaEventRequestUrl(request.url)) {
         await jitterSleep(SYMPLA_EVENT_PAGE_DELAY_MS);
         await page.waitForLoadState('domcontentloaded', { timeout: 60_000 }).catch(() => undefined);
+        if (/bileto\.sympla\.com\.br\/event\//i.test(request.url)) {
+          await page.waitForSelector('h1, meta[property="og:title"]', { timeout: 45_000 }).catch(() => undefined);
+        }
 
         const block = await detectSymplaBlock(page);
         if (block.blocked) {

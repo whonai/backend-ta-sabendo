@@ -34,9 +34,14 @@ function parseIsoDate(value: string | null): string | null {
   return d.toISOString();
 }
 
+function looksLikeSymplaTicketUrl(href: string): boolean {
+  if (href.includes('/evento/')) return true;
+  return /bileto\.sympla\.com\.br\/event\/\d+/i.test(href);
+}
+
 function eventUrlFromApiObject(obj: Record<string, unknown>): string | null {
   const direct = pickString(obj, ['url', 'event_url', 'ticket_url', 'link', 'permalink']);
-  if (direct?.includes('/evento/')) {
+  if (direct && looksLikeSymplaTicketUrl(direct)) {
     return normalizeSymplaEventUrl(direct);
   }
   const slug = pickString(obj, ['slug', 'event_slug', 'url_slug']);

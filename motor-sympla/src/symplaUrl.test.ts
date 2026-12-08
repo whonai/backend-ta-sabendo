@@ -18,3 +18,13 @@ test('normalizeSymplaEventUrl strips query', () => {
     'https://www.sympla.com.br/evento/festa/999'
   );
 });
+
+test('bileto URLs use bileto host and prefixed external id', () => {
+  const raw = 'https://bileto.sympla.com.br/event/126867/d/413678/s/2692849';
+  assert.equal(
+    normalizeSymplaEventUrl(raw),
+    'https://bileto.sympla.com.br/event/126867'
+  );
+  assert.equal(symplaExternalIdFromUrl(raw), 'bileto-126867');
+  assert.equal(symplaExternalIdFromUrl('https://www.sympla.com.br/evento/x/126867'), '126867');
+});

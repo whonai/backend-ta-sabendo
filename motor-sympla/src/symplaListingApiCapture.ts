@@ -29,7 +29,7 @@ function walkSymplaJson(value: unknown, out: Set<string>): void {
   if (value == null) return;
 
   if (typeof value === 'string') {
-    if (value.includes('/evento/')) {
+    if (value.includes('/evento/') || /bileto\.sympla\.com\.br\/event\/\d+/i.test(value)) {
       const normalized = normalizeSymplaEventUrl(value);
       if (normalized) out.add(normalized);
     }
@@ -56,7 +56,7 @@ function walkSymplaJson(value: unknown, out: Set<string>): void {
 
     for (const key of ['url', 'event_url', 'ticket_url', 'link', 'permalink'] as const) {
       const v = obj[key];
-      if (typeof v === 'string' && v.includes('/evento/')) {
+      if (typeof v === 'string' && (v.includes('/evento/') || /bileto\.sympla\.com\.br\/event\/\d+/i.test(v))) {
         const normalized = normalizeSymplaEventUrl(v);
         if (normalized) out.add(normalized);
       }

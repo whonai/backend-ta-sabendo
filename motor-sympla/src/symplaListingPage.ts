@@ -9,7 +9,9 @@ import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
 
 const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
+const BILETO_EVENT_HREF_RE = /https?:\/\/bileto\.sympla\.com\.br\/event\/\d+[^\s"'<>]*/gi;
 const EVENT_PATH_RE = /\/evento\/[a-z0-9-]+\/\d+/gi;
+const BILETO_EVENT_PATH_RE = /\/event\/\d+/gi;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,18 +37,23 @@ export async function dismissSymplaCookieBanner(page: Page): Promise<void> {
 }
 
 async function linksFromAnchors(page: Page): Promise<string[]> {
-  return page.$$eval('a[href*="/evento/"]', (anchors) =>
-    anchors.map((a) => (a as HTMLAnchorElement).href).filter(Boolean)
+  return page.$$eval(
+    'a[href*="/evento/"], a[href*="bileto.sympla.com.br/event/"]',
+    (anchors) => anchors.map((a) => (a as HTMLAnchorElement).href).filter(Boolean)
   );
 }
 
 async function linksFromHtmlRegex(page: Page): Promise<string[]> {
   const html = await page.content();
   const fromAbsolute = html.match(EVENT_HREF_RE) ?? [];
+  const fromBiletoAbsolute = html.match(BILETO_EVENT_HREF_RE) ?? [];
   const fromRelative = (html.match(EVENT_PATH_RE) ?? []).map(
     (path) => `https://www.sympla.com.br${path}`
   );
-  return [...fromAbsolute, ...fromRelative];
+  const fromBiletoRelative = (html.match(BILETO_EVENT_PATH_RE) ?? []).map(
+    (path) => `https://bileto.sympla.com.br${path}`
+  );
+  return [...fromAbsolute, ...fromBiletoAbsolute, ...fromRelative, ...fromBiletoRelative];
 }
 
 async function linksFromNextData(page: Page): Promise<string[]> {
@@ -55,10 +62,14 @@ async function linksFromNextData(page: Page): Promise<string[]> {
     const script = document.querySelector('script#__NEXT_DATA__');
     if (!script?.textContent) return out;
     const text = script.textContent;
-    const re = /\/evento\/[a-z0-9-]+\/\d+/gi;
+    const classicRe = /\/evento\/[a-z0-9-]+\/\d+/gi;
     let match: RegExpExecArray | null;
-    while ((match = re.exec(text)) !== null) {
+    while ((match = classicRe.exec(text)) !== null) {
       out.push(`https://www.sympla.com.br${match[0]}`);
+    }
+    const biletoRe = /\/event\/\d+/gi;
+    while ((match = biletoRe.exec(text)) !== null) {
+      out.push(`https://bileto.sympla.com.br${match[0]}`);
     }
     return out;
   });
@@ -67,7 +78,9 @@ async function linksFromNextData(page: Page): Promise<string[]> {
 export async function waitForListingContent(page: Page, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const count = await page.locator('a[href*="/evento/"]').count();
+    const count =
+      (await page.locator('a[href*="/evento/"]').count()) +
+      (await page.locator('a[href*="bileto.sympla.com.br/event/"]').count());
     if (count > 0) return;
     const body = (await page.textContent('body')) ?? '';
     if (body.includes('Nada por aqui')) return;
