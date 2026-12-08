@@ -196,6 +196,21 @@ export function mapApifyRowsToReels(
   return reels;
 }
 
+/** Reforço local quando Apify já filtrou por `onlyPostsNewerThan`. */
+export function filterMediaItemsByLookbackDays<T extends { timestamp?: string }>(
+  items: T[],
+  lookbackDays: number
+): T[] {
+  if (!Number.isFinite(lookbackDays) || lookbackDays <= 0) return items;
+  const cutoffMs = Date.now() - lookbackDays * 24 * 60 * 60 * 1000;
+  return items.filter((item) => {
+    const ts = item.timestamp?.trim();
+    if (!ts) return false;
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) && ms >= cutoffMs;
+  });
+}
+
 export function reelItemToStoryItem(reel: InstagramReelItem): InstagramStoryItem {
   return {
     mediaId: reel.mediaId,

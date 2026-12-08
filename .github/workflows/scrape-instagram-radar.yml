@@ -1,0 +1,59 @@
+name: Scrape Instagram Radar → Mongo
+
+on:
+  schedule:
+    # 2×/semana — terça e sexta 06:00 BRT (09:00 UTC)
+    - cron: '0 9 * * 2'
+    - cron: '0 9 * * 5'
+  workflow_dispatch:
+    inputs:
+      test_handles:
+        description: 'Override INSTAGRAM_TEST_HANDLES (vírgula) — vazio = collection active no Mongo'
+        required: false
+        default: ''
+
+concurrency:
+  group: scrape-instagram-radar-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      NOMINATIM_USER_AGENT: TaRolandoInstagramRadar/1.0 (instagram-reel-geocode; contact@tarolando.app)
+      ENABLE_INSTAGRAM_RADAR_COLLECTOR: 'false'
+      INSTAGRAM_RADAR_REELS_LIMIT: '3'
+      INSTAGRAM_RADAR_LOOKBACK_DAYS: '4'
+      INSTAGRAM_DELETE_MEDIA_AFTER_OCR: 'true'
+      INSTAGRAM_TEST_HANDLES: ${{ github.event.inputs.test_handles }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta Reels (Radar IG) Apify + Gemini
+        working-directory: server
+        env:
+          NODE_ENV: production
+        run: npm run collect:instagram-radar

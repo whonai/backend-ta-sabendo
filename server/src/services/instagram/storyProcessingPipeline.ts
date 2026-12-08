@@ -645,13 +645,23 @@ export class StoryProcessingPipeline {
       console.log(`[OCR] Failed for story ${mediaId}`);
       throw err;
     } finally {
-      try {
-        await fs.access(localPath);
-        if (process.env.INSTAGRAM_DELETE_MEDIA_AFTER_OCR === 'true') {
+      const deleteMedia =
+        (process.env.INSTAGRAM_DELETE_MEDIA_AFTER_OCR ?? 'true').trim().toLowerCase() !== 'false';
+      if (deleteMedia) {
+        try {
+          await fs.access(localPath);
           await fs.unlink(localPath);
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
+        if (prefetchedFrames.length > 0) {
+          const frameDirs = new Set(prefetchedFrames.map((p) => path.dirname(p)));
+          await Promise.all(
+            [...frameDirs].map((dir) =>
+              fs.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+            )
+          );
+        }
       }
     }
   }

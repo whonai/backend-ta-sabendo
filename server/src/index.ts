@@ -14,6 +14,7 @@ import adminRouter from './routes/admin';
 import debugRouter from './routes/debug';
 import { connectDb } from './db';
 import { startInstagramCollectorScheduler } from './services/instagram/instagramScheduler';
+import { startInstagramRadarScheduler } from './services/instagram/instagramRadarScheduler';
 import { startEphemeralEventPurgeScheduler } from './services/ephemeralEventScheduler';
 import { requireAdmin } from './middleware/requireAdmin';
 import { getPipelineStatus } from './services/pipeline/pipelineStatus';
@@ -129,6 +130,7 @@ app.use(
 
 function startSchedulers(): void {
   startInstagramCollectorScheduler();
+  startInstagramRadarScheduler();
   startEphemeralEventPurgeScheduler();
   void import('./services/instagram/orphanInstagramCollectionJobs').then(({ failOrphanedInstagramCollectionJobs }) =>
     failOrphanedInstagramCollectionJobs()

@@ -13,6 +13,7 @@ import {
   mapApifyRowToStory,
   mapApifyRowsToPosts,
   mapApifyRowsToReels,
+  filterMediaItemsByLookbackDays,
 } from '../apifyMediaMapping';
 import {
   InstagramAdapter,
@@ -98,9 +99,15 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return buildInstagramScraperActorInput(clean, 'posts', limit ?? defaultApifyPostsLimit());
   }
 
-  private actorInputForReels(username: string, limit?: number): Record<string, unknown> {
+  private actorInputForReels(
+    username: string,
+    limit?: number,
+    onlyPostsNewerThan?: string
+  ): Record<string, unknown> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
-    return buildInstagramScraperActorInput(clean, 'reels', limit ?? defaultApifyReelsLimit());
+    return buildInstagramScraperActorInput(clean, 'reels', limit ?? defaultApifyReelsLimit(), {
+      onlyPostsNewerThan,
+    });
   }
 
   async getStories(username: string, limit?: number): Promise<InstagramStoryItem[]> {
@@ -139,10 +146,27 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
     return bundle.posts;
   }
 
-  async getReels(username: string, limit?: number): Promise<InstagramReelItem[]> {
+  async getReels(
+    username: string,
+    limit?: number,
+    options?: { onlyPostsNewerThan?: string; lookbackDaysForClientFilter?: number }
+  ): Promise<InstagramReelItem[]> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
-    const items = await this.runActor(this.actorInputForReels(clean, limit));
-    const reels = mapApifyRowsToReels(items, clean);
+    const items = await this.runActor(
+      this.actorInputForReels(clean, limit, options?.onlyPostsNewerThan)
+    );
+    let reels = mapApifyRowsToReels(items, clean);
+    const lookback = options?.lookbackDaysForClientFilter;
+    if (lookback != null && lookback > 0) {
+      const before = reels.length;
+      reels = filterMediaItemsByLookbackDays(reels, lookback);
+      if (before !== reels.length) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Instagram][Apify] Filtro ${lookback}d: ${reels.length}/${before} reel(s) dentro da janela (@${clean})`
+        );
+      }
+    }
     // eslint-disable-next-line no-console
     console.log(`[Instagram][Apify] ${reels.length} reel(s) mapeados para @${clean}`);
     return reels;

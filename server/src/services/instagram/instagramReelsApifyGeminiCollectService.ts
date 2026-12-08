@@ -1,4 +1,5 @@
 import path from 'path';
+import fs from 'fs/promises';
 import { ApifyInstagramAdapter } from '../../instagram/adapters/ApifyInstagramAdapter';
 import { assertApifyReadyForCollect } from '../../instagram/apifyRuntimeStatus';
 import { reelItemToStoryItem } from '../../instagram/apifyMediaMapping';
@@ -24,6 +25,10 @@ export type RunInstagramReelsApifyGeminiCollectOptions = {
   instagramReelUrl?: string;
   maxReelsPerRun?: number;
   apifyResultsLimit?: number;
+  /** Apify `onlyPostsNewerThan` (ex. `4 days`) — cron Radar IG. */
+  apifyOnlyPostsNewerThan?: string;
+  /** Reforço: descarta reels fora da janela após mapear timestamp. */
+  apifyLookbackDays?: number;
 };
 
 export class InstagramReelsApifyGeminiCollectService {
@@ -51,6 +56,17 @@ export class InstagramReelsApifyGeminiCollectService {
 
   private mediaDir(): string {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
+  }
+
+  private async cleanupReelWorkDir(workDir: string): Promise<void> {
+    const deleteMedia =
+      (process.env.INSTAGRAM_DELETE_MEDIA_AFTER_OCR ?? 'true').trim().toLowerCase() !== 'false';
+    if (!deleteMedia) return;
+    try {
+      await fs.rm(workDir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
   }
 
   async run(options: RunInstagramReelsApifyGeminiCollectOptions): Promise<CollectionCycleSummary> {
@@ -90,7 +106,10 @@ export class InstagramReelsApifyGeminiCollectService {
         console.log(
           `[Instagram][Reels] Coleta @${username} (Apify reels + frame + Gemini), limit=${apifyLimit}`
         );
-        reels = await this.adapter.getReels(username, apifyLimit);
+        reels = await this.adapter.getReels(username, apifyLimit, {
+          onlyPostsNewerThan: options.apifyOnlyPostsNewerThan,
+          lookbackDaysForClientFilter: options.apifyLookbackDays,
+        });
       }
     } catch (err: unknown) {
       summary.profilesFailed = 1;
@@ -198,6 +217,8 @@ export class InstagramReelsApifyGeminiCollectService {
           lastErrorStage: 'OCR_ERROR',
           processedAt: new Date().toISOString(),
         });
+      } finally {
+        await this.cleanupReelWorkDir(workDir);
       }
     }
 

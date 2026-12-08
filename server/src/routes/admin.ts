@@ -4,6 +4,7 @@ import ModerationFlagModel from '../models/moderationFlag';
 import { toAppEvent } from '../mappers';
 import { AppEvent, ModerationFlag } from '../types';
 import adminInstagramRouter from './adminInstagram';
+import adminInstagramRadarRouter from './adminInstagramRadar';
 import adminMotorSymplaRouter from './adminMotorSympla';
 import adminFlyerIaRouter from './adminFlyerIa';
 import adminEventsMotorRouter from './adminEventsMotor';
@@ -35,6 +36,7 @@ router.use(adminPublishMapEventRouter);
 router.use(adminFlyerIaRouter);
 router.use(adminMotorSymplaRouter);
 router.use(adminInstagramRouter);
+router.use(adminInstagramRadarRouter);
 
 router.get('/pending-events', async (_req, res) => {
   const rows = await EventModel.find({ status: 'unconfirmed' }).lean();

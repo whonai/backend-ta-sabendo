@@ -1,3 +1,6 @@
+import NominatimGeocodeCacheModel from '../../models/nominatimGeocodeCache';
+import { nominatimStructuredCacheKey } from './nominatimGeocodeCacheKey';
+
 const NOMINATIM_SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const DEFAULT_USER_AGENT = 'TaRolandoBackend/1.0 (instagram-event-geocode)';
 
@@ -29,6 +32,29 @@ export async function geocodeStructuredNominatim(params: {
   const city = params.city.trim();
   const state = params.state.trim();
   if (!city || !state) return null;
+
+  const cacheKey = nominatimStructuredCacheKey(params);
+  try {
+    const cached = await NominatimGeocodeCacheModel.findOne({ cacheKey }).lean();
+    if (cached) {
+      const row = cached as Record<string, unknown>;
+      const lat = Number(row.lat);
+      const lng = Number(row.lng);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        void NominatimGeocodeCacheModel.updateOne(
+          { cacheKey },
+          { $inc: { hitCount: 1 }, updatedAt: new Date() }
+        );
+        return {
+          lat,
+          lng,
+          address: row.address as Record<string, string> | undefined,
+        };
+      }
+    }
+  } catch {
+    /* Mongo indisponível — segue para Nominatim */
+  }
 
   await throttleNominatim();
 
@@ -62,5 +88,24 @@ export async function geocodeStructuredNominatim(params: {
   const lat = Number(data[0].lat);
   const lng = Number(data[0].lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  return { lat, lng, address: data[0].address };
+  const hit = { lat, lng, address: data[0].address };
+  try {
+    const now = new Date();
+    await NominatimGeocodeCacheModel.updateOne(
+      { cacheKey },
+      {
+        $set: {
+          lat: hit.lat,
+          lng: hit.lng,
+          address: hit.address ?? undefined,
+          updatedAt: now,
+        },
+        $setOnInsert: { cacheKey, createdAt: now, hitCount: 0 },
+      },
+      { upsert: true }
+    );
+  } catch {
+    /* ignore cache write */
+  }
+  return hit;
 }

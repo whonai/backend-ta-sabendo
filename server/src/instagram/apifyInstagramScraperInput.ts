@@ -38,19 +38,41 @@ export function buildInstagramScraperActorInput(
   username: string,
   resultsType: ApifyInstagramScraperResultsType,
   resultsLimit: number,
-  options?: { addParentData?: boolean }
+  options?: { addParentData?: boolean; onlyPostsNewerThan?: string }
 ): Record<string, unknown> {
   const safeLimit = Number.isFinite(resultsLimit)
     ? Math.min(50, Math.max(1, Math.floor(resultsLimit)))
     : 1;
   const addParentData =
     options?.addParentData ?? (resultsType === 'posts' && process.env.APIFY_POSTS_ADD_PARENT_DATA !== 'false');
-  return {
+  const input: Record<string, unknown> = {
     directUrls: [profileDirectUrl(username)],
     resultsType,
     resultsLimit: safeLimit,
     addParentData,
   };
+  const newerThan = options?.onlyPostsNewerThan?.trim();
+  if (newerThan) {
+    input.onlyPostsNewerThan = newerThan;
+  }
+  return input;
+}
+
+/** Janela da cron Radar IG (Apify `onlyPostsNewerThan`, ex. `4 days`). */
+export function instagramRadarLookbackDays(): number {
+  const n = Number(process.env.INSTAGRAM_RADAR_LOOKBACK_DAYS ?? '4');
+  return Number.isFinite(n) && n > 0 ? Math.min(30, Math.floor(n)) : 4;
+}
+
+export function onlyPostsNewerThanFromLookbackDays(days: number): string {
+  const safe = Number.isFinite(days) && days > 0 ? Math.floor(days) : instagramRadarLookbackDays();
+  return `${safe} days`;
+}
+
+/** Limite de reels por @ na cron Radar IG (custo Apify). */
+export function instagramRadarReelsLimit(): number {
+  const n = Number(process.env.INSTAGRAM_RADAR_REELS_LIMIT ?? '3');
+  return Number.isFinite(n) && n > 0 ? Math.min(30, Math.floor(n)) : 3;
 }
 
 export function defaultApifyStoriesLimit(): number {

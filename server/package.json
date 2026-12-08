@@ -14,6 +14,7 @@
     "sync:curated": "ts-node --transpile-only src/scripts/syncCuratedCatalog.ts",
     "sync:curated-instagram-venues": "ts-node --transpile-only src/scripts/syncCuratedInstagramVenues.ts",
     "collect:instagram": "ts-node --transpile-only src/scripts/runInstagramCollector.ts",
+    "collect:instagram-radar": "ts-node --transpile-only src/scripts/runInstagramRadarCollect.ts",
     "register:instagram-profile": "ts-node --transpile-only src/scripts/registerMonitoredInstagramProfile.ts",
     "purge:events": "ts-node --transpile-only src/scripts/purgeLegacyEvents.ts",
     "reset:events:motor-validation": "ts-node --transpile-only src/scripts/resetEventsForMotorValidation.ts",
