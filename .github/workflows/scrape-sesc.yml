@@ -1,0 +1,54 @@
+name: Scrape Sesc → Mongo
+
+on:
+  schedule:
+    # Diário 06:00 BRT (09:00 UTC)
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+    inputs:
+      uf:
+        description: 'UF (ex. BA, SP, RJ, MG — vazio = todos)'
+        required: false
+        default: ''
+
+concurrency:
+  group: scrape-sesc-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      UF: ${{ github.event.inputs.uf }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta Sesc e upsert no Mongo
+        working-directory: server
+        env:
+          NODE_ENV: production
+        run: npm run collect:sesc

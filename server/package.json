@@ -23,6 +23,7 @@
     "backfill:football-time-tbd": "ts-node --transpile-only src/scripts/backfillFootballTimeTbd.ts",
     "collect:sympla": "tsx src/scripts/runSymplaMotorCollect.ts",
     "collect:football": "tsx src/scripts/runApiFootballCollect.ts",
+    "collect:sesc": "tsx src/scripts/runSescCollect.ts",
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",
     "migrate:normalize-events": "tsx src/scripts/migrateNormalizeEventPayload.ts",
     "indexes:ensure": "ts-node --transpile-only src/scripts/ensurePerformanceIndexes.ts",
