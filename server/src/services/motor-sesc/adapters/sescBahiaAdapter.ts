@@ -8,6 +8,7 @@ import {
   parseHmFromText,
   stripHtmlToText,
 } from '../sescDateParse';
+import { isSescEventInCollectRange, sescCollectWindow } from '../sescIngestWindow';
 
 const SESC_BA_API =
   'https://sescbahia.azurewebsites.net/gerenciador/api/Evento/GetAllPagedExternalLimited/';
@@ -123,11 +124,14 @@ export const sescBahiaAdapter: SescRegionalAdapter = {
   uf: UF_BA,
   label: 'Sesc Bahia',
   async collectEvents(): Promise<SescNormalizedEvent[]> {
+    const window = sescCollectWindow();
     const rows = await fetchBahiaEvents();
     const out: SescNormalizedEvent[] = [];
     for (const row of rows) {
       const mapped = mapBahiaRow(row);
-      if (mapped) out.push(mapped);
+      if (!mapped) continue;
+      if (!isSescEventInCollectRange(mapped.date, window)) continue;
+      out.push(mapped);
     }
     return out;
   },

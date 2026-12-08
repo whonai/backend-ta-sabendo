@@ -11,7 +11,20 @@ export function sescCollectWindow(): { from: Date; to: Date; fromYmd: string; to
   return { from, to, fromYmd, toYmd };
 }
 
-export function isDateWithinSescWindow(when: Date, window: { from: Date; to: Date }): boolean {
-  const t = when.getTime();
-  return t >= window.from.getTime() && t <= window.to.getTime();
+export function eventYmdInBahia(when: Date): string {
+  if (Number.isNaN(when.getTime())) return '';
+  return formatYmdInBahia(when);
+}
+
+/**
+ * Ingestão Sesc: data do evento (calendário America/Bahia) >= hoje e até o horizonte do app.
+ * Comparação por YYYY-MM-DD evita falso “passado” em CI (UTC) vs usuário (BRT).
+ */
+export function isSescEventInCollectRange(
+  when: Date,
+  window: { fromYmd: string; toYmd: string }
+): boolean {
+  const ymd = eventYmdInBahia(when);
+  if (!ymd) return false;
+  return ymd >= window.fromYmd && ymd <= window.toYmd;
 }

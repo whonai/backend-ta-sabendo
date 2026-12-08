@@ -3,6 +3,10 @@ import { detectSescIsFree } from '../src/services/motor-sesc/sescIsFree';
 import { formatEventTitle } from '../src/services/motor-sesc/formatEventTitle';
 import { lookupSescVenue } from '../src/services/motor-sesc/sescVenues';
 import { parseBrazilianSlashDate } from '../src/services/motor-sesc/sescDateParse';
+import {
+  isSescEventInCollectRange,
+  sescCollectWindow,
+} from '../src/services/motor-sesc/sescIngestWindow';
 
 describe('motor-sesc helpers', () => {
   it('formatEventTitle normaliza caixa alta', () => {
@@ -30,5 +34,15 @@ describe('motor-sesc helpers', () => {
     const dt = parseBrazilianSlashDate('19/12/2026');
     expect(dt).not.toBeNull();
     expect(dt!.getFullYear()).toBe(2026);
+  });
+
+  it('isSescEventInCollectRange exige data >= hoje em Bahia', () => {
+    const window = sescCollectWindow();
+    const yesterday = new Date(`${window.fromYmd}T12:00:00-03:00`);
+    yesterday.setDate(yesterday.getDate() - 1);
+    expect(isSescEventInCollectRange(yesterday, window)).toBe(false);
+
+    const todayNoon = new Date(`${window.fromYmd}T12:00:00-03:00`);
+    expect(isSescEventInCollectRange(todayNoon, window)).toBe(true);
   });
 });

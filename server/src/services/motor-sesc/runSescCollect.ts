@@ -1,6 +1,6 @@
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
 import { resolveSescAdapters } from './adapters/registry';
-import { isDateWithinSescWindow, sescCollectWindow } from './sescIngestWindow';
+import { isSescEventInCollectRange, sescCollectWindow } from './sescIngestWindow';
 import { mapSescEventToEventDraft } from './mapSescEventToEventDoc';
 import type { SescRegionalCollectResult, SescNormalizedEvent } from './types';
 import {
@@ -15,16 +15,13 @@ export type SescCollectBatchSummary = {
   mongo: SescMongoUpsertResult;
 };
 
-function isFutureEvent(when: Date): boolean {
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  return when.getTime() >= startOfToday.getTime();
-}
-
 export async function runSescCollectBatch(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<SescCollectBatchSummary> {
   const window = sescCollectWindow();
+  console.log(
+    `[collect:sesc] filtro datas America/Bahia >= ${window.fromYmd} e <= ${window.toYmd} (45d)`
+  );
   const adapters = resolveSescAdapters(env);
   const nowIso = new Date().toISOString();
   const regionals: SescRegionalCollectResult[] = [];
@@ -57,7 +54,7 @@ export async function runSescCollectBatch(
       }
 
       for (const event of events) {
-        if (!isFutureEvent(event.date) || !isDateWithinSescWindow(event.date, window)) {
+        if (!isSescEventInCollectRange(event.date, window)) {
           skipped += 1;
           continue;
         }
