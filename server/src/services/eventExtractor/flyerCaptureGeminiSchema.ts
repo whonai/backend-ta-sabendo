@@ -69,6 +69,7 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '5. INTEGRIDADE: Nunca invente informações. Campos ausentes devem ser null. Mantenha a grafia original dos artistas.',
     '6. "titulo_evento": nome do festival ou evento-mãe quando existir; null se a arte listar só a atração.',
     '7. "atracao": artista, banda ou nome da apresentação na linha da programação.',
+    '8. TEXTO PARA O APP (quando houver título composto): use Title Case em português, não CAIXA ALTA; preserve siglas (DJ, MPB, SESC). Não repita data/hora no título — use os campos estruturados.',
     '',
     'Retorne estritamente JSON com a chave "eventos" (array).',
   ].join('\n');

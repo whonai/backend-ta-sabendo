@@ -17,7 +17,7 @@ import {
   isValidYmd,
   parseIsoToBahiaSchedule,
 } from './utils/eventSchedule';
-import { sanitizeEventTitle } from './utils/sanitizePublicEventText';
+import { sanitizeEventDescription, sanitizeEventTitle } from './utils/sanitizePublicEventText';
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
 import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
 
@@ -189,10 +189,16 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
       ? rawGeoPrecision
       : undefined;
 
+  const title = sanitizeEventTitle(String(raw.title || 'Sem título'));
+  const description = sanitizeEventDescription(
+    String(raw.description || ''),
+    title,
+  );
+
   return {
     id,
-    title: sanitizeEventTitle(String(raw.title || 'Sem título')),
-    description: String(raw.description || ''),
+    title,
+    description,
     category,
     venueName: String(raw.venueName || ''),
     address: String(raw.address || ''),
@@ -263,11 +269,17 @@ export function toAdminPendingEventListItem(
 
   const imageUrl = String(raw.imageUrl || '').trim();
 
+  const pendingTitle = sanitizeEventTitle(String(raw.title || 'Sem título'));
+  const pendingDescription = sanitizeEventDescription(
+    String(raw.description || ''),
+    pendingTitle,
+  ).slice(0, 280);
+
   return {
     id: String(raw.id || ''),
     status: 'pending',
-    title: sanitizeEventTitle(String(raw.title || 'Sem título')),
-    description: String(raw.description || '').slice(0, 280),
+    title: pendingTitle,
+    description: pendingDescription,
     category,
     venueId: raw.venueId as string | undefined,
     venueName: String(raw.venueName || ''),

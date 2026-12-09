@@ -1,6 +1,6 @@
 import { geminiGenerateContent, extractGeminiResponseText } from '../vision/geminiGenerateContent';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
-import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
+import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 
 export type ParsedAgendaEvent = {
   title: string;
@@ -29,7 +29,8 @@ Regras:
 - Inclua trecho de endereço/bairro quando existir no texto.
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
-- title: português claro, SEM emojis e SEM hashtags; corrija erros óbvios de OCR em nomes (artistas, festas religiosas, locais).
+- title: português claro em Title Case (não CAIXA ALTA), SEM emojis, hashtags, data ou horário no título — isso vai em date/startTime.
+- description: 1–2 frases sobre atrações e proposta do rolê; SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
 - Use APENAS o bloco "TEXTO OCR" (flyer/imagem). NÃO use @ do perfil, músicas citadas na legenda nem "ouça no Spotify" como artista, venue ou título.
 - Máximo 25 eventos.`;
 
@@ -72,15 +73,20 @@ function parseAgendaPayload(raw: string): ParsedAgendaEvent[] {
     let price: number | null = null;
     if (typeof r.price === 'number' && Number.isFinite(r.price)) price = r.price;
 
+    const cleanTitle = sanitizeEventTitle(title.slice(0, 200));
+    const cleanDescription = description
+      ? sanitizeEventDescription(description, cleanTitle).slice(0, 400) || null
+      : null;
+
     out.push({
-      title: sanitizeEventTitle(title.slice(0, 200)),
+      title: cleanTitle,
       date,
       startTime,
       venueName: venueName || null,
       address: address || null,
       neighborhood: neighborhood || null,
       price,
-      description: description ? description.slice(0, 400) : null,
+      description: cleanDescription,
     });
   }
   return out;

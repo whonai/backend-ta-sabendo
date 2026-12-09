@@ -1,6 +1,6 @@
 import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
 import { EventExtractionResult, ExtractedEventDraft } from '../../instagram/types';
-import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
+import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import { addDaysToYmd, formatYmdInBahia } from '../../utils/eventSchedule';
 
 const EVENT_KEYWORDS = [
@@ -423,9 +423,14 @@ export class EventExtractorService {
       return { isEvent: false, confidence: confidence * 0.6, reason: 'missing_date_or_title' };
     }
 
+    const rawDescription = buildDescription(lines, artists) || null;
+    const description = rawDescription
+      ? sanitizeEventDescription(rawDescription, title) || null
+      : null;
+
     const event: ExtractedEventDraft = {
       title,
-      description: buildDescription(lines, artists) || null,
+      description,
       date: resolvedDate,
       startTime,
       endTime: null,
