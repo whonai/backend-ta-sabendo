@@ -5,6 +5,7 @@ import InstagramStoryModel from '../models/instagramStory';
 import MonitoredInstagramProfileModel from '../models/monitoredInstagramProfile';
 import VenueModel from '../models/venue';
 import { toAdminPendingEventListItem, toAppEvent } from '../mappers';
+import { normalizeEventArtistsFromValues } from '../utils/normalizeEventArtists';
 import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
 import { bahiaYmdHmToStartDate } from '../utils/eventsIngestSchedule';
 import {
@@ -245,6 +246,16 @@ router.patch('/events/:id', async (req, res) => {
 
   for (const key of editable) {
     if (body[key] !== undefined) patch[key] = body[key];
+  }
+
+  if (body.artists !== undefined) {
+    const artists = normalizeEventArtistsFromValues(body.artists);
+    if (artists?.length) {
+      patch.artists = artists;
+    } else {
+      delete patch.artists;
+      delete patch.artist;
+    }
   }
 
   if (body.date || body.startTime || body.endTime) {

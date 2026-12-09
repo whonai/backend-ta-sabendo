@@ -2,6 +2,7 @@ import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedu
 import { EventExtractionResult, ExtractedEventDraft } from '../../instagram/types';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import { addDaysToYmd, formatYmdInBahia } from '../../utils/eventSchedule';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 const EVENT_KEYWORDS = [
   'show',
@@ -336,12 +337,9 @@ function guessTitle(lines: string[]): string | null {
   return best.line;
 }
 
-function buildDescription(lines: string[], artists: string[]): string {
+function buildDescription(lines: string[]): string {
   const cleaned = lines.map(cleanOcrText).filter(l => l.length >= 2);
   const parts: string[] = [];
-  if (artists.length) {
-    parts.push(`Artistas: ${artists.join(', ')}`);
-  }
   const body = cleaned
     .filter(l => !/^artistas?:/i.test(l))
     .slice(0, 5)
@@ -423,7 +421,7 @@ export class EventExtractorService {
       return { isEvent: false, confidence: confidence * 0.6, reason: 'missing_date_or_title' };
     }
 
-    const rawDescription = buildDescription(lines, artists) || null;
+    const rawDescription = buildDescription(lines) || null;
     const description = rawDescription
       ? sanitizeEventDescription(rawDescription, title) || null
       : null;
@@ -437,7 +435,7 @@ export class EventExtractorService {
       price,
       venue,
       artist: null,
-      artists: artists.length ? artists : undefined,
+      artists: normalizeEventArtistsFromValues(artists.length ? artists : undefined),
       category: 'shows',
       source: 'instagram',
       sourceUrl,

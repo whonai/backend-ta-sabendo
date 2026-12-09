@@ -42,4 +42,18 @@ describe('parseAgendaEventsFromJson', () => {
     });
     expect(parseAgendaEventsFromJson(raw)).toHaveLength(1);
   });
+
+  it('normaliza artists no JSON da agenda', () => {
+    const raw = JSON.stringify({
+      events: [
+        {
+          title: 'Show no Pelourinho',
+          date: '2026-12-10',
+          artists: ['DJ ZÉ DA ZONA', 'BANDA EXEMPLO'],
+        },
+      ],
+    });
+    const [event] = parseAgendaEventsFromJson(raw);
+    expect(event.artists).toEqual(['DJ Zé da Zona', 'Banda Exemplo']);
+  });
 });

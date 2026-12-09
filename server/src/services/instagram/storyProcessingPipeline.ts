@@ -400,6 +400,7 @@ export class StoryProcessingPipeline {
       address,
       neighborhood,
       coordinates: coords,
+      artists: item.artists,
       citySlugHint,
       municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
       municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),

@@ -7,6 +7,7 @@ import {
 } from '../../utils/eventsIngestSchedule';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 export type BuildInstagramIngestDocInput = {
   id: string;
@@ -68,13 +69,14 @@ export function buildInstagramEventsCollectionDoc(
   const hasGeo = Number.isFinite(lat) && Number.isFinite(lng);
 
   const nowIso = input.nowIso || new Date().toISOString();
+  const artists = normalizeEventArtistsFromValues(input.artists);
 
   return {
     id: input.id,
     externalId: input.externalId,
     source: 'instagram',
     title: input.title,
-    ...(input.artists?.length ? { artists: input.artists } : {}),
+    ...(artists ? { artists } : {}),
     category: 'shows',
     startDate,
     expiresAt,

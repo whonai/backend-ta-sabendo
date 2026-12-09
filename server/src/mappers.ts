@@ -20,6 +20,7 @@ import {
 import { sanitizeEventDescription, sanitizeEventTitle } from './utils/sanitizePublicEventText';
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
 import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
+import { normalizeEventArtistsFromDocument } from './utils/normalizeEventArtists';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -194,6 +195,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     String(raw.description || ''),
     title,
   );
+  const artists = normalizeEventArtistsFromDocument(raw);
 
   return {
     id,
@@ -247,6 +249,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
         ? Number(raw.eventPushLastSubscriptionCount)
         : undefined,
     ...(geoPrecision ? { geoPrecision } : {}),
+    ...(artists ? { artists } : {}),
   };
 }
 
@@ -296,7 +299,7 @@ export function toAdminPendingEventListItem(
     imageUrl,
     externalLink: raw.externalLink as string | undefined,
     artist: (raw.artist as string | undefined) || undefined,
-    artists: raw.artists as string[] | undefined,
+    artists: normalizeEventArtistsFromDocument(raw),
     source: raw.source as 'instagram' | undefined,
     sourceInstagramUsername: raw.sourceInstagramUsername as string | undefined,
     extractionConfidence: raw.extractionConfidence as number | undefined,
@@ -317,7 +320,7 @@ export function toAdminPendingEvent(raw: Record<string, unknown>): AdminPendingE
     sourceMediaId: raw.sourceMediaId as string | undefined,
     detectedAt: raw.detectedAt as string | undefined,
     artist: (raw.artist as string | null | undefined) ?? undefined,
-    artists: raw.artists as string[] | undefined,
+    artists: normalizeEventArtistsFromDocument(raw),
     incompleteFields: raw.incompleteFields as string[] | undefined,
     possibleDuplicateOf: raw.possibleDuplicateOf as string | undefined,
   };

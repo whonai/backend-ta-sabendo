@@ -7,6 +7,7 @@ import {
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { instagramIngestMongoUpdate } from './instagramEventsCollectionDoc';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 export type FlyerIaPublishInput = {
   title: string;
@@ -55,13 +56,14 @@ export function buildFlyerIaEventsCollectionDoc(
 
   const priceRaw = (input.price || '').trim();
   const isFree = input.isFree ?? /^gr[aá]tis$/i.test(priceRaw);
+  const artists = normalizeEventArtistsFromValues(input.artists);
 
   return {
     id,
     externalId: ext,
     source: 'flyer_ia',
     title: input.title.trim(),
-    ...(input.artists?.length ? { artists: input.artists.map((a) => a.trim()).filter(Boolean) } : {}),
+    ...(artists ? { artists } : {}),
     category: input.category.trim() || 'shows',
     startDate,
     expiresAt,

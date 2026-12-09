@@ -1,6 +1,7 @@
 import { geminiGenerateContent, extractGeminiResponseText } from '../vision/geminiGenerateContent';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 export type ParsedAgendaEvent = {
   title: string;
@@ -11,6 +12,7 @@ export type ParsedAgendaEvent = {
   neighborhood: string | null;
   price: number | null;
   description: string | null;
+  artists?: string[];
 };
 
 const AGENDA_JSON_PROMPT = `Você estrutura programações de eventos no Brasil (Bahia — Feira de Santana, Salvador, Pelourinho, etc.) a partir de texto OCR de flyers do Instagram.
@@ -18,7 +20,7 @@ const AGENDA_JSON_PROMPT = `Você estrutura programações de eventos no Brasil 
 O texto pode listar VÁRIAS atividades no mesmo dia (procissão, missa, show, cinema, etc.). Cada linha/bloco com horário + local + nome da atividade é UM evento separado.
 
 Responda APENAS com JSON válido (sem markdown, sem comentários), neste formato:
-{"events":[{"title":"string","date":"YYYY-MM-DD ou null","startTime":"HH:MM ou null","venueName":"string ou null","address":"string ou null","neighborhood":"string ou null","price":number ou null,"description":"string ou null"}]}
+{"events":[{"title":"string","date":"YYYY-MM-DD ou null","startTime":"HH:MM ou null","venueName":"string ou null","address":"string ou null","neighborhood":"string ou null","price":number ou null,"description":"string ou null","artists":["string"] ou null}]}
 
 Regras:
 - Um objeto em "events" por atividade distinta (não agrupe o dia inteiro em um evento só).
@@ -30,7 +32,9 @@ Regras:
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
 - title: português claro em Title Case (não CAIXA ALTA), SEM emojis, hashtags, data ou horário no título — isso vai em date/startTime.
-- description: 1–2 frases sobre atrações e proposta do rolê; SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
+- artists: array com nomes de bandas, DJs, grupos ou apresentadores identificáveis para aquele item (shows, sarau, DJ set, etc.). null ou [] quando for atividade sem atração nomeada (missa, procissão, oficina genérica).
+- NÃO repita a lista de artists dentro de description quando artists estiver preenchido.
+- description: 1–2 frases sobre proposta do rolê (sem listar artistas já em artists); SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
 - Use APENAS o bloco "TEXTO OCR" (flyer/imagem). NÃO use @ do perfil, músicas citadas na legenda nem "ouça no Spotify" como artista, venue ou título.
 - Máximo 25 eventos.`;
 
@@ -69,6 +73,7 @@ function parseAgendaPayload(raw: string): ParsedAgendaEvent[] {
     const address = r.address != null ? String(r.address).trim() : null;
     const neighborhood = r.neighborhood != null ? String(r.neighborhood).trim() : null;
     const description = r.description != null ? String(r.description).trim() : null;
+    const artists = normalizeEventArtistsFromValues(r.artists);
 
     let price: number | null = null;
     if (typeof r.price === 'number' && Number.isFinite(r.price)) price = r.price;
@@ -87,6 +92,7 @@ function parseAgendaPayload(raw: string): ParsedAgendaEvent[] {
       neighborhood: neighborhood || null,
       price,
       description: cleanDescription,
+      ...(artists ? { artists } : {}),
     });
   }
   return out;

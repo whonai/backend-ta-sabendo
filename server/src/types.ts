@@ -80,7 +80,34 @@ export type AppEvent = {
   eventPushLastSubscriptionCount?: number;
   /** Qualidade da geolocalização na ingestão (Sympla / flyer / Instagram). */
   geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center';
+  /** Atrações / artistas (detalhe do evento; omitido na listagem enxuta). */
+  artists?: string[];
 };
+
+/** Campos editáveis via PATCH /admin/events/:id */
+export type AdminEventPatchPayload = Pick<
+  AppEvent,
+  | 'title'
+  | 'description'
+  | 'date'
+  | 'dayLabel'
+  | 'startTime'
+  | 'endTime'
+  | 'price'
+  | 'category'
+  | 'venueId'
+  | 'venueName'
+  | 'address'
+  | 'neighborhood'
+  | 'coordinates'
+  | 'imageUrl'
+  | 'externalLink'
+  | 'status'
+  | 'municipalityIbgeId'
+  | 'municipalityName'
+  | 'municipalityUf'
+  | 'artists'
+>;
 
 /** Campos extras para revisão admin (pipeline Instagram). */
 export type AdminInstagramEventFields = {
