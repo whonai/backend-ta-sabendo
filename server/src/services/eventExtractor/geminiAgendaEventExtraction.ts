@@ -27,8 +27,9 @@ Regras:
 - Se o texto descrever claramente UM único show/festa, devolva "events" com exatamente 1 item.
 - Converta horários: "9h30" -> "09:30", "6h" -> "06:00", "12h" -> "12:00".
 - Se o cabeçalho tiver data (ex. 04/12/2026, SEXTA 04/12), use YYYY-MM-DD para itens desse dia.
-- venueName = nome do local (igreja, largo, cinema, bar, praça).
-- Inclua trecho de endereço/bairro quando existir no texto.
+- venueName = nome do local (igreja, largo, cinema, bar, praça). Não troque nomes de estádios/locais (ex.: Galdino Leite Filho ≠ Joia da Princesa).
+- Inclua trecho de endereço/bairro somente quando estiver no texto; neighborhood null se não houver bairro explícito — nunca use "Centro" como padrão.
+- Em Feira de Santana-BA: Estádio Municipal Galdino Leite Filho fica no Subaé; Estádio Joia da Princesa (Alberto Oliveira) fica no Centro.
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
 - title: português claro em Title Case (não CAIXA ALTA), SEM emojis, hashtags, data ou horário no título — isso vai em date/startTime.

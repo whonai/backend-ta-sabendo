@@ -21,6 +21,10 @@ import { sanitizeEventDescription, sanitizeEventTitle } from './utils/sanitizePu
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
 import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
 import { normalizeEventArtistsFromDocument } from './utils/normalizeEventArtists';
+import {
+  readCitySlugFromDocument,
+  sanitizeEventCoordinatesForApi,
+} from './services/geo/ingestGeoValidation';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -166,6 +170,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     : DEFAULT_CREATOR;
 
   const coords = coordsFromRawDocument(raw);
+  const citySlug = readCitySlugFromDocument(raw);
 
   const dateFallback = fromStart.date;
   const schedule = ensureEventScheduleFields({
@@ -175,20 +180,32 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     endTime: (raw.endTime as string | undefined) || fromEnd,
   });
 
-  const hasGeo =
+  let hasGeo =
     coords?.lat != null &&
     coords?.lng != null &&
     Number.isFinite(coords.lat) &&
     Number.isFinite(coords.lng);
 
+  let safeCoords =
+    hasGeo && coords
+      ? sanitizeEventCoordinatesForApi(coords.lat, coords.lng, citySlug)
+      : null;
+  if (hasGeo && !safeCoords) {
+    hasGeo = false;
+  }
+
   const rawGeoPrecision = raw.geoPrecision ?? raw.geo_precision;
-  const geoPrecision =
+  let geoPrecision =
     rawGeoPrecision === 'exact' ||
     rawGeoPrecision === 'approximate' ||
     rawGeoPrecision === 'neighborhood' ||
-    rawGeoPrecision === 'city_center'
+    rawGeoPrecision === 'city_center' ||
+    rawGeoPrecision === 'pending'
       ? rawGeoPrecision
       : undefined;
+  if (hasGeo === false && coords) {
+    geoPrecision = 'pending';
+  }
 
   const title = sanitizeEventTitle(String(raw.title || 'Sem título'));
   const description = sanitizeEventDescription(
@@ -204,9 +221,9 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     category,
     venueName: String(raw.venueName || ''),
     address: String(raw.address || ''),
-    neighborhood: String(raw.neighborhood || 'Centro'),
-    coordinates: hasGeo
-      ? { lat: coords!.lat, lng: coords!.lng }
+    neighborhood: String(raw.neighborhood ?? '').trim(),
+    coordinates: hasGeo && safeCoords
+      ? { lat: safeCoords.lat, lng: safeCoords.lng }
       : { lat: Number.NaN, lng: Number.NaN },
     date: schedule.date,
     dayLabel: schedule.dayLabel,

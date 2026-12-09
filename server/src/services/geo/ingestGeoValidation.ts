@@ -2,7 +2,23 @@ import { ingestCityCenter } from './ingestCityCenters';
 
 export const INGEST_GEO_MAX_RADIUS_KM = 45;
 
-export type GeoPrecision = 'exact' | 'approximate' | 'neighborhood' | 'city_center';
+/** Raio máximo para confiar em pin no card / mapa urbano (ex.: aba Rolando). */
+export const REGIONAL_COORD_MAX_KM = 80;
+
+/** Baía aproximada — rejeita [0,0] e geocodes em outros estados. */
+export const BAHIA_BBOX = {
+  minLat: -18.6,
+  maxLat: -8.0,
+  minLng: -47.0,
+  maxLng: -36.5,
+} as const;
+
+export type GeoPrecision =
+  | 'exact'
+  | 'approximate'
+  | 'neighborhood'
+  | 'city_center'
+  | 'pending';
 
 export type CityGeoTarget = {
   citySlug: string;
@@ -56,6 +72,49 @@ export function isCoordWithinCityRadius(
 ): boolean {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
   return haversineKm(lat, lng, target.centerLat, target.centerLng) <= maxKm;
+}
+
+export function isDegenerateGeoCoordinate(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return true;
+  if (Math.abs(lat) < 0.02 && Math.abs(lng) < 0.02) return true;
+  return false;
+}
+
+export function isWithinBahiaBoundingBox(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return (
+    lat >= BAHIA_BBOX.minLat &&
+    lat <= BAHIA_BBOX.maxLat &&
+    lng >= BAHIA_BBOX.minLng &&
+    lng <= BAHIA_BBOX.maxLng
+  );
+}
+
+export function isPlausibleEventCoordinate(
+  lat: number,
+  lng: number,
+  citySlug: string,
+  maxKm = REGIONAL_COORD_MAX_KM
+): boolean {
+  if (isDegenerateGeoCoordinate(lat, lng)) return false;
+  if (!isWithinBahiaBoundingBox(lat, lng)) return false;
+  const target = cityGeoTargetFromSlug(citySlug);
+  return isCoordWithinCityRadius(lat, lng, target, maxKm);
+}
+
+export function readCitySlugFromDocument(raw: Record<string, unknown>): string {
+  const slug = String(raw.citySlug ?? raw.city_slug ?? 'feira-de-santana-ba').trim();
+  return slug || 'feira-de-santana-ba';
+}
+
+/** Coordenadas seguras para API pública; inválidas viram ausentes + geoPrecision pending. */
+export function sanitizeEventCoordinatesForApi(
+  lat: number,
+  lng: number,
+  citySlug: string
+): { lat: number; lng: number } | null {
+  if (!isPlausibleEventCoordinate(lat, lng, citySlug)) return null;
+  return { lat, lng };
 }
 
 export function nominatimAddressMatchesUf(

@@ -18,6 +18,10 @@ import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
 import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 import { resolveEventVenueNameFromExtraction } from './flyerVenueDisplay';
+import {
+  applyFeiraKnownVenueHints,
+  normalizeIngestNeighborhood,
+} from '../geo/feiraKnownVenues';
 import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import {
   buildInstagramEventsCollectionDoc,
@@ -107,8 +111,13 @@ export class StoryProcessingPipeline {
 
     for (const item of events) {
       const address = this.buildFlyerExtractedAddress(item);
-      const neighborhood = item.neighborhood.trim() || 'Centro';
-      const venueName = resolveEventVenueNameFromExtraction(item.venueName, '');
+      const venueHints = applyFeiraKnownVenueHints({
+        venueName: resolveEventVenueNameFromExtraction(item.venueName, ''),
+        neighborhood: normalizeIngestNeighborhood(item.neighborhood),
+        municipalityName: item.city,
+      });
+      const neighborhood = venueHints.neighborhood;
+      const venueName = venueHints.venueName;
       const priceStr = item.isFree
         ? 'Gratuito'
         : item.price
@@ -378,15 +387,24 @@ export class StoryProcessingPipeline {
     const address = flyerVenue
       ? item.address?.trim() || ''
       : item.address || String(venue?.address || '');
-    const neighborhood = flyerVenue
-      ? item.neighborhood?.trim() || 'Centro'
-      : item.neighborhood || String(venue?.neighborhood || 'Centro');
-    const priceStr = item.price != null ? `R$ ${item.price}` : '';
+    const neighborhoodRaw = flyerVenue
+      ? normalizeIngestNeighborhood(item.neighborhood)
+      : normalizeIngestNeighborhood(item.neighborhood) ||
+        normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
     const citySlugHint = flyerVenue
       ? extractCitySlugFromAddressOrText(
-          [address, neighborhood, venueName].filter(Boolean).join(', ')
+          [address, neighborhoodRaw, venueName].filter(Boolean).join(', ')
         ) ?? undefined
       : undefined;
+    const venueHints = applyFeiraKnownVenueHints({
+      venueName,
+      neighborhood: neighborhoodRaw,
+      citySlug: citySlugHint,
+      municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
+    });
+    const neighborhood = venueHints.neighborhood;
+    const resolvedVenueName = venueHints.venueName;
+    const priceStr = item.price != null ? `R$ ${item.price}` : '';
     const coords = flyerVenue
       ? { lat: Number.NaN, lng: Number.NaN }
       : defaultCoords;
@@ -396,7 +414,7 @@ export class StoryProcessingPipeline {
       date: item.date || '',
       startTime: item.startTime || '',
       priceStr,
-      venueName,
+      venueName: resolvedVenueName,
       address,
       neighborhood,
       coordinates: coords,
@@ -546,7 +564,18 @@ export class StoryProcessingPipeline {
       flyerVenue ? '' : String(venue?.name || '')
     );
     const address = flyerVenue ? '' : String(venue?.address || '');
-    const neighborhood = flyerVenue ? 'Centro' : String(venue?.neighborhood || 'Centro');
+    const neighborhoodRaw = flyerVenue
+      ? ''
+      : normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
+    const citySlugHintExtraction =
+      extraction.event.citySlug ||
+      (flyerVenue ? extractCitySlugFromAddressOrText(textForExtraction) ?? undefined : undefined);
+    const venueHints = applyFeiraKnownVenueHints({
+      venueName: extractedVenueName,
+      neighborhood: neighborhoodRaw,
+      citySlug: citySlugHintExtraction,
+      municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
+    });
 
     const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
     const saved = await this.persistPendingEvent(
@@ -560,14 +589,12 @@ export class StoryProcessingPipeline {
         startTime: extraction.event.startTime || '',
         endTime: extraction.event.endTime || undefined,
         priceStr,
-        venueName: extractedVenueName,
+        venueName: venueHints.venueName,
         address,
-        neighborhood,
+        neighborhood: venueHints.neighborhood,
         coordinates: defaultCoords,
         artists: extraction.event.artists,
-        citySlugHint:
-          extraction.event.citySlug ||
-          (flyerVenue ? extractCitySlugFromAddressOrText(textForExtraction) ?? undefined : undefined),
+        citySlugHint: citySlugHintExtraction,
         municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
         municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
       }

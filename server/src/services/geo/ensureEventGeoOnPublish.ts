@@ -1,7 +1,11 @@
 import type { GeoPrecision } from './ingestGeoValidation';
 import { resolveFlyerIaGeo } from './flyerIaGeocode';
 import { resolveInstagramIngestGeo } from './instagramIngestGeo';
-import { cityGeoTargetFromSlug } from './ingestGeoValidation';
+import {
+  cityGeoTargetFromSlug,
+  isPlausibleEventCoordinate,
+  readCitySlugFromDocument,
+} from './ingestGeoValidation';
 
 function readCoordinates(row: Record<string, unknown>): { lat: number; lng: number } | null {
   const coords = row.coordinates as { lat?: unknown; lng?: unknown } | undefined;
@@ -42,13 +46,21 @@ export async function ensureEventGeoOnPublish(
   row: Record<string, unknown>
 ): Promise<{ doc: Record<string, unknown>; geocodedOnPublish: boolean }> {
   const doc = { ...row };
+  const citySlug = readCitySlugFromDocument(doc);
   const existing = readCoordinates(doc);
-  if (existing) {
+  if (
+    existing &&
+    isPlausibleEventCoordinate(existing.lat, existing.lng, citySlug)
+  ) {
     applyGeoToDoc(doc, existing.lat, existing.lng, doc.geoPrecision as GeoPrecision | undefined);
     return { doc, geocodedOnPublish: false };
   }
 
-  const citySlug = String(doc.citySlug || 'feira-de-santana-ba').trim();
+  if (existing) {
+    delete doc.coordinates;
+    delete doc.location;
+    doc.geoPrecision = 'pending';
+  }
   const address = String(doc.address || '').trim();
   const venueName = String(doc.venueName || '').trim() || 'Local a confirmar';
   const neighborhood = String(doc.neighborhood || '').trim();
@@ -101,7 +113,16 @@ export function syncEventLocationFromCoordinates(patch: Record<string, unknown>)
   if (!coords) return;
   const lat = Number(coords.lat);
   const lng = Number(coords.lng);
-  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+  const citySlug = readCitySlugFromDocument(patch);
+  if (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    isPlausibleEventCoordinate(lat, lng, citySlug)
+  ) {
     patch.location = { type: 'Point', coordinates: [lng, lat] };
+    return;
   }
+  delete patch.coordinates;
+  delete patch.location;
+  patch.geoPrecision = 'pending';
 }

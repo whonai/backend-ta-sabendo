@@ -79,7 +79,7 @@ export type AppEvent = {
   eventPushLastSent?: number;
   eventPushLastSubscriptionCount?: number;
   /** Qualidade da geolocalização na ingestão (Sympla / flyer / Instagram). */
-  geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center';
+  geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center' | 'pending';
   /** Atrações / artistas (detalhe do evento; omitido na listagem enxuta). */
   artists?: string[];
 };

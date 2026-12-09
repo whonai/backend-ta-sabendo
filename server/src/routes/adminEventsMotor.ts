@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import EventModel from '../models/event';
 import { reprocessSymplaPendingLocation } from '../services/events/reprocessSymplaPendingLocation';
+import { reprocessInvalidEventGeo } from '../services/events/reprocessInvalidEventGeo';
 import { migrateEventNormalization } from '../services/events/migrateEventNormalization';
 import {
   buildPublicEventsMotorByCityMatch,
@@ -128,6 +129,34 @@ router.get('/events/stats', async (_req, res) => {
   const counts = Object.fromEntries(entries) as AdminEventsMotorStatsResponse['counts'];
   const total = entries.reduce((sum, [, n]) => sum + n, 0);
   res.json({ counts, total } satisfies AdminEventsMotorStatsResponse);
+});
+
+router.post('/events/reprocess-invalid-geo', async (req, res) => {
+  try {
+    const limit = req.body?.limit != null ? Number(req.body.limit) : undefined;
+    const dryRun = req.body?.dryRun === true;
+    const includePendingReview = req.body?.includePendingReview !== false;
+    const citySlug =
+      typeof req.body?.citySlug === 'string' && req.body.citySlug.trim()
+        ? req.body.citySlug.trim()
+        : 'feira-de-santana-ba';
+    const excludeSources = Array.isArray(req.body?.excludeSources)
+      ? (req.body.excludeSources as string[])
+      : req.body?.includeSympla === true
+        ? []
+        : ['sympla'];
+    const result = await reprocessInvalidEventGeo({
+      limit,
+      dryRun,
+      includePendingReview,
+      citySlug,
+      excludeSources,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Falha ao re-geocodificar pins inválidos';
+    res.status(500).json({ ok: false, message });
+  }
 });
 
 router.post('/events/reprocess-pending-location', async (_req, res) => {
