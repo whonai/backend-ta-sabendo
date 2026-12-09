@@ -23,6 +23,11 @@ import {
   filterRadarMediaByReservedKeys,
   registerRadarMediaKeys,
 } from './instagramRadarMediaSieve';
+import {
+  existingInstagramEventIdForMediaId,
+  findExistingInstagramEventIdsByMediaIds,
+} from './eventDuplicateDetection';
+import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
 
 export type RunInstagramReelsApifyGeminiCollectOptions = {
   username?: string;
@@ -188,68 +193,97 @@ export class InstagramReelsApifyGeminiCollectService {
     const toProcess = newReels.slice(0, maxProcess);
     summary.storiesNew = toProcess.length;
 
-    for (const reel of toProcess) {
-      summary.storiesProcessed += 1;
-      const workDir = path.join(this.mediaDir(), reel.username, reel.mediaId, 'frames');
+    const existingEventByMediaId = await findExistingInstagramEventIdsByMediaIds(
+      toProcess.map((r) => r.mediaId)
+    );
+    const limit = getInstagramRadarPipelineLimiter();
 
-      try {
-        const frame = await extractAgendaFrameFromReelVideo(reel.videoUrl, workDir);
-        summary.reelsGemini!.reelsFrameExtracted += 1;
-        summary.reelsGemini!.reelsOcrImageCount += frame.framePaths.length;
-        const frameCount = frame.framePaths.length;
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Instagram][Reels] Frames agenda reel=${reel.mediaId}: ${frameCount} quadro(s) de ${frame.sampledFrameCount} amostras` +
-            (frame.pickedTimestampSecs.length
-              ? ` (t≈${frame.pickedTimestampSecs.map((t) => t.toFixed(1)).join('s, ')}s)`
-              : '')
-        );
+    await Promise.all(
+      toProcess.map((reel) =>
+        limit(async () => {
+          const linkedEventId = existingInstagramEventIdForMediaId(
+            reel.mediaId,
+            existingEventByMediaId
+          );
+          if (linkedEventId) {
+            summary.storiesSkippedDuplicate += 1;
+            summary.reelsGemini!.reelsSkippedAlreadyKnown += 1;
+            // eslint-disable-next-line no-console
+            console.log(
+              `[Instagram][Reels] Skip reel=${reel.mediaId} — evento ativo ${linkedEventId} (pré-OCR)`
+            );
+            await this.storiesService.updateStory(reel.mediaId, {
+              processingStatus: 'IGNORED',
+              linkedEventId,
+              lastErrorStage: 'DUPLICATE_EVENT',
+              processedAt: new Date().toISOString(),
+            });
+            return;
+          }
 
-        const pipelineInput: StoryPipelineInput = {
-          instagramMediaId: reel.mediaId,
-          username: reel.username,
-          venueId,
-          mediaType: 'video',
-          mediaUrl: reel.videoUrl,
-          thumbnailUrl: reel.thumbnailUrl,
-          timestamp: reel.timestamp,
-          captionHint: reel.caption,
-          permalink: reel.permalink,
-          prefetchedLocalImagePath: frame.framePaths[0],
-          prefetchedLocalImagePaths:
-            frame.framePaths.length > 1 ? frame.framePaths : undefined,
-        };
+          summary.storiesProcessed += 1;
+          const workDir = path.join(this.mediaDir(), reel.username, reel.mediaId, 'frames');
 
-        const outcome = await this.pipeline.processStoryRecord(pipelineInput);
-        if (outcome.status === 'pending_created') {
-          const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
-          summary.pendingEventsCreated += ids.length;
-          summary.createdPendingEventIds.push(...ids);
-        } else if (outcome.status === 'not_event') {
-          summary.storiesIgnoredNotEvent += 1;
-        } else if (outcome.status === 'low_confidence') {
-          summary.storiesIgnoredLowConfidence += 1;
-        } else if (outcome.status === 'duplicate_skipped') {
-          summary.storiesSkippedDuplicate += 1;
-        } else if (outcome.status === 'no_media') {
-          summary.reelsGemini!.reelsSkippedNoVideo += 1;
-        }
-      } catch (err: unknown) {
-        summary.storyProcessingErrors += 1;
-        summary.reelsGemini!.reelsFrameExtractionErrors += 1;
-        const message = err instanceof Error ? err.message : String(err);
-        // eslint-disable-next-line no-console
-        console.error(`[Instagram][Reels] Falha reel=${reel.mediaId}: ${message}`);
-        await this.storiesService.updateStory(reel.mediaId, {
-          processingStatus: 'ERROR',
-          lastError: message,
-          lastErrorStage: 'OCR_ERROR',
-          processedAt: new Date().toISOString(),
-        });
-      } finally {
-        await this.cleanupReelWorkDir(workDir);
-      }
-    }
+          try {
+            const frame = await extractAgendaFrameFromReelVideo(reel.videoUrl, workDir);
+            summary.reelsGemini!.reelsFrameExtracted += 1;
+            summary.reelsGemini!.reelsOcrImageCount += frame.framePaths.length;
+            const frameCount = frame.framePaths.length;
+            // eslint-disable-next-line no-console
+            console.log(
+              `[Instagram][Reels] Frames agenda reel=${reel.mediaId}: ${frameCount} quadro(s) de ${frame.sampledFrameCount} amostras` +
+                (frame.pickedTimestampSecs.length
+                  ? ` (t≈${frame.pickedTimestampSecs.map((t) => t.toFixed(1)).join('s, ')}s)`
+                  : '')
+            );
+
+            const pipelineInput: StoryPipelineInput = {
+              instagramMediaId: reel.mediaId,
+              username: reel.username,
+              venueId,
+              mediaType: 'video',
+              mediaUrl: reel.videoUrl,
+              thumbnailUrl: reel.thumbnailUrl,
+              timestamp: reel.timestamp,
+              captionHint: reel.caption,
+              permalink: reel.permalink,
+              prefetchedLocalImagePath: frame.framePaths[0],
+              prefetchedLocalImagePaths:
+                frame.framePaths.length > 1 ? frame.framePaths : undefined,
+            };
+
+            const outcome = await this.pipeline.processStoryRecord(pipelineInput);
+            if (outcome.status === 'pending_created') {
+              const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
+              summary.pendingEventsCreated += ids.length;
+              summary.createdPendingEventIds.push(...ids);
+            } else if (outcome.status === 'not_event') {
+              summary.storiesIgnoredNotEvent += 1;
+            } else if (outcome.status === 'low_confidence') {
+              summary.storiesIgnoredLowConfidence += 1;
+            } else if (outcome.status === 'duplicate_skipped') {
+              summary.storiesSkippedDuplicate += 1;
+            } else if (outcome.status === 'no_media') {
+              summary.reelsGemini!.reelsSkippedNoVideo += 1;
+            }
+          } catch (err: unknown) {
+            summary.storyProcessingErrors += 1;
+            summary.reelsGemini!.reelsFrameExtractionErrors += 1;
+            const message = err instanceof Error ? err.message : String(err);
+            // eslint-disable-next-line no-console
+            console.error(`[Instagram][Reels] Falha reel=${reel.mediaId}: ${message}`);
+            await this.storiesService.updateStory(reel.mediaId, {
+              processingStatus: 'ERROR',
+              lastError: message,
+              lastErrorStage: 'OCR_ERROR',
+              processedAt: new Date().toISOString(),
+            });
+          } finally {
+            await this.cleanupReelWorkDir(workDir);
+          }
+        })
+      )
+    );
 
     summary.profilesChecked = 1;
     return summary;

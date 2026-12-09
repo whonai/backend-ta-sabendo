@@ -1,5 +1,6 @@
 import { assertApifyReadyForCollect, getApifyInstagramActorId } from '../apifyRuntimeStatus';
 import {
+  apifyRadarRunSyncTimeoutSec,
   buildInstagramScraperActorInput,
   buildInstagramScraperActorInputForPostUrl,
   defaultApifyPostsLimit,
@@ -44,15 +45,30 @@ function buildLegacyActorInput(username: string): Record<string, unknown> {
   return { usernames: [username] };
 }
 
+type ApifyRunActorOptions = {
+  /** Cron Radar IG — timeout mais curto quando onlyPostsNewerThan está ativo. */
+  radarCollect?: boolean;
+};
+
 export class ApifyInstagramAdapter implements InstagramAdapter {
-  private async runActor(input: Record<string, unknown>): Promise<Record<string, unknown>[]> {
+  private resolveSyncTimeoutSec(options?: ApifyRunActorOptions): number {
+    if (options?.radarCollect) {
+      return apifyRadarRunSyncTimeoutSec();
+    }
+    const timeoutSec = Number(process.env.APIFY_RUN_SYNC_TIMEOUT_SEC || DEFAULT_SYNC_TIMEOUT_SEC);
+    return Number.isFinite(timeoutSec)
+      ? Math.min(900, Math.max(30, timeoutSec))
+      : DEFAULT_SYNC_TIMEOUT_SEC;
+  }
+
+  private async runActor(
+    input: Record<string, unknown>,
+    options?: ApifyRunActorOptions
+  ): Promise<Record<string, unknown>[]> {
     assertApifyReadyForCollect();
     const token = process.env.APIFY_TOKEN!.trim();
     const actorId = getApifyInstagramActorId()!;
-    const timeoutSec = Number(process.env.APIFY_RUN_SYNC_TIMEOUT_SEC || DEFAULT_SYNC_TIMEOUT_SEC);
-    const safeTimeout = Number.isFinite(timeoutSec)
-      ? Math.min(900, Math.max(30, timeoutSec))
-      : DEFAULT_SYNC_TIMEOUT_SEC;
+    const safeTimeout = this.resolveSyncTimeoutSec(options);
 
     const url =
       `${APIFY_BASE}/acts/${actorIdForUrl(actorId)}/run-sync-get-dataset-items` +
@@ -146,7 +162,8 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
   ): Promise<{ rawRows: Record<string, unknown>[]; posts: InstagramPostItem[] }> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
     const items = await this.runActor(
-      this.actorInputForPosts(clean, limit, options?.onlyPostsNewerThan)
+      this.actorInputForPosts(clean, limit, options?.onlyPostsNewerThan),
+      { radarCollect: Boolean(options?.onlyPostsNewerThan?.trim()) }
     );
     let posts = mapApifyRowsToPosts(items, clean);
     const lookback = options?.lookbackDaysForClientFilter;
@@ -183,7 +200,8 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
   ): Promise<InstagramReelItem[]> {
     const clean = username.replace(/^@/, '').trim().toLowerCase();
     const items = await this.runActor(
-      this.actorInputForReels(clean, limit, options?.onlyPostsNewerThan)
+      this.actorInputForReels(clean, limit, options?.onlyPostsNewerThan),
+      { radarCollect: Boolean(options?.onlyPostsNewerThan?.trim()) }
     );
     let reels = mapApifyRowsToReels(items, clean);
     const lookback = options?.lookbackDaysForClientFilter;

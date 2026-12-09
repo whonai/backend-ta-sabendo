@@ -23,6 +23,11 @@ import { isInstagramReelUrl } from './parseInstagramPostUrl';
 import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 import { StoriesService } from './StoriesService';
 import { StoryProcessingPipeline } from './storyProcessingPipeline';
+import {
+  existingInstagramEventIdForMediaId,
+  findExistingInstagramEventIdsByMediaIds,
+} from './eventDuplicateDetection';
+import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
 
 export type RunInstagramPostsApifyGeminiCollectOptions = {
   username: string;
@@ -152,57 +157,91 @@ export class InstagramPostsApifyGeminiCollectService {
     const batches = batchApifyPostSlidesForVision(toProcessEntries, {
       oneSlidePerBatch: isFlyerTechnicalVenueId(venueId),
     });
-    for (const batch of batches) {
-      summary.storiesProcessed += batch.length;
-      const pipelineInputs = batch.map(({ item, venueId: vId }) => ({
-        instagramMediaId: item.mediaId,
-        username: item.username,
-        venueId: vId,
-        mediaType: item.mediaType,
-        mediaUrl: item.mediaUrl,
-        thumbnailUrl: item.thumbnailUrl,
-        timestamp: item.timestamp,
-        captionHint: item.caption,
-        permalink: item.permalink,
-      }));
 
-      try {
-        const outcome =
-          batch.length > 1
-            ? await this.pipeline.processStoryGroupRecord(pipelineInputs)
-            : await this.pipeline.processStoryRecord(pipelineInputs[0]!);
+    const existingEventByMediaId = await findExistingInstagramEventIdsByMediaIds(
+      toProcessEntries.map(({ item }) => item.mediaId)
+    );
+    const limit = getInstagramRadarPipelineLimiter();
 
-        if (outcome.status === 'pending_created') {
-          const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
-          summary.pendingEventsCreated += ids.length;
-          summary.createdPendingEventIds.push(...ids);
-        } else if (outcome.status === 'not_event') {
-          summary.storiesIgnoredNotEvent += batch.length;
-        } else if (outcome.status === 'low_confidence') {
-          summary.storiesIgnoredLowConfidence += batch.length;
-        } else if (outcome.status === 'duplicate_skipped') {
-          summary.storiesSkippedDuplicate += batch.length;
-        }
-      } catch (err: unknown) {
-        summary.storyProcessingErrors += batch.length;
-        const message = err instanceof Error ? err.message : String(err);
-        const label = batch.map((b) => b.item.mediaId).join(',');
-        // eslint-disable-next-line no-console
-        console.error(`[Instagram][Posts] Falha pipeline [${label}]: ${message}`);
-        for (const { item } of batch) {
-          try {
-            await this.storiesService.updateStory(item.mediaId, {
-              processingStatus: 'ERROR',
-              lastError: message,
-              lastErrorStage: 'OCR_ERROR',
-              processedAt: new Date().toISOString(),
-            });
-          } catch {
-            /* ignore per-item persist error */
+    await Promise.all(
+      batches.map((batch) =>
+        limit(async () => {
+          const skipId = batch
+            .map(({ item }) =>
+              existingInstagramEventIdForMediaId(item.mediaId, existingEventByMediaId)
+            )
+            .find(Boolean);
+          if (skipId) {
+            summary.storiesSkippedDuplicate += batch.length;
+            summary.apifyGemini!.postsSkippedAlreadyKnown += batch.length;
+            const label = batch.map((b) => b.item.mediaId).join(',');
+            // eslint-disable-next-line no-console
+            console.log(
+              `[Instagram][Posts] Skip batch [${label}] — evento ativo ${skipId} (pré-OCR)`
+            );
+            for (const { item } of batch) {
+              await this.storiesService.updateStory(item.mediaId, {
+                processingStatus: 'IGNORED',
+                linkedEventId: skipId,
+                lastErrorStage: 'DUPLICATE_EVENT',
+                processedAt: new Date().toISOString(),
+              });
+            }
+            return;
           }
-        }
-      }
-    }
+
+          summary.storiesProcessed += batch.length;
+          const pipelineInputs = batch.map(({ item, venueId: vId }) => ({
+            instagramMediaId: item.mediaId,
+            username: item.username,
+            venueId: vId,
+            mediaType: item.mediaType,
+            mediaUrl: item.mediaUrl,
+            thumbnailUrl: item.thumbnailUrl,
+            timestamp: item.timestamp,
+            captionHint: item.caption,
+            permalink: item.permalink,
+          }));
+
+          try {
+            const outcome =
+              batch.length > 1
+                ? await this.pipeline.processStoryGroupRecord(pipelineInputs)
+                : await this.pipeline.processStoryRecord(pipelineInputs[0]!);
+
+            if (outcome.status === 'pending_created') {
+              const ids = outcome.eventIds?.length ? outcome.eventIds : [outcome.eventId];
+              summary.pendingEventsCreated += ids.length;
+              summary.createdPendingEventIds.push(...ids);
+            } else if (outcome.status === 'not_event') {
+              summary.storiesIgnoredNotEvent += batch.length;
+            } else if (outcome.status === 'low_confidence') {
+              summary.storiesIgnoredLowConfidence += batch.length;
+            } else if (outcome.status === 'duplicate_skipped') {
+              summary.storiesSkippedDuplicate += batch.length;
+            }
+          } catch (err: unknown) {
+            summary.storyProcessingErrors += batch.length;
+            const message = err instanceof Error ? err.message : String(err);
+            const label = batch.map((b) => b.item.mediaId).join(',');
+            // eslint-disable-next-line no-console
+            console.error(`[Instagram][Posts] Falha pipeline [${label}]: ${message}`);
+            for (const { item } of batch) {
+              try {
+                await this.storiesService.updateStory(item.mediaId, {
+                  processingStatus: 'ERROR',
+                  lastError: message,
+                  lastErrorStage: 'OCR_ERROR',
+                  processedAt: new Date().toISOString(),
+                });
+              } catch {
+                /* ignore per-item persist error */
+              }
+            }
+          }
+        })
+      )
+    );
 
     summary.profilesChecked = 1;
     return summary;

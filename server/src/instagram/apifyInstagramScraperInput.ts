@@ -75,6 +75,12 @@ export function instagramRadarReelsLimit(): number {
   return Number.isFinite(n) && n > 0 ? Math.min(30, Math.floor(n)) : 3;
 }
 
+/** Timeout run-sync Apify na cron Radar (menos espera se não houver mídia recente). */
+export function apifyRadarRunSyncTimeoutSec(): number {
+  const n = Number(process.env.APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC ?? '90');
+  return Number.isFinite(n) && n > 0 ? Math.min(900, Math.max(30, Math.floor(n))) : 90;
+}
+
 /** Limite de posts (pai) por @ na cron Radar IG — slides do carrossel expandem depois. */
 export function instagramRadarPostsLimit(): number {
   const n = Number(process.env.INSTAGRAM_RADAR_POSTS_LIMIT ?? '5');

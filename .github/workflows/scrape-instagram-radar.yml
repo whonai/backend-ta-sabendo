@@ -35,6 +35,8 @@ jobs:
       INSTAGRAM_RADAR_POSTS_LIMIT: '5'
       # ~103h entre quinta 23h e terça 06h — 5 dias cobre a janela com folga
       INSTAGRAM_RADAR_LOOKBACK_DAYS: '5'
+      INSTAGRAM_RADAR_PIPELINE_CONCURRENCY: '4'
+      APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC: '90'
       INSTAGRAM_DELETE_MEDIA_AFTER_OCR: 'true'
       INSTAGRAM_TEST_HANDLES: ${{ github.event.inputs.test_handles }}
 

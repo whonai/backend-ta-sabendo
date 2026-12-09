@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
 import { bahiaYmdHmToStartDate } from '../../utils/eventsIngestSchedule';
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 
@@ -18,6 +19,57 @@ export type DuplicateCheckResult = {
 };
 
 const ACTIVE_STATUSES = ['pending', 'published', 'unconfirmed', 'confirmed', 'high_confidence', 'active'];
+
+/** Antes de download/OCR — mapeia shortcode → id de evento ativo no Mongo. */
+export async function findExistingInstagramEventIdsByMediaIds(
+  mediaIds: string[]
+): Promise<Map<string, string>> {
+  const externalIds = [
+    ...new Set(
+      mediaIds
+        .map((id) => instagramExternalIdFromMediaId(id))
+        .filter((id) => id.length > 0)
+    ),
+  ];
+  if (externalIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await EventModel.find({
+    source: 'instagram',
+    externalId: { $in: externalIds },
+    status: { $in: ACTIVE_STATUSES },
+  })
+    .select('id externalId')
+    .lean();
+
+  const byExternalId = new Map<string, string>();
+  for (const row of rows) {
+    const doc = row as { id?: string; externalId?: string };
+    const ext = String(doc.externalId ?? '').trim();
+    const eventId = String(doc.id ?? '').trim();
+    if (ext && eventId) {
+      byExternalId.set(ext, eventId);
+    }
+  }
+
+  const byMediaId = new Map<string, string>();
+  for (const mediaId of mediaIds) {
+    const ext = instagramExternalIdFromMediaId(mediaId);
+    const eventId = byExternalId.get(ext);
+    if (eventId) {
+      byMediaId.set(mediaId, eventId);
+    }
+  }
+  return byMediaId;
+}
+
+export function existingInstagramEventIdForMediaId(
+  mediaId: string,
+  lookup: Map<string, string>
+): string | undefined {
+  return lookup.get(mediaId);
+}
 
 export async function findLikelyDuplicateEvent(params: {
   venueId?: string;

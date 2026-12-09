@@ -25,6 +25,10 @@ import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { purgeEventById } from '../services/ephemeralEventPurge';
+import {
+  ensureEventGeoOnPublish,
+  syncEventLocationFromCoordinates,
+} from '../services/geo/ensureEventGeoOnPublish';
 
 const router = Router();
 
@@ -276,6 +280,10 @@ router.patch('/events/:id', async (req, res) => {
     : null;
   ensureMunicipalityOnRecord(patch, venueForMunicipality as Record<string, unknown> | null);
 
+  if (body.coordinates !== undefined) {
+    syncEventLocationFromCoordinates(patch);
+  }
+
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
   invalidatePublicEventsListCache();
@@ -352,12 +360,24 @@ router.post('/events/:id/approve', async (req, res) => {
   const venueDoc = venueId
     ? ((await VenueModel.findOne({ id: venueId }).lean()) as Record<string, unknown> | null)
     : null;
-  const publishDoc: Record<string, unknown> = {
+  let publishDoc: Record<string, unknown> = {
     ...row,
     status: 'published',
     updatedAt: new Date().toISOString(),
   };
   ensureMunicipalityOnRecord(publishDoc, venueDoc);
+  try {
+    const { doc: withGeo } = await ensureEventGeoOnPublish(publishDoc);
+    publishDoc = withGeo;
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    // eslint-disable-next-line no-console
+    console.error('[admin] approve geocode', message);
+    return res.status(502).json({
+      code: 'approve_geocode_failed',
+      message: `Não foi possível geocodificar para publicar: ${message}`,
+    });
+  }
   const normalizedPublish = normalizeEventPayload(publishDoc, { preserveCuratorialStatus: false });
   normalizedPublish.status = 'published';
 

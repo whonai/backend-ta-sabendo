@@ -4,8 +4,20 @@ import { waitGeminiVisionSlot } from './geminiVisionThrottle';
 
 const GEMINI_GENERATE_CONTENT_HOST = 'https://generativelanguage.googleapis.com/v1beta';
 
+const GEMINI_HTTP_RETRY_BACKOFF_MS = [2_000, 5_000, 10_000] as const;
+const GEMINI_MAX_HTTP_ATTEMPTS = 3;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isGeminiRetriableHttpStatus(status: number): boolean {
+  return status === 429 || status === 503 || status === 500 || status === 502;
+}
+
+export function geminiHttpRetryDelayMs(attemptIndex: number): number {
+  const idx = Math.max(0, Math.min(attemptIndex, GEMINI_HTTP_RETRY_BACKOFF_MS.length - 1));
+  return GEMINI_HTTP_RETRY_BACKOFF_MS[idx]!;
 }
 
 export function extractGeminiResponseText(payload: unknown): string {
@@ -58,9 +70,8 @@ export async function geminiGenerateContent(
   });
 
   const GEMINI_FETCH_TIMEOUT_MS = 90_000;
-  const MAX_NETWORK_ATTEMPTS = 3;
 
-  const attempt = async (): Promise<Response> => {
+  const fetchOnce = async (): Promise<Response> => {
     if (options?.throttleMode !== 'interactive') {
       await waitGeminiVisionSlot();
     }
@@ -78,58 +89,68 @@ export async function geminiGenerateContent(
     }
   };
 
-  let res: Response | null = null;
-  let lastNetworkError: unknown;
-  for (let networkTry = 1; networkTry <= MAX_NETWORK_ATTEMPTS; networkTry += 1) {
-    try {
-      res = await attempt();
-      lastNetworkError = undefined;
-      break;
-    } catch (err: unknown) {
-      lastNetworkError = err;
-      const name = err instanceof Error ? err.name : '';
-      const msg = err instanceof Error ? err.message : String(err);
-      const retriable =
-        name === 'AbortError' ||
-        msg.toLowerCase().includes('fetch failed') ||
-        msg.toLowerCase().includes('network');
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[Gemini] tentativa ${networkTry}/${MAX_NETWORK_ATTEMPTS} falhou (${msg})${
-          retriable && networkTry < MAX_NETWORK_ATTEMPTS ? ' — retry' : ''
-        }`
-      );
-      if (!retriable || networkTry === MAX_NETWORK_ATTEMPTS) {
-        throw new Error(
-          `Gemini: falha de rede ao contactar a API (${msg}). Tente de novo em instantes.`
+  const fetchWithNetworkRetry = async (): Promise<Response> => {
+    const MAX_NETWORK_ATTEMPTS = 3;
+    let lastNetworkError: unknown;
+    for (let networkTry = 1; networkTry <= MAX_NETWORK_ATTEMPTS; networkTry += 1) {
+      try {
+        return await fetchOnce();
+      } catch (err: unknown) {
+        lastNetworkError = err;
+        const name = err instanceof Error ? err.name : '';
+        const msg = err instanceof Error ? err.message : String(err);
+        const retriable =
+          name === 'AbortError' ||
+          msg.toLowerCase().includes('fetch failed') ||
+          msg.toLowerCase().includes('network');
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[Gemini] rede ${networkTry}/${MAX_NETWORK_ATTEMPTS} (${msg})${
+            retriable && networkTry < MAX_NETWORK_ATTEMPTS ? ' — retry' : ''
+          }`
         );
+        if (!retriable || networkTry === MAX_NETWORK_ATTEMPTS) {
+          throw new Error(
+            `Gemini: falha de rede ao contactar a API (${msg}). Tente de novo em instantes.`
+          );
+        }
+        await sleep(2_000 * networkTry);
       }
-      await sleep(2_000 * networkTry);
     }
-  }
-  if (!res) {
     const msg =
       lastNetworkError instanceof Error
         ? lastNetworkError.message
         : String(lastNetworkError ?? 'fetch failed');
     throw new Error(`Gemini: falha de rede (${msg}).`);
+  };
+
+  let lastHttpError = '';
+  for (let httpTry = 1; httpTry <= GEMINI_MAX_HTTP_ATTEMPTS; httpTry += 1) {
+    const res = await fetchWithNetworkRetry();
+    const text = await res.text();
+
+    if (res.ok) {
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Error(`Gemini retornou JSON inválido: ${text.slice(0, 200)}`);
+      }
+    }
+
+    lastHttpError = `Gemini HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`;
+
+    if (isGeminiRetriableHttpStatus(res.status) && httpTry < GEMINI_MAX_HTTP_ATTEMPTS) {
+      const waitMs = geminiHttpRetryDelayMs(httpTry - 1);
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[Gemini] HTTP ${res.status} — tentativa ${httpTry}/${GEMINI_MAX_HTTP_ATTEMPTS}, aguardando ${waitMs}ms`
+      );
+      await sleep(waitMs);
+      continue;
+    }
+
+    throw new Error(lastHttpError);
   }
 
-  if (res.status === 429) {
-    // eslint-disable-next-line no-console
-    console.warn('[Gemini] HTTP 429 — aguardando 15s e tentando de novo (RPM free tier)');
-    await sleep(15_000);
-    res = await attempt();
-  }
-
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`Gemini HTTP ${res.status}: ${text.slice(0, 400) || res.statusText}`);
-  }
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`Gemini retornou JSON inválido: ${text.slice(0, 200)}`);
-  }
+  throw new Error(lastHttpError || 'Gemini: falha HTTP após tentativas');
 }

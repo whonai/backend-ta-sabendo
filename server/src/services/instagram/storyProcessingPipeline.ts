@@ -35,6 +35,7 @@ import {
   municipalityToCitySlug,
 } from '../../utils/eventsIngestSchedule';
 import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
+import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -641,24 +642,40 @@ export class StoryProcessingPipeline {
     const localPaths: string[] = [];
 
     try {
-      for (const story of sorted) {
-        const imageUrl = this.storyImageUrl(story);
-        const mediaId = story.instagramMediaId;
-        if (!imageUrl) {
-          await this.updateStoriesGroup(groupMediaIds, {
-            processingStatus: 'ERROR',
-            lastError: 'No media URL for OCR',
-            lastErrorStage: 'OCR_ERROR',
-            processedAt: new Date().toISOString(),
-          });
-          return { status: 'no_media' };
+      const downloadLimiter = getInstagramRadarPipelineLimiter();
+      const downloadResults = await Promise.all(
+        sorted.map((story) =>
+          downloadLimiter(async () => {
+            const imageUrl = this.storyImageUrl(story);
+            const mediaId = story.instagramMediaId;
+            if (!imageUrl) {
+              return { ok: false as const, mediaId };
+            }
+            const localPath = path.join(this.mediaDir(), story.username, `${mediaId}.jpg`);
+            await ensureDir(path.dirname(localPath));
+            await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
+            const contentHash = await hashFile(localPath);
+            await this.storiesService.updateStory(mediaId, { localMediaPath: localPath, contentHash });
+            return { ok: true as const, localPath };
+          })
+        )
+      );
+
+      const missingMedia = downloadResults.find((r) => !r.ok);
+      if (missingMedia && !missingMedia.ok) {
+        await this.updateStoriesGroup(groupMediaIds, {
+          processingStatus: 'ERROR',
+          lastError: 'No media URL for OCR',
+          lastErrorStage: 'OCR_ERROR',
+          processedAt: new Date().toISOString(),
+        });
+        return { status: 'no_media' };
+      }
+
+      for (const r of downloadResults) {
+        if (r.ok) {
+          localPaths.push(r.localPath);
         }
-        const localPath = path.join(this.mediaDir(), story.username, `${mediaId}.jpg`);
-        await ensureDir(path.dirname(localPath));
-        await withRetry(() => downloadToFile(imageUrl, localPath), { maxAttempts: 3 });
-        const contentHash = await hashFile(localPath);
-        await this.storiesService.updateStory(mediaId, { localMediaPath: localPath, contentHash });
-        localPaths.push(localPath);
       }
 
       const runOcr = () => {
