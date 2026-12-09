@@ -41,6 +41,8 @@ export type ApifyGeminiCollectMeta = {
   postsSkippedDedupeInBatch: number;
   postsSkippedCrossType: number;
   postsSkippedAlreadyKnown: number;
+  /** Reprocessou slide PROCESSED sem linkedEventId (destravamento). */
+  postsReprocessedStuckProcessed: number;
   /** IDs únicos de venues criados/atualizados a partir da tag no post. */
   venueIdsFromPostTags: string[];
 };
@@ -219,6 +221,7 @@ export function emptyApifyGeminiCollectMeta(sourceUsername: string): ApifyGemini
     postsSkippedDedupeInBatch: 0,
     postsSkippedCrossType: 0,
     postsSkippedAlreadyKnown: 0,
+    postsReprocessedStuckProcessed: 0,
     venueIdsFromPostTags: [],
   };
 }

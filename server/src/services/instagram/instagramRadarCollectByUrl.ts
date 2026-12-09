@@ -79,7 +79,15 @@ async function loadEventsForSummary(summary: CollectionCycleSummary): Promise<In
   });
 }
 
-export async function runInstagramRadarCollectByUrl(rawUrl: string): Promise<InstagramRadarUrlCollectResponse> {
+export type InstagramRadarCollectByUrlOptions = {
+  /** Reprocessa mídia já coletada (exceto quando já há evento vinculado). */
+  forceReprocess?: boolean;
+};
+
+export async function runInstagramRadarCollectByUrl(
+  rawUrl: string,
+  options?: InstagramRadarCollectByUrlOptions
+): Promise<InstagramRadarUrlCollectResponse> {
   const validation = validateInstagramRadarMediaUrl(rawUrl);
   if (!validation.ok) {
     const err = new Error(validation.message) as Error & { code?: string };
@@ -120,6 +128,7 @@ export async function runInstagramRadarCollectByUrl(rawUrl: string): Promise<Ins
       instagramPostUrl: parsed.canonicalUrl,
       maxStoriesPerRun: 20,
       apifyResultsLimit: 20,
+      forceReprocess: options?.forceReprocess === true,
     });
   }
 

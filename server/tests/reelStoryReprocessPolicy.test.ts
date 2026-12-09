@@ -27,4 +27,22 @@ describe('reelStoryNeedsGeminiReprocess', () => {
       true
     );
   });
+
+  it('reprocessa PROCESSED com OCR mas sem evento vinculado', () => {
+    expect(
+      reelStoryNeedsGeminiReprocess({
+        processingStatus: 'PROCESSED',
+        ocrText: 'agenda completa',
+      })
+    ).toBe(true);
+  });
+
+  it('force reprocessa mesmo com OCR salvo', () => {
+    expect(
+      reelStoryNeedsGeminiReprocess(
+        { processingStatus: 'PROCESSED', ocrText: 'ok' },
+        { force: true }
+      )
+    ).toBe(true);
+  });
 });

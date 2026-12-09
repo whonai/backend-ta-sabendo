@@ -149,7 +149,11 @@ router.delete('/instagram-radar/:id', async (req, res) => {
 router.post('/instagram-radar/collect-by-url', async (req, res) => {
   const urlRaw = String(req.body?.url ?? req.body?.instagramUrl ?? req.body?.postUrl ?? '').trim();
   try {
-    const payload = await runInstagramRadarCollectByUrl(urlRaw);
+    const forceReprocess =
+      req.body?.force === true ||
+      req.body?.forceReprocess === true ||
+      String(req.body?.force ?? '').trim() === '1';
+    const payload = await runInstagramRadarCollectByUrl(urlRaw, { forceReprocess });
     res.json(payload);
   } catch (err: unknown) {
     const code =

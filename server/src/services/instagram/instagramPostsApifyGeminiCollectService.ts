@@ -12,7 +12,8 @@ import {
   emptyCollectionSummary,
 } from './collectionCycleTypes';
 import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
-import { groupApifyPostSlidesForVision } from './groupApifyPostSlides';
+import { batchApifyPostSlidesForVision } from './groupApifyPostSlides';
+import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import {
   dedupeRadarMediaBatch,
   filterRadarMediaByReservedKeys,
@@ -127,6 +128,12 @@ export class InstagramPostsApifyGeminiCollectService {
       if (existing) {
         const row = existing as Record<string, unknown>;
         if (reelStoryNeedsGeminiReprocess(row)) {
+          if (
+            String(row.processingStatus ?? '') === 'PROCESSED' &&
+            !String(row.linkedEventId ?? '').trim()
+          ) {
+            summary.apifyGemini!.postsReprocessedStuckProcessed += 1;
+          }
           newStories.push({ item, venueId });
         } else {
           summary.apifyGemini!.postsSkippedAlreadyKnown += 1;
@@ -142,7 +149,9 @@ export class InstagramPostsApifyGeminiCollectService {
       maxProcess != null && maxProcess > 0 ? newStories.slice(0, maxProcess) : newStories;
     summary.storiesNew = toProcessEntries.length;
 
-    const batches = groupApifyPostSlidesForVision(toProcessEntries);
+    const batches = batchApifyPostSlidesForVision(toProcessEntries, {
+      oneSlidePerBatch: isFlyerTechnicalVenueId(venueId),
+    });
     for (const batch of batches) {
       summary.storiesProcessed += batch.length;
       const pipelineInputs = batch.map(({ item, venueId: vId }) => ({

@@ -173,15 +173,31 @@ export function mapApifyRowToStory(
   };
 }
 
+function countApifyParentIds(rows: Record<string, unknown>[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const parentId =
+      readMediaId(row) || String(row.shortCode ?? row.code ?? '').trim() || '';
+    if (!parentId) continue;
+    counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function mapApifyRowsToPosts(
   rows: Record<string, unknown>[],
   fallbackUsername: string
 ): InstagramPostItem[] {
   const posts: InstagramPostItem[] = [];
+  const parentIdCounts = countApifyParentIds(rows);
+  const parentRowIndex = new Map<string, number>();
 
   for (const row of rows) {
     const username = readUsername(row, fallbackUsername);
-    const parentId = readMediaId(row) || readUsername(row, fallbackUsername);
+    const parentId =
+      readMediaId(row) || String(row.shortCode ?? row.code ?? '').trim() || readUsername(row, fallbackUsername);
+    const duplicateParent =
+      Boolean(parentId) && (parentIdCounts.get(parentId) ?? 0) > 1;
     const caption = row.caption ? String(row.caption) : row.text ? String(row.text) : undefined;
     const timestamp = readTimestamp(row);
     const permalink = row.permalink
@@ -192,11 +208,30 @@ export function mapApifyRowsToPosts(
           ? `https://www.instagram.com/p/${String(row.shortCode)}/`
           : undefined;
 
-    const targets = expandApifyRowToImageTargets(row);
+    let targets = expandApifyRowToImageTargets(row);
     if (targets.length === 0) continue;
 
+    if (
+      duplicateParent &&
+      targets.length === 1 &&
+      targets[0]?.idSuffix === 'main' &&
+      readCarouselSlideIndex(row) == null
+    ) {
+      const rowIdx = parentRowIndex.get(parentId) ?? 0;
+      parentRowIndex.set(parentId, rowIdx + 1);
+      targets = [
+        {
+          ...targets[0],
+          idSuffix: `row_${rowIdx}`,
+        },
+      ];
+    }
+
+    const needsSlideSuffix =
+      mediaIdNeedsSlideSuffix(row, targets) || duplicateParent;
+
     targets.forEach((target) => {
-      const mediaId = mediaIdNeedsSlideSuffix(row, targets)
+      const mediaId = needsSlideSuffix
         ? `${parentId || 'post'}__${target.idSuffix}`
         : parentId || `post__${target.idSuffix}`;
       posts.push({

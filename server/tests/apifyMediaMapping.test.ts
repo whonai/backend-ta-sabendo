@@ -29,6 +29,17 @@ describe('apifyMediaMapping', () => {
     expect(new Set(ids).size).toBe(3);
   });
 
+  it('linhas repetidas do mesmo shortCode geram mediaId distinto', () => {
+    const rows = [0, 1].map((i) => ({
+      shortCode: 'SAMEPOST',
+      id: 'SAMEPOST',
+      displayUrl: `https://cdn.example/${i}.jpg`,
+    }));
+    const posts = mapApifyRowsToPosts(rows, 'acenasalvador');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]!.mediaId).not.toBe(posts[1]!.mediaId);
+  });
+
   it('gera mediaId distinto por slide em posts', () => {
     const posts = mapApifyRowsToPosts(
       [

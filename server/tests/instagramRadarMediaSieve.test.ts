@@ -19,6 +19,21 @@ describe('instagramRadarMediaSieve', () => {
     expect(keyB).toBe('sc:abc');
   });
 
+  it('não colapsa slides do carrossel pelo mesmo shortcode', () => {
+    const { items, skippedInBatch } = dedupeRadarMediaBatch([
+      {
+        mediaId: 'CAR__slide_0_a',
+        permalink: 'https://www.instagram.com/p/CAR/',
+      },
+      {
+        mediaId: 'CAR__slide_1_b',
+        permalink: 'https://www.instagram.com/p/CAR/',
+      },
+    ]);
+    expect(skippedInBatch).toBe(0);
+    expect(items).toHaveLength(2);
+  });
+
   it('remove duplicatas no lote', () => {
     const { items, skippedInBatch } = dedupeRadarMediaBatch([
       { mediaId: 'reel_X1', permalink: 'https://www.instagram.com/reel/X1/' },

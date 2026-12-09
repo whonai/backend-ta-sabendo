@@ -1,7 +1,19 @@
-/** Reel já no Mongo mas ainda precisa de frame + Gemini? (espelha posts em InstagramCollectorService.) */
-export function reelStoryNeedsGeminiReprocess(row: Record<string, unknown>): boolean {
+export type ReelStoryReprocessOptions = {
+  /** Admin collect-by-url: reprocessa mesmo com OCR salvo (exceto se já há evento vinculado). */
+  force?: boolean;
+};
+
+/** Reel/post já no Mongo mas ainda precisa de frame + Gemini? */
+export function reelStoryNeedsGeminiReprocess(
+  row: Record<string, unknown>,
+  options?: ReelStoryReprocessOptions
+): boolean {
   if (String(row.linkedEventId ?? '').trim()) {
     return false;
+  }
+
+  if (options?.force) {
+    return true;
   }
 
   const status = String(row.processingStatus ?? '');
@@ -11,10 +23,11 @@ export function reelStoryNeedsGeminiReprocess(row: Record<string, unknown>): boo
   }
 
   if (status === 'IGNORED') {
-    const conf = row.extractionConfidence;
-    if (typeof conf === 'number' && conf >= 0.45) {
-      return true;
-    }
+    return true;
+  }
+
+  /** Destrava coletas que gravaram PROCESSED sem criar evento. */
+  if (status === 'PROCESSED') {
     return true;
   }
 

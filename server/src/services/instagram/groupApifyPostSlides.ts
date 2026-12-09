@@ -5,6 +5,20 @@ export type StoryVenueEntry = {
   venueId: string;
 };
 
+/**
+ * Carrossel de divulgador: 1 slide = 1 lote (eventos distintos por imagem).
+ * Demais casos: agrupa slides do mesmo post para 1 transcrição Gemini.
+ */
+export function batchApifyPostSlidesForVision(
+  entries: StoryVenueEntry[],
+  options?: { oneSlidePerBatch?: boolean }
+): StoryVenueEntry[][] {
+  if (options?.oneSlidePerBatch) {
+    return entries.map((entry) => [entry]);
+  }
+  return groupApifyPostSlidesForVision(entries);
+}
+
 /** Agrupa slides do mesmo post Apify (carrossel) para 1 chamada Gemini. */
 export function groupApifyPostSlidesForVision(
   entries: StoryVenueEntry[]

@@ -25,7 +25,8 @@ import {
   ensureInstagramRuntimeProbed,
   getInstagramRuntimeStatus,
 } from '../../instagram/instagramRuntimeStatus';
-import { groupApifyPostSlidesForVision } from './groupApifyPostSlides';
+import { batchApifyPostSlidesForVision } from './groupApifyPostSlides';
+import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 
 export type InstagramCollectionMediaKind = 'stories' | 'posts';
@@ -103,6 +104,7 @@ export class InstagramCollectorService {
     apifyResultsLimit?: number;
     /** Coleta Apify por URL de post/reel (não “último do perfil”). */
     instagramPostUrl?: string;
+    forceReprocess?: boolean;
   }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     if (this.provider === 'apify') {
@@ -364,7 +366,10 @@ export class InstagramCollectorService {
           if (
             this.apifyContentSourcePosts &&
             this.postsBundleCache?.rawRows &&
-            (this.isContentSourceProfile(profile) || !itemVenueId)
+            (collectFromPostUrl ||
+              this.isContentSourceProfile(profile) ||
+              !itemVenueId ||
+              isFlyerTechnicalVenueId(itemVenueId))
           ) {
             const { resolveVenueIdForApifyPostItem } = await import('./resolveVenueIdForApifyPost');
             const postItem =
@@ -380,7 +385,7 @@ export class InstagramCollectorService {
               if (summary.apifyGemini) {
                 summary.apifyGemini.postsResolvedVenueFromTag += 1;
               }
-            } else if (!itemVenueId) {
+            } else if (!itemVenueId || this.isContentSourceProfile(profile)) {
               const { ensureContentSourceFlyerVenue } = await import(
                 './ensureContentSourceFlyerVenue'
               );
@@ -400,7 +405,9 @@ export class InstagramCollectorService {
             const row = existing as Record<string, unknown>;
             const shouldReprocess =
               this.provider === 'apify' && this.mediaKind === 'posts'
-                ? reelStoryNeedsGeminiReprocess(row)
+                ? reelStoryNeedsGeminiReprocess(row, {
+                    force: options?.forceReprocess === true,
+                  })
                 : (() => {
                     const status = String(row.processingStatus ?? '');
                     const conf = row.extractionConfidence;
@@ -412,6 +419,13 @@ export class InstagramCollectorService {
                     return reprocessLowConfidence || reprocessError;
                   })();
             if (shouldReprocess) {
+              if (
+                summary.apifyGemini &&
+                String(row.processingStatus ?? '') === 'PROCESSED' &&
+                !String(row.linkedEventId ?? '').trim()
+              ) {
+                summary.apifyGemini.postsReprocessedStuckProcessed += 1;
+              }
               // eslint-disable-next-line no-console
               console.log(
                 `[Instagram] Reprocessando slide ${item.mediaId} (Apify/Gemini — registro existente sem extração finalizada)`
@@ -441,9 +455,14 @@ export class InstagramCollectorService {
           venueId: String((entry as { venueId?: string }).venueId ?? venueId),
         }));
 
+        const splitCarouselPerSlide = storyInputs.some(({ venueId: vId }) =>
+          isFlyerTechnicalVenueId(vId)
+        );
         const processBatches =
           this.provider === 'apify'
-            ? groupApifyPostSlidesForVision(storyInputs)
+            ? batchApifyPostSlidesForVision(storyInputs, {
+                oneSlidePerBatch: splitCarouselPerSlide,
+              })
             : storyInputs.map((one) => [one]);
 
         for (const batch of processBatches) {

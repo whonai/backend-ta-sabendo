@@ -5,6 +5,15 @@ export function instagramMediaDedupeKey(parts: {
   mediaId: string;
   permalink?: string;
 }): string {
+  const mediaId = parts.mediaId.trim();
+  if (
+    mediaId.includes('__slide_') ||
+    mediaId.includes('__img_') ||
+    mediaId.includes('__row_')
+  ) {
+    return `id:${mediaId}`;
+  }
+
   const permalink = parts.permalink?.trim();
   if (permalink) {
     const parsed = parseInstagramPostUrl(permalink);

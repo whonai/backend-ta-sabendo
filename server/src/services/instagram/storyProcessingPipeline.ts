@@ -28,6 +28,13 @@ import {
   storeOcrTextForReview,
 } from '../events/instagramEventsCollectionDoc';
 import { resolveInstagramIngestGeo } from '../geo/instagramIngestGeo';
+import { extractFlyerEventsWithGemini } from '../eventExtractor/geminiFlyerFieldExtraction';
+import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtractedFields';
+import {
+  extractCitySlugFromAddressOrText,
+  municipalityToCitySlug,
+} from '../../utils/eventsIngestSchedule';
+import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -61,6 +68,113 @@ export class StoryProcessingPipeline {
 
   private mediaDir(): string {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
+  }
+
+  private buildFlyerExtractedAddress(fields: GeminiFlyerExtractedFields): string {
+    const suggested = fields.suggestedAddress.trim();
+    if (suggested.length >= 4) return suggested;
+    return [fields.venueName, fields.neighborhood, fields.city]
+      .map((part) => String(part || '').trim())
+      .filter((part) => part.length > 0)
+      .join(', ');
+  }
+
+  private citySlugHintFromFlyerFields(fields: GeminiFlyerExtractedFields): string | undefined {
+    const city = fields.city.trim();
+    if (!city) return undefined;
+    const uf = (fields.state || 'BA').trim().toUpperCase().slice(0, 2) || 'BA';
+    return municipalityToCitySlug(city, uf);
+  }
+
+  private async runFlyerTechnicalVenueStructuredExtraction(
+    story: StoryPipelineInput,
+    localImagePath: string,
+    groupMediaIds: string[]
+  ): Promise<StoryProcessOutcome> {
+    const buffer = await fs.readFile(localImagePath);
+    const permalink =
+      story.permalink ||
+      `https://instagram.com/stories/${story.username}/${story.instagramMediaId}`;
+
+    const events = await extractFlyerEventsWithGemini({
+      imageBuffer: buffer,
+      caption: story.captionHint,
+    });
+
+    const createdIds: string[] = [];
+    let duplicateEventId: string | undefined;
+
+    for (const item of events) {
+      const address = this.buildFlyerExtractedAddress(item);
+      const neighborhood = item.neighborhood.trim() || 'Centro';
+      const venueName = resolveEventVenueNameFromExtraction(item.venueName, '');
+      const priceStr = item.isFree
+        ? 'Gratuito'
+        : item.price
+          ? item.price.startsWith('R$')
+            ? item.price
+            : `R$ ${item.price}`
+          : '';
+
+      const saved = await this.persistPendingEvent(
+        story,
+        groupMediaIds,
+        `[flyer-gemini] ${item.title}`,
+        permalink,
+        {
+          title: item.title,
+          date: item.date || '',
+          startTime: item.startTime || '',
+          priceStr,
+          venueName,
+          address,
+          neighborhood,
+          coordinates: { lat: Number.NaN, lng: Number.NaN },
+          artists: item.artists?.length ? item.artists : undefined,
+          citySlugHint: this.citySlugHintFromFlyerFields(item),
+          municipalityName: item.city || null,
+          municipalityUf: item.state || null,
+        }
+      );
+
+      if (saved.kind === 'created') {
+        createdIds.push(saved.eventId);
+      } else {
+        duplicateEventId = saved.eventId;
+      }
+    }
+
+    if (createdIds.length === 0) {
+      if (duplicateEventId) {
+        return { status: 'duplicate_skipped', existingEventId: duplicateEventId };
+      }
+      throw new Error('Flyer Gemini: nenhum evento criado');
+    }
+
+    const nowIso = new Date().toISOString();
+    await this.updateStoriesGroup(groupMediaIds, {
+      processingStatus: 'PROCESSED',
+      linkedEventId: createdIds[0],
+      extractionConfidence: 0.85,
+      processedAt: nowIso,
+      ocrText: storeOcrTextForReview(
+        events
+          .map((e) => `${e.title} | ${e.date || '?'} ${e.startTime} | ${e.venueName} | ${e.city}`)
+          .join('\n'),
+        story.captionHint
+      ),
+    });
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[EventExtractor] Flyer Gemini: ${createdIds.length} evento(s) PENDING (slide individual)`
+    );
+
+    return {
+      status: 'pending_created',
+      eventId: createdIds[0]!,
+      eventIds: createdIds.length > 1 ? createdIds : undefined,
+    };
   }
 
   private storyImageUrl(story: StoryPipelineInput): string | undefined {
@@ -206,10 +320,13 @@ export class StoryProcessingPipeline {
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
     const venueCoords = venue?.coordinates as { lat: number; lng: number } | undefined;
-    const defaultCoords = {
-      lat: venueCoords?.lat ?? Number.NaN,
-      lng: venueCoords?.lng ?? Number.NaN,
-    };
+    const flyerVenue = isFlyerTechnicalVenueId(story.venueId);
+    const defaultCoords = flyerVenue
+      ? { lat: Number.NaN, lng: Number.NaN }
+      : {
+          lat: venueCoords?.lat ?? Number.NaN,
+          lng: venueCoords?.lng ?? Number.NaN,
+        };
 
   const createdIds: string[] = [];
     for (const item of items) {
@@ -256,9 +373,22 @@ export class StoryProcessingPipeline {
       item.venueName,
       String(venue?.name || '')
     );
-    const address = item.address || String(venue?.address || '');
-    const neighborhood = item.neighborhood || String(venue?.neighborhood || 'Centro');
+    const flyerVenue = isFlyerTechnicalVenueId(story.venueId);
+    const address = flyerVenue
+      ? item.address?.trim() || ''
+      : item.address || String(venue?.address || '');
+    const neighborhood = flyerVenue
+      ? item.neighborhood?.trim() || 'Centro'
+      : item.neighborhood || String(venue?.neighborhood || 'Centro');
     const priceStr = item.price != null ? `R$ ${item.price}` : '';
+    const citySlugHint = flyerVenue
+      ? extractCitySlugFromAddressOrText(
+          [address, neighborhood, venueName].filter(Boolean).join(', ')
+        ) ?? undefined
+      : undefined;
+    const coords = flyerVenue
+      ? { lat: Number.NaN, lng: Number.NaN }
+      : defaultCoords;
 
     return this.persistPendingEvent(story, [story.instagramMediaId], textForExtraction, permalink, {
       title: item.title,
@@ -268,9 +398,10 @@ export class StoryProcessingPipeline {
       venueName,
       address,
       neighborhood,
-      coordinates: defaultCoords,
-      municipalityName: venue?.municipalityName as string | undefined,
-      municipalityUf: venue?.municipalityUf as string | undefined,
+      coordinates: coords,
+      citySlugHint,
+      municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
+      municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
     });
   }
 
@@ -283,6 +414,18 @@ export class StoryProcessingPipeline {
     const permalink =
       story.permalink ||
       `https://instagram.com/stories/${story.username}/${mediaId}`;
+
+    if (isFlyerTechnicalVenueId(story.venueId) && agendaMultiExtractEnabled()) {
+      try {
+        // eslint-disable-next-line no-console
+        console.log('[EventExtractor] Divulgador: tentando agenda JSON (endereço por slide)');
+        return await this.runAgendaMultiExtraction(story, textForExtraction, groupMediaIds);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        // eslint-disable-next-line no-console
+        console.warn(`[EventExtractor] Agenda JSON divulgador falhou (${message}) — extrator único`);
+      }
+    }
 
     const flyerMode = decideFlyerExtractionMode(textForExtraction);
     // eslint-disable-next-line no-console
@@ -388,10 +531,20 @@ export class StoryProcessingPipeline {
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
     const venueCoords = venue?.coordinates as { lat: number; lng: number } | undefined;
-    const defaultCoords = {
-      lat: venueCoords?.lat ?? Number.NaN,
-      lng: venueCoords?.lng ?? Number.NaN,
-    };
+    const flyerVenue = isFlyerTechnicalVenueId(story.venueId);
+    const defaultCoords = flyerVenue
+      ? { lat: Number.NaN, lng: Number.NaN }
+      : {
+          lat: venueCoords?.lat ?? Number.NaN,
+          lng: venueCoords?.lng ?? Number.NaN,
+        };
+
+    const extractedVenueName = resolveEventVenueNameFromExtraction(
+      extraction.event.venue,
+      flyerVenue ? '' : String(venue?.name || '')
+    );
+    const address = flyerVenue ? '' : String(venue?.address || '');
+    const neighborhood = flyerVenue ? 'Centro' : String(venue?.neighborhood || 'Centro');
 
     const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
     const saved = await this.persistPendingEvent(
@@ -405,17 +558,16 @@ export class StoryProcessingPipeline {
         startTime: extraction.event.startTime || '',
         endTime: extraction.event.endTime || undefined,
         priceStr,
-        venueName: resolveEventVenueNameFromExtraction(
-          extraction.event.venue,
-          String(venue?.name || '')
-        ),
-        address: String(venue?.address || ''),
-        neighborhood: String(venue?.neighborhood || 'Centro'),
+        venueName: extractedVenueName,
+        address,
+        neighborhood,
         coordinates: defaultCoords,
         artists: extraction.event.artists,
-        citySlugHint: extraction.event.citySlug,
-        municipalityName: venue?.municipalityName as string | undefined,
-        municipalityUf: venue?.municipalityUf as string | undefined,
+        citySlugHint:
+          extraction.event.citySlug ||
+          (flyerVenue ? extractCitySlugFromAddressOrText(textForExtraction) ?? undefined : undefined),
+        municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
+        municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
       }
     );
 
@@ -606,6 +758,23 @@ export class StoryProcessingPipeline {
         `[OCR] Mídia salva ${localPath} (${bytes} bytes) story=${mediaId} @${story.username}` +
           (prefetchedFrames.length > 1 ? ` · ${prefetchedFrames.length} frames do reel` : '')
       );
+
+      const imagePathForFlyer = prefetchedFrames[0] ?? localPath;
+      if (isFlyerTechnicalVenueId(story.venueId)) {
+        try {
+          return await this.runFlyerTechnicalVenueStructuredExtraction(
+            story,
+            imagePathForFlyer,
+            [mediaId]
+          );
+        } catch (flyerErr: unknown) {
+          const flyerMessage = flyerErr instanceof Error ? flyerErr.message : String(flyerErr);
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[EventExtractor] Flyer Gemini slide falhou (${flyerMessage}) — fallback OCR transcrição`
+          );
+        }
+      }
 
       const runOcr = () => {
         if (prefetchedFrames.length > 1 && this.ocr.extractTextFromImages) {
