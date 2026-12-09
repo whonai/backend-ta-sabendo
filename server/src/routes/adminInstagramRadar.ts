@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import InstagramRadarProfileModel from '../models/instagramRadarProfile';
 import { normalizeInstagramRadarHandle } from '../services/instagram/normalizeInstagramRadarHandle';
 import { evaluateInstagramRadarCronScheduleStatus } from '../services/instagram/instagramRadarScraperRunReport';
+import { runInstagramRadarCollectByUrl } from '../services/instagram/instagramRadarCollectByUrl';
 
 const router = Router();
 
@@ -143,6 +144,34 @@ router.delete('/instagram-radar/:id', async (req, res) => {
     return;
   }
   res.json({ ok: true, profile: toDto(deleted as Record<string, unknown>) });
+});
+
+router.post('/instagram-radar/collect-by-url', async (req, res) => {
+  const urlRaw = String(req.body?.url ?? req.body?.instagramUrl ?? req.body?.postUrl ?? '').trim();
+  try {
+    const payload = await runInstagramRadarCollectByUrl(urlRaw);
+    res.json(payload);
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : 'radar_url_collect_failed';
+    const message = err instanceof Error ? err.message : String(err);
+    const httpStatus =
+      err && typeof err === 'object' && 'httpStatus' in err
+        ? Number((err as { httpStatus: unknown }).httpStatus)
+        : code === 'url_required' || code === 'invalid_instagram_url'
+          ? 400
+          : 502;
+    const gate =
+      err && typeof err === 'object' && 'gate' in err ? (err as { gate: unknown }).gate : undefined;
+    res.status(Number.isFinite(httpStatus) ? httpStatus : 502).json({
+      success: false,
+      code,
+      message,
+      resultStatus: 'error',
+      events: [],
+      ...(gate != null ? { apifyCollectGate: gate } : {}),
+    });
+  }
 });
 
 export default router;
