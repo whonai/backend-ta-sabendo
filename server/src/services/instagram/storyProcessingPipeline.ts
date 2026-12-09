@@ -48,10 +48,27 @@ function agendaMultiExtractEnabled(): boolean {
   return flag !== 'false' && flag !== '0';
 }
 
+function normalizeStoryInstagramUsername(raw: string): string {
+  return raw.trim().replace(/^@+/, '').toLowerCase();
+}
+
+/** Campos de proveniência gravados em `events` (Radar IG, coleta Apify, etc.). */
+function instagramEventProvenanceFields(story: StoryPipelineInput): Record<string, unknown> {
+  const fields: Record<string, unknown> = {
+    sourceInstagramUsername: normalizeStoryInstagramUsername(story.username),
+    sourceMediaId: story.instagramMediaId,
+  };
+  const origin = story.ingestOrigin?.trim();
+  if (origin) fields.origin = origin;
+  return fields;
+}
+
 export type StoryPipelineInput = {
   instagramMediaId: string;
   username: string;
   venueId: string;
+  /** Ex.: `instagram-radar` na cron do Radar IG. */
+  ingestOrigin?: string;
   mediaType?: string;
   mediaUrl?: string;
   thumbnailUrl?: string;
@@ -300,6 +317,8 @@ export class StoryProcessingPipeline {
       municipalityUf: input.municipalityUf ?? (venue?.municipalityUf as string | undefined) ?? null,
       nowIso,
     });
+
+    Object.assign(doc, instagramEventProvenanceFields(story));
 
     const { $set, $unset } = instagramIngestMongoUpdate(doc);
     await EventModel.findOneAndUpdate(

@@ -147,7 +147,11 @@ export type AdminPendingEventListItem = {
   artist?: string;
   artists?: string[];
   source?: 'instagram';
+  origin?: string;
   sourceInstagramUsername?: string;
+  municipalityIbgeId?: string;
+  municipalityName?: string;
+  municipalityUf?: string;
   extractionConfidence?: number;
   incompleteFields?: string[];
   possibleDuplicateOf?: string;

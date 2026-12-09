@@ -138,6 +138,7 @@ export async function runInstagramRadarCollectByUrl(
       instagramReelUrl: parsed.canonicalUrl,
       maxReelsPerRun: 1,
       apifyResultsLimit: 1,
+      ingestOrigin: 'instagram-radar',
     });
     logRadarUrlPhase(t0, 'reel_collect_done', `storiesProcessed=${summary.storiesProcessed}`);
   } else {

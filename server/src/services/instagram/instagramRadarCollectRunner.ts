@@ -137,6 +137,7 @@ export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBat
         apifyOnlyPostsNewerThan: newerThan,
         apifyLookbackDays: lookbackDays,
         sharedDedupeKeys,
+        ingestOrigin: 'instagram-radar',
       });
       reelsFromApi = reelsSummary.storiesFromApi;
       merged = mergeCollectionCycleSummaries(merged, reelsSummary);
@@ -160,6 +161,7 @@ export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBat
         apifyOnlyPostsNewerThan: newerThan,
         apifyLookbackDays: lookbackDays,
         sharedDedupeKeys,
+        ingestOrigin: 'instagram-radar',
       });
       postsSlidesFromApi = postsSummary.storiesFromApi;
       merged = mergeCollectionCycleSummaries(merged, postsSummary);

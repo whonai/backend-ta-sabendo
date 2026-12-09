@@ -41,6 +41,8 @@ export type RunInstagramReelsApifyGeminiCollectOptions = {
   apifyLookbackDays?: number;
   /** Chaves já reservadas na mesma rodada Radar (ex. antes de posts). */
   sharedDedupeKeys?: Set<string>;
+  /** Gravado em `events.origin` (ex. cron Radar IG). */
+  ingestOrigin?: string;
 };
 
 export class InstagramReelsApifyGeminiCollectService {
@@ -250,6 +252,7 @@ export class InstagramReelsApifyGeminiCollectService {
               prefetchedLocalImagePath: frame.framePaths[0],
               prefetchedLocalImagePaths:
                 frame.framePaths.length > 1 ? frame.framePaths : undefined,
+              ingestOrigin: options.ingestOrigin,
             };
 
             const outcome = await this.pipeline.processStoryRecord(pipelineInput);

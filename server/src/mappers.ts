@@ -195,7 +195,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
   }
 
   const rawGeoPrecision = raw.geoPrecision ?? raw.geo_precision;
-  let geoPrecision =
+  let geoPrecision: AppEvent['geoPrecision'] =
     rawGeoPrecision === 'exact' ||
     rawGeoPrecision === 'approximate' ||
     rawGeoPrecision === 'neighborhood' ||
@@ -318,7 +318,11 @@ export function toAdminPendingEventListItem(
     artist: (raw.artist as string | undefined) || undefined,
     artists: normalizeEventArtistsFromDocument(raw),
     source: raw.source as 'instagram' | undefined,
+    origin: raw.origin as string | undefined,
     sourceInstagramUsername: raw.sourceInstagramUsername as string | undefined,
+    municipalityIbgeId: raw.municipalityIbgeId as string | undefined,
+    municipalityName: raw.municipalityName as string | undefined,
+    municipalityUf: raw.municipalityUf as string | undefined,
     extractionConfidence: raw.extractionConfidence as number | undefined,
     incompleteFields: raw.incompleteFields as string[] | undefined,
     possibleDuplicateOf: raw.possibleDuplicateOf as string | undefined,

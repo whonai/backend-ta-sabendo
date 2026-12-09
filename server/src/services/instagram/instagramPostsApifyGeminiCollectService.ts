@@ -36,6 +36,7 @@ export type RunInstagramPostsApifyGeminiCollectOptions = {
   apifyOnlyPostsNewerThan?: string;
   apifyLookbackDays?: number;
   sharedDedupeKeys?: Set<string>;
+  ingestOrigin?: string;
 };
 
 export class InstagramPostsApifyGeminiCollectService {
@@ -201,6 +202,7 @@ export class InstagramPostsApifyGeminiCollectService {
             timestamp: item.timestamp,
             captionHint: item.caption,
             permalink: item.permalink,
+            ingestOrigin: options.ingestOrigin,
           }));
 
           try {
