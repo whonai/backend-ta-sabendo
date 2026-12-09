@@ -13,6 +13,8 @@ import {
   runInstagramRadarUrlCollectJobInBackground,
 } from '../services/instagram/instagramRadarUrlCollectJobRunner';
 import { assertApifyCollectAllowed, ApifyCollectBlockedError } from '../services/instagram/instagramStoredPostCollection';
+import { findLatestRadarRunLog } from '../services/instagram/persistRadarRunLog';
+import { listRadarInstagramPendingEvents } from '../services/instagram/listRadarInstagramPendingEvents';
 
 const router = Router();
 
@@ -58,6 +60,18 @@ function finishedAtFromDoc(doc: unknown): string | null {
   if (finishedAt instanceof Date) return finishedAt.toISOString();
   return null;
 }
+
+router.get('/instagram-radar/post-run-summary', async (_req, res) => {
+  const [lastRun, pendingEvents] = await Promise.all([
+    findLatestRadarRunLog(),
+    listRadarInstagramPendingEvents(),
+  ]);
+  res.json({
+    lastRun,
+    pendingEvents,
+    pendingCount: pendingEvents.length,
+  });
+});
 
 router.get('/instagram-radar', async (_req, res) => {
   const rows = await InstagramRadarProfileModel.find().sort({ createdAt: -1 }).lean();

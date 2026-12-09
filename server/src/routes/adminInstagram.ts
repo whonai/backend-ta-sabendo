@@ -29,6 +29,10 @@ import {
   ensureEventGeoOnPublish,
   syncEventLocationFromCoordinates,
 } from '../services/geo/ensureEventGeoOnPublish';
+import {
+  formatMissingEventPublishMessage,
+  listMissingEventPublishFields,
+} from '../services/events/validateEventForPublish';
 
 const router = Router();
 
@@ -284,6 +288,18 @@ router.patch('/events/:id', async (req, res) => {
     syncEventLocationFromCoordinates(patch);
   }
 
+  const nextStatus = body.status !== undefined ? String(body.status) : String(patch.status || '');
+  if (nextStatus === 'published') {
+    const missing = listMissingEventPublishFields(patch);
+    if (missing.length > 0) {
+      return res.status(400).json({
+        code: 'event_publish_validation_failed',
+        message: formatMissingEventPublishMessage(missing),
+        missingFields: missing,
+      });
+    }
+  }
+
   patch.updatedAt = new Date().toISOString();
   await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
   invalidatePublicEventsListCache();
@@ -366,6 +382,14 @@ router.post('/events/:id/approve', async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   ensureMunicipalityOnRecord(publishDoc, venueDoc);
+  const missingBeforePublish = listMissingEventPublishFields(publishDoc);
+  if (missingBeforePublish.length > 0) {
+    return res.status(400).json({
+      code: 'event_publish_validation_failed',
+      message: formatMissingEventPublishMessage(missingBeforePublish),
+      missingFields: missingBeforePublish,
+    });
+  }
   try {
     const { doc: withGeo } = await ensureEventGeoOnPublish(publishDoc);
     publishDoc = withGeo;

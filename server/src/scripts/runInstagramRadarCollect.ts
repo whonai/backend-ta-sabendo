@@ -6,13 +6,24 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 
 import { connectDb } from '../db';
 import { runInstagramRadarCollectBatch } from '../services/instagram/instagramRadarCollectRunner';
+import { aggregateRadarBatchRunMetrics } from '../services/instagram/aggregateRadarBatchRunMetrics';
 import { finalizeInstagramRadarScraperRunReport } from '../services/instagram/instagramRadarScraperRunReport';
+import { persistRadarRunLog } from '../services/instagram/persistRadarRunLog';
 
 async function main(): Promise<void> {
   await connectDb();
-  const startedAt = new Date().toISOString();
+  const startedAtMs = Date.now();
+  const startedAt = new Date(startedAtMs).toISOString();
   const batch = await runInstagramRadarCollectBatch();
+  const finishedAt = new Date();
   await finalizeInstagramRadarScraperRunReport(batch, startedAt);
+  const metrics = aggregateRadarBatchRunMetrics(batch);
+  await persistRadarRunLog({
+    executedAt: finishedAt,
+    durationMs: finishedAt.getTime() - startedAtMs,
+    handleCount: batch.results.length,
+    ...metrics,
+  });
   // eslint-disable-next-line no-console
   console.log(
     `[Instagram][Radar] Lote concluído: ${batch.results.length} perfil(is)` +
