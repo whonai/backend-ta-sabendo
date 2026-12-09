@@ -28,7 +28,28 @@ export type ParticipationToggleResult = {
   counts: EngagementCounts;
 };
 
-function deriveStatus(event: AppEvent, counts: EngagementCounts): EventStatus {
+/** Curadoria e publicação — não derivar de contadores de participação. */
+const ENGAGEMENT_IMMUNE_EVENT_STATUSES = new Set<EventStatus>([
+  'pending',
+  'rejected',
+  'published',
+]);
+
+/** Motores / legado — permanecem fora da derivação por engajamento. */
+const ENGAGEMENT_IMMUNE_RAW_STATUSES = new Set(['pending_location', 'filtered_out']);
+
+/** Deriva status público por participação; imune para fila de curadoria e publicados. */
+export function deriveEventStatusFromEngagement(
+  event: AppEvent,
+  counts: EngagementCounts
+): EventStatus {
+  const rawStatus = String(event.status || '').trim();
+  if (ENGAGEMENT_IMMUNE_EVENT_STATUSES.has(event.status)) {
+    return event.status;
+  }
+  if (ENGAGEMENT_IMMUNE_RAW_STATUSES.has(rawStatus)) {
+    return event.status;
+  }
   if (counts.disputesCount >= 3) return 'disputed';
   if (event.status === 'closed') return 'closed';
   if (counts.confirmationsCount >= 15) return 'high_confidence';
@@ -133,7 +154,7 @@ export async function syncEventEngagementToDocument(eventId: string): Promise<Ap
   const counts = await countEngagement(eventId);
   const rawEvent = raw as unknown as AppEvent;
   const base = Number(rawEvent.reliabilityScore) || 50;
-  const status = deriveStatus(rawEvent, counts);
+  const status = deriveEventStatusFromEngagement(rawEvent, counts);
   const reliabilityScore = deriveReliabilityScore(counts, Math.min(base, 55));
 
   await EventModel.updateOne(
@@ -204,7 +225,7 @@ async function refreshEventStatusFromDenormalizedCounts(eventId: string): Promis
   const rawEvent = raw as unknown as AppEvent;
   const counts = engagementCountsFromDoc(raw as Record<string, unknown>);
   const base = Number(rawEvent.reliabilityScore) || 50;
-  const status = deriveStatus(rawEvent, counts);
+  const status = deriveEventStatusFromEngagement(rawEvent, counts);
   const reliabilityScore = deriveReliabilityScore(counts, Math.min(base, 55));
   const now = new Date().toISOString();
 

@@ -28,6 +28,7 @@
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",
     "migrate:invalid-event-geo": "ts-node --transpile-only src/scripts/reprocessInvalidEventGeo.ts",
     "migrate:normalize-events": "tsx src/scripts/migrateNormalizeEventPayload.ts",
+    "migrate:restore-instagram-pending": "tsx src/scripts/restoreInstagramCurationPending.ts",
     "indexes:ensure": "ts-node --transpile-only src/scripts/ensurePerformanceIndexes.ts",
     "test": "jest -c jest.config.cjs",
     "test:watch": "jest -c jest.config.cjs --watch",
