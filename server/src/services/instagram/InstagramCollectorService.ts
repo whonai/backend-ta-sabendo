@@ -105,6 +105,8 @@ export class InstagramCollectorService {
     /** Coleta Apify por URL de post/reel (não “último do perfil”). */
     instagramPostUrl?: string;
     forceReprocess?: boolean;
+    /** Radar IG por URL: pula auto-cadastro de estabelecimento (mais rápido). */
+    skipEstablishmentAutoRegisterOnDirectUrl?: boolean;
   }): Promise<CollectionCycleSummary> {
     const summary = emptyCollectionSummary();
     if (this.provider === 'apify') {
@@ -228,23 +230,8 @@ export class InstagramCollectorService {
         targetUsername
       ) {
         const cached = this.postsBundleCache;
-        const { registerMonitoredEstablishmentFromApifyDataset } = await import(
-          './registerMonitoredFromApifyDataset'
-        );
-        const establishment = await registerMonitoredEstablishmentFromApifyDataset({
-          username: targetUsername,
-          rawRows: cached.rawRows,
-        });
-        if (establishment) {
-          profiles = [establishment.profile as unknown as Record<string, unknown>];
-          if (summary.apifyGemini) {
-            summary.apifyGemini.instagramRole = 'establishment_auto_registered';
-            summary.apifyGemini.establishmentAutoRegistered = true;
-            summary.apifyGemini.establishmentVenueId = String(
-              establishment.profile.venueId || ''
-            );
-          }
-        } else {
+        const skipAutoRegister = options?.skipEstablishmentAutoRegisterOnDirectUrl === true;
+        if (skipAutoRegister) {
           profiles = [
             {
               id: 'content_source',
@@ -255,8 +242,39 @@ export class InstagramCollectorService {
           ];
           // eslint-disable-next-line no-console
           console.log(
-            `[Instagram] Post direto @${targetUsername} — ${cached.posts.length} slide(s) → Gemini`
+            `[Instagram] Post direto @${targetUsername} — fast path ${cached.posts.length} slide(s) → Gemini`
           );
+        } else {
+          const { registerMonitoredEstablishmentFromApifyDataset } = await import(
+            './registerMonitoredFromApifyDataset'
+          );
+          const establishment = await registerMonitoredEstablishmentFromApifyDataset({
+            username: targetUsername,
+            rawRows: cached.rawRows,
+          });
+          if (establishment) {
+            profiles = [establishment.profile as unknown as Record<string, unknown>];
+            if (summary.apifyGemini) {
+              summary.apifyGemini.instagramRole = 'establishment_auto_registered';
+              summary.apifyGemini.establishmentAutoRegistered = true;
+              summary.apifyGemini.establishmentVenueId = String(
+                establishment.profile.venueId || ''
+              );
+            }
+          } else {
+            profiles = [
+              {
+                id: 'content_source',
+                username: targetUsername,
+                venueId: '',
+                active: true,
+              },
+            ];
+            // eslint-disable-next-line no-console
+            console.log(
+              `[Instagram] Post direto @${targetUsername} — ${cached.posts.length} slide(s) → Gemini`
+            );
+          }
         }
       }
 

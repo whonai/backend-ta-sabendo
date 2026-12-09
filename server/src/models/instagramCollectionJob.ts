@@ -6,7 +6,8 @@ export type InstagramCollectionJobStatus = 'queued' | 'running' | 'completed' | 
 export type InstagramCollectionJobKind =
   | 'instagrapi_batch'
   | 'apify_gemini_posts'
-  | 'apify_gemini_reels';
+  | 'apify_gemini_reels'
+  | 'instagram_radar_url';
 
 export type InstagramCollectionJobDoc = {
   id: string;
@@ -34,7 +35,7 @@ const InstagramCollectionJobSchema = new mongoose.Schema(
     },
     jobKind: {
       type: String,
-      enum: ['instagrapi_batch', 'apify_gemini_posts', 'apify_gemini_reels'],
+      enum: ['instagrapi_batch', 'apify_gemini_posts', 'apify_gemini_reels', 'instagram_radar_url'],
       default: 'instagrapi_batch',
     },
     maxPosts: Number,

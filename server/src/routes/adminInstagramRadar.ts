@@ -4,7 +4,15 @@ import { v4 as uuidv4 } from 'uuid';
 import InstagramRadarProfileModel from '../models/instagramRadarProfile';
 import { normalizeInstagramRadarHandle } from '../services/instagram/normalizeInstagramRadarHandle';
 import { evaluateInstagramRadarCronScheduleStatus } from '../services/instagram/instagramRadarScraperRunReport';
-import { runInstagramRadarCollectByUrl } from '../services/instagram/instagramRadarCollectByUrl';
+import {
+  runInstagramRadarCollectByUrl,
+  validateInstagramRadarMediaUrl,
+} from '../services/instagram/instagramRadarCollectByUrl';
+import {
+  createInstagramRadarUrlCollectJob,
+  runInstagramRadarUrlCollectJobInBackground,
+} from '../services/instagram/instagramRadarUrlCollectJobRunner';
+import { assertApifyCollectAllowed, ApifyCollectBlockedError } from '../services/instagram/instagramStoredPostCollection';
 
 const router = Router();
 
@@ -148,11 +156,62 @@ router.delete('/instagram-radar/:id', async (req, res) => {
 
 router.post('/instagram-radar/collect-by-url', async (req, res) => {
   const urlRaw = String(req.body?.url ?? req.body?.instagramUrl ?? req.body?.postUrl ?? '').trim();
+  const forceReprocess =
+    req.body?.force === true ||
+    req.body?.forceReprocess === true ||
+    String(req.body?.force ?? '').trim() === '1';
+  const wantsSync =
+    req.query.sync === 'true' ||
+    req.body?.sync === true ||
+    String(req.query.sync ?? req.body?.sync ?? '').trim() === '1';
+
+  if (!wantsSync) {
+    const validation = validateInstagramRadarMediaUrl(urlRaw);
+    if (!validation.ok) {
+      res.status(400).json({
+        success: false,
+        code: validation.code,
+        message: validation.message,
+        resultStatus: 'error',
+        events: [],
+      });
+      return;
+    }
+    const usernameHint = validation.parsed.usernameHint?.replace(/^@/, '').toLowerCase();
+    try {
+      await assertApifyCollectAllowed(usernameHint, { postUrl: validation.parsed.canonicalUrl });
+    } catch (gateErr: unknown) {
+      if (gateErr instanceof ApifyCollectBlockedError) {
+        res.status(409).json({
+          success: false,
+          code: gateErr.code,
+          message: gateErr.message,
+          resultStatus: 'error',
+          events: [],
+          apifyCollectGate: gateErr.gate,
+        });
+        return;
+      }
+      throw gateErr;
+    }
+
+    const jobId = await createInstagramRadarUrlCollectJob();
+    runInstagramRadarUrlCollectJobInBackground(jobId, urlRaw, { forceReprocess });
+    // eslint-disable-next-line no-console
+    console.log(`[Instagram][RadarUrl] 202 async job=${jobId} sync=false`);
+    res.status(202).json({
+      async: true,
+      jobId,
+      status: 'queued',
+      jobKind: 'instagram_radar_url',
+      message:
+        'Coleta Radar IG iniciada (Apify + Gemini). Pode levar alguns minutos — acompanhe pelo jobId.',
+      pollPath: `/api/admin/instagram/collect-jobs/${jobId}`,
+    });
+    return;
+  }
+
   try {
-    const forceReprocess =
-      req.body?.force === true ||
-      req.body?.forceReprocess === true ||
-      String(req.body?.force ?? '').trim() === '1';
     const payload = await runInstagramRadarCollectByUrl(urlRaw, { forceReprocess });
     res.json(payload);
   } catch (err: unknown) {

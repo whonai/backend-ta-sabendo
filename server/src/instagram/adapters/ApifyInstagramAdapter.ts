@@ -58,6 +58,7 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
       `${APIFY_BASE}/acts/${actorIdForUrl(actorId)}/run-sync-get-dataset-items` +
       `?token=${encodeURIComponent(token)}&timeout=${safeTimeout}`;
 
+    const apifyStartedAt = Date.now();
     // eslint-disable-next-line no-console
     console.log(`[Instagram][Apify] Actor ${actorId} input=${JSON.stringify(input)}`);
 
@@ -79,7 +80,12 @@ export class ApifyInstagramAdapter implements InstagramAdapter {
       throw new Error(`Apify retornou JSON inválido: ${text.slice(0, 200)}`);
     }
 
-    return flattenApifyDatasetItems(data);
+    const items = flattenApifyDatasetItems(data);
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Apify] run-sync ok +${Date.now() - apifyStartedAt}ms rows=${items.length}`
+    );
+    return items;
   }
 
   private actorInputForStories(username: string, limit?: number): Record<string, unknown> {

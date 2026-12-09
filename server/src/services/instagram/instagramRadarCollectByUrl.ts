@@ -84,16 +84,32 @@ export type InstagramRadarCollectByUrlOptions = {
   forceReprocess?: boolean;
 };
 
+/** Carrossel IG tem até 10 slides; margem para não cortar OCR na coleta por URL. */
+const RADAR_URL_COLLECT_MAX_POST_SLIDES = 12;
+
+function logRadarUrlPhase(t0: number, phase: string, detail?: string): void {
+  const elapsed = Date.now() - t0;
+  // eslint-disable-next-line no-console
+  console.log(
+    `[Instagram][RadarUrl] ${phase} +${elapsed}ms${detail ? ` ${detail}` : ''}`
+  );
+}
+
 export async function runInstagramRadarCollectByUrl(
   rawUrl: string,
   options?: InstagramRadarCollectByUrlOptions
 ): Promise<InstagramRadarUrlCollectResponse> {
+  const t0 = Date.now();
+  // eslint-disable-next-line no-console
+  console.log(`[Instagram][RadarUrl] início url=${rawUrl.trim().slice(0, 160)}`);
+
   const validation = validateInstagramRadarMediaUrl(rawUrl);
   if (!validation.ok) {
     const err = new Error(validation.message) as Error & { code?: string };
     err.code = validation.code;
     throw err;
   }
+  logRadarUrlPhase(t0, 'validate_ok', `shortcode=${validation.parsed.shortcode}`);
 
   const { parsed, mediaKind } = validation;
   const usernameHint = parsed.usernameHint?.replace(/^@/, '').toLowerCase();
@@ -110,10 +126,12 @@ export async function runInstagramRadarCollectByUrl(
     }
     throw err;
   }
+  logRadarUrlPhase(t0, 'apify_gate_ok', mediaKind);
 
   let summary: CollectionCycleSummary;
 
   if (mediaKind === 'reel') {
+    logRadarUrlPhase(t0, 'reel_collect_start');
     const collector = InstagramReelsApifyGeminiCollectService.create();
     summary = await collector.run({
       username: usernameHint ?? '',
@@ -121,19 +139,24 @@ export async function runInstagramRadarCollectByUrl(
       maxReelsPerRun: 1,
       apifyResultsLimit: 1,
     });
+    logRadarUrlPhase(t0, 'reel_collect_done', `storiesProcessed=${summary.storiesProcessed}`);
   } else {
+    logRadarUrlPhase(t0, 'post_collect_start');
     const collector = InstagramCollectorService.createForApifyGemini('posts');
     summary = await collector.runCollectionCycle({
       username: usernameHint,
       instagramPostUrl: parsed.canonicalUrl,
-      maxStoriesPerRun: 20,
-      apifyResultsLimit: 20,
+      maxStoriesPerRun: RADAR_URL_COLLECT_MAX_POST_SLIDES,
+      apifyResultsLimit: RADAR_URL_COLLECT_MAX_POST_SLIDES,
       forceReprocess: options?.forceReprocess === true,
+      skipEstablishmentAutoRegisterOnDirectUrl: true,
     });
+    logRadarUrlPhase(t0, 'post_collect_done', `storiesProcessed=${summary.storiesProcessed}`);
   }
 
   const presentation = resolveInstagramRadarUrlCollectPresentation(summary, mediaKind);
   const events = await loadEventsForSummary(summary);
+  logRadarUrlPhase(t0, 'events_loaded', `count=${events.length}`);
 
   const topStatus = events[0]?.status;
   let resultStatus = presentation.resultStatus;
@@ -144,6 +167,12 @@ export async function runInstagramRadarCollectByUrl(
   } else if (events.length > 0 && topStatus === 'pending') {
     resultStatus = 'pending';
   }
+
+  logRadarUrlPhase(
+    t0,
+    'done',
+    `resultStatus=${resultStatus} code=${presentation.code} media=${mediaKind}`
+  );
 
   return {
     ...presentation,
