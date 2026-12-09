@@ -31,6 +31,44 @@ function mediaTypeFromRaw(raw: Record<string, unknown>): 'image' | 'video' {
   return typeRaw.includes('video') || Boolean(raw.videoUrl) ? 'video' : 'image';
 }
 
+function isApifySidecarRow(raw: Record<string, unknown>): boolean {
+  const typeRaw = String(
+    raw.type ?? raw.mediaType ?? raw.__typename ?? raw.productType ?? ''
+  ).toLowerCase();
+  if (typeRaw.includes('sidecar') || typeRaw.includes('carousel')) {
+    return true;
+  }
+  if (raw.isCarousel === true || raw.isSidecar === true) {
+    return true;
+  }
+  const childLen = Number(
+    raw.carouselMediaCount ?? raw.childPostsCount ?? raw.sidecarChildCount ?? 0
+  );
+  return Number.isFinite(childLen) && childLen > 1;
+}
+
+function readCarouselSlideIndex(raw: Record<string, unknown>): number | undefined {
+  const candidates = [raw.carouselIndex, raw.index, raw.position, raw.slideIndex];
+  for (const c of candidates) {
+    if (typeof c === 'number' && Number.isFinite(c)) return Math.floor(c);
+    if (typeof c === 'string' && c.trim() !== '') {
+      const n = Number(c);
+      if (Number.isFinite(n)) return Math.floor(n);
+    }
+  }
+  return undefined;
+}
+
+function mediaIdNeedsSlideSuffix(
+  row: Record<string, unknown>,
+  targets: { idSuffix: string }[]
+): boolean {
+  if (targets.length > 1) return true;
+  if (targets[0]?.idSuffix !== 'main') return true;
+  if (isApifySidecarRow(row)) return true;
+  return readCarouselSlideIndex(row) != null;
+}
+
 function readVideoUrl(raw: Record<string, unknown>): string {
   const direct = String(raw.videoUrl ?? raw.video ?? '').trim();
   if (direct) return direct;
@@ -63,7 +101,12 @@ export function isLikelyApifyReelRow(raw: Record<string, unknown>): boolean {
 export function expandApifyRowToImageTargets(
   raw: Record<string, unknown>
 ): { url: string; idSuffix: string; mediaType: 'image' | 'video' }[] {
-  const childPosts = raw.childPosts ?? raw.children ?? raw.carouselMedia;
+  const childPosts =
+    raw.childPosts ??
+    raw.children ??
+    raw.carouselMedia ??
+    raw.sidecarChildren ??
+    raw.edgeSidecarToChildren;
   if (Array.isArray(childPosts) && childPosts.length > 0) {
     const out: { url: string; idSuffix: string; mediaType: 'image' | 'video' }[] = [];
     childPosts.forEach((entry, index) => {
@@ -81,7 +124,11 @@ export function expandApifyRowToImageTargets(
     if (out.length > 0) return out;
   }
 
-  const images = raw.images;
+  const images =
+    raw.images ??
+    raw.imageUrls ??
+    raw.sidecarImages ??
+    (Array.isArray(raw.displayResources) ? raw.displayResources : undefined);
   if (Array.isArray(images) && images.length > 1) {
     return images
       .map((img, index) => {
@@ -99,7 +146,10 @@ export function expandApifyRowToImageTargets(
 
   const mainUrl = readImageUrl(raw);
   if (!mainUrl) return [];
-  return [{ url: mainUrl, idSuffix: 'main', mediaType: mediaTypeFromRaw(raw) }];
+  const slideIndex = readCarouselSlideIndex(raw);
+  const idSuffix =
+    slideIndex != null ? `slide_${slideIndex}_${readMediaId(raw) || slideIndex}` : 'main';
+  return [{ url: mainUrl, idSuffix, mediaType: mediaTypeFromRaw(raw) }];
 }
 
 export function mapApifyRowToStory(
@@ -146,8 +196,9 @@ export function mapApifyRowsToPosts(
     if (targets.length === 0) continue;
 
     targets.forEach((target) => {
-      const mediaId =
-        targets.length === 1 && parentId ? parentId : `${parentId || 'post'}__${target.idSuffix}`;
+      const mediaId = mediaIdNeedsSlideSuffix(row, targets)
+        ? `${parentId || 'post'}__${target.idSuffix}`
+        : parentId || `post__${target.idSuffix}`;
       posts.push({
         mediaId,
         username,

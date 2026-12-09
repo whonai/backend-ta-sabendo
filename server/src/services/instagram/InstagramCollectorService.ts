@@ -26,6 +26,7 @@ import {
   getInstagramRuntimeStatus,
 } from '../../instagram/instagramRuntimeStatus';
 import { groupApifyPostSlidesForVision } from './groupApifyPostSlides';
+import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 
 export type InstagramCollectionMediaKind = 'stories' | 'posts';
 
@@ -396,23 +397,28 @@ export class InstagramCollectorService {
 
           const existing = await this.storiesService.findByMediaId(item.mediaId);
           if (existing) {
-            const row = existing as {
-              processingStatus?: string;
-              extractionConfidence?: number;
-            };
-            const reprocessLowConfidence =
-              row.processingStatus === 'IGNORED' &&
-              typeof row.extractionConfidence === 'number' &&
-              row.extractionConfidence >= 0.45;
-            const reprocessError = row.processingStatus === 'ERROR';
-            if (reprocessLowConfidence || reprocessError) {
+            const row = existing as Record<string, unknown>;
+            const shouldReprocess =
+              this.provider === 'apify' && this.mediaKind === 'posts'
+                ? reelStoryNeedsGeminiReprocess(row)
+                : (() => {
+                    const status = String(row.processingStatus ?? '');
+                    const conf = row.extractionConfidence;
+                    const reprocessLowConfidence =
+                      status === 'IGNORED' &&
+                      typeof conf === 'number' &&
+                      conf >= 0.45;
+                    const reprocessError = status === 'ERROR';
+                    return reprocessLowConfidence || reprocessError;
+                  })();
+            if (shouldReprocess) {
               // eslint-disable-next-line no-console
               console.log(
-                reprocessError
-                  ? `[Instagram] Reprocessando story ${item.mediaId} (status ERROR anterior — ex. Gemini)`
-                  : `[Instagram] Reprocessando story ${item.mediaId} (antes descartado por confiança ${row.extractionConfidence})`
+                `[Instagram] Reprocessando slide ${item.mediaId} (Apify/Gemini — registro existente sem extração finalizada)`
               );
               newStories.push({ item, venueId: itemVenueId });
+            } else if (this.provider === 'apify' && summary.apifyGemini) {
+              summary.apifyGemini.postsSkippedAlreadyKnown += 1;
             }
             continue;
           }

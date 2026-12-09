@@ -15,6 +15,20 @@ describe('apifyMediaMapping', () => {
     expect(targets[1].idSuffix).toContain('slide_1');
   });
 
+  it('Sidecar em linhas separadas (mesmo shortCode) geram mediaId distinto', () => {
+    const rows = [0, 1, 2].map((index) => ({
+      shortCode: 'CAROUSEL1',
+      id: 'CAROUSEL1',
+      type: 'Sidecar',
+      carouselIndex: index,
+      displayUrl: `https://cdn.example/slide-${index}.jpg`,
+    }));
+    const posts = mapApifyRowsToPosts(rows, 'venue_ig');
+    expect(posts).toHaveLength(3);
+    const ids = posts.map((p) => p.mediaId);
+    expect(new Set(ids).size).toBe(3);
+  });
+
   it('gera mediaId distinto por slide em posts', () => {
     const posts = mapApifyRowsToPosts(
       [

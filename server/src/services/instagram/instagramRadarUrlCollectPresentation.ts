@@ -110,6 +110,23 @@ export function resolveInstagramRadarUrlCollectPresentation(
     };
   }
 
+  if (
+    summary.storiesFromApi > 0 &&
+    summary.storiesNew === 0 &&
+    summary.storiesProcessed === 0 &&
+    alreadyKnown === 0
+  ) {
+    return {
+      success: true,
+      code: 'radar_url_stories_stuck',
+      message:
+        `${summary.storiesFromApi} slide(s) mapeados do Apify, mas nenhum entrou na fila Gemini — verifique processingStatus em instagram_stories (ex.: NEW sem OCR).`,
+      resultStatus: 'discarded',
+      discardReason:
+        'Slides já cadastrados sem política de reprocessamento ou mediaId colidindo entre slides do carrossel.',
+    };
+  }
+
   if (summary.storiesFromApi === 0) {
     return {
       success: false,
