@@ -1,0 +1,95 @@
+import {
+  resolveDayMonthToYmd,
+  resolveFlyerEventDate,
+  resolveWeekdayToYmd,
+} from '../src/services/eventExtractor/flyerResolveEventDate';
+import { mapCaptureEventToFlyerFields } from '../src/services/eventExtractor/flyerCaptureEventMap';
+
+describe('resolveWeekdayToYmd (America/Bahia)', () => {
+  const ref = '2026-12-10'; // quinta
+
+  it('sexta -> 2026-12-11', () => {
+    expect(resolveWeekdayToYmd(5, ref, false)).toBe('2026-12-11');
+  });
+
+  it('sábado -> 2026-12-12', () => {
+    expect(resolveWeekdayToYmd(6, ref, false)).toBe('2026-12-12');
+  });
+
+  it('domingo -> 2026-12-13', () => {
+    expect(resolveWeekdayToYmd(0, ref, false)).toBe('2026-12-13');
+  });
+
+  it('próxima semana adiciona 7 dias', () => {
+    expect(resolveWeekdayToYmd(5, ref, true)).toBe('2026-12-18');
+  });
+});
+
+describe('resolveFlyerEventDate', () => {
+  it('prioriza DD/MM explícito', () => {
+    const r = resolveFlyerEventDate(
+      { dataDiaMes: '20/12', diaSemana: 'Sexta' },
+      '2026-12-10'
+    );
+    expect(r.ymd).toBe('2026-12-20');
+    expect(r.inferred).toBe(false);
+  });
+
+  it('resolve só dia da semana em data_dia_mes', () => {
+    const r = resolveFlyerEventDate({ dataDiaMes: 'Sábado' }, '2026-12-10');
+    expect(r.ymd).toBe('2026-12-12');
+    expect(r.inferred).toBe(true);
+    expect(r.inPast).toBe(false);
+  });
+
+  it('detecta próximo sábado (+7 na semana seguinte)', () => {
+    const r = resolveFlyerEventDate(
+      { dataDiaMes: 'próximo sábado', proximaSemana: false },
+      '2026-12-10'
+    );
+    expect(r.ymd).toBe('2026-12-19');
+    expect(r.inferred).toBe(true);
+  });
+
+  it('parseia "12 de dezembro"', () => {
+    const r = resolveFlyerEventDate({ dataDiaMes: '12 de dezembro' }, '2026-12-10');
+    expect(r.ymd).toBe('2026-12-12');
+    expect(r.inferred).toBe(false);
+  });
+});
+
+describe('resolveDayMonthToYmd', () => {
+  it('escolhe a próxima data no ano corrente', () => {
+    expect(resolveDayMonthToYmd('20/12', '2026-12-05')).toBe('2026-12-20');
+  });
+
+  it('avança para o ano seguinte quando o dia/mês já passou', () => {
+    expect(resolveDayMonthToYmd('05/12', '2026-12-06')).toBe('2027-12-05');
+  });
+});
+
+describe('mapCaptureEventToFlyerFields weekday', () => {
+  it('preenche dateInferred para agenda só com dia da semana', () => {
+    const mapped = mapCaptureEventToFlyerFields(
+      {
+        titulo_evento: null,
+        atracao: 'DJ Set',
+        palco: null,
+        data_dia_mes: null,
+        dia_semana: 'Sexta',
+        proxima_semana: false,
+        horario_inicio: '22:00',
+        gratuito: true,
+        local_nome: 'Bar X',
+        logradouro: null,
+        bairro: 'Centro',
+        cidade_inferida: 'Feira de Santana',
+        estado_inferido: 'BA',
+        confianca_extracao: 'MEDIA',
+      },
+      '2026-12-10'
+    );
+    expect(mapped.date).toBe('2026-12-11');
+    expect(mapped.dateInferred).toBe(true);
+  });
+});

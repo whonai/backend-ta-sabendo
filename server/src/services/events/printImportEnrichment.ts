@@ -28,12 +28,16 @@ function buildIncompleteAndInferred(input: {
   geoPrecision?: string;
   venueFromDb: boolean;
   dateInferred: boolean;
+  dateInPast: boolean;
 }): { incompleteFields: string[]; inferredFields: string[] } {
   const incomplete: string[] = [];
   const inferred: string[] = [];
 
   if (!isValidYmd(input.extracted.date)) {
     incomplete.push('date');
+  } else if (input.dateInPast) {
+    incomplete.push('date');
+    inferred.push('date');
   } else if (input.dateInferred) {
     incomplete.push('date');
     inferred.push('date');
@@ -76,10 +80,11 @@ function buildIncompleteAndInferred(input: {
 
 export async function enrichPrintExtractedEvent(
   extracted: GeminiFlyerExtractedFields,
-  options?: { dateInferred?: boolean }
+  options?: { dateInferred?: boolean; dateInPast?: boolean }
 ): Promise<PrintImportEnrichedRow> {
   let draft = { ...extracted };
-  const dateInferred = Boolean(options?.dateInferred);
+  const dateInferred = Boolean(options?.dateInferred ?? extracted.dateInferred);
+  const dateInPast = Boolean(options?.dateInPast ?? extracted.dateInPast);
 
   const feiraHints = applyFeiraKnownVenueHints({
     venueName: draft.venueName,
@@ -124,6 +129,7 @@ export async function enrichPrintExtractedEvent(
         geoPrecision: 'exact',
         venueFromDb,
         dateInferred,
+        dateInPast,
       });
 
       return {
@@ -143,6 +149,7 @@ export async function enrichPrintExtractedEvent(
       geoFound: false,
       venueFromDb: false,
       dateInferred,
+      dateInPast,
     });
     return {
       extracted: draft,
@@ -187,6 +194,7 @@ export async function enrichPrintExtractedEvent(
     geoPrecision: geoPreview.geoPrecision,
     venueFromDb,
     dateInferred,
+    dateInPast,
   });
 
   return {

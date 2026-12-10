@@ -1,38 +1,9 @@
-import { dayDiffYmd, isValidYmd, normalizeHm } from '../../utils/eventSchedule';
+import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
+import { resolveFlyerEventDate } from './flyerResolveEventDate';
 
-const DAY_MONTH_RE = /^(\d{1,2})\/(\d{1,2})$/;
-
-function padYmd(year: number, month: number, day: number): string {
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-/** Próxima ocorrência de DD/MM em ou após a data de referência (America/Bahia). */
-export function resolveDayMonthToYmd(dayMonth: string, referenceYmd: string): string {
-  const trimmed = dayMonth.trim();
-  const match = trimmed.match(DAY_MONTH_RE);
-  if (!match || !isValidYmd(referenceYmd)) {
-    return '';
-  }
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  const refYear = Number(referenceYmd.slice(0, 4));
-
-  for (let yearOffset = 0; yearOffset <= 1; yearOffset += 1) {
-    const year = refYear + yearOffset;
-    const candidate = padYmd(year, month, day);
-    if (!isValidYmd(candidate)) {
-      continue;
-    }
-    if (dayDiffYmd(referenceYmd, candidate) >= 0) {
-      return candidate;
-    }
-  }
-
-  const fallback = padYmd(refYear + 1, month, day);
-  return isValidYmd(fallback) ? fallback : '';
-}
+export { resolveDayMonthToYmd } from './flyerResolveEventDate';
 
 function nullIfBlank(value: unknown): string {
   const s = String(value ?? '').trim();
@@ -84,7 +55,15 @@ export function mapCaptureEventToFlyerFields(
   }
 
   const artists = buildArtists(atracao, palco);
-  const date = resolveDayMonthToYmd(String(data.data_dia_mes || ''), referenceYmd);
+  const dateResolved = resolveFlyerEventDate(
+    {
+      dataDiaMes: data.data_dia_mes as string | null | undefined,
+      diaSemana: data.dia_semana as string | null | undefined,
+      proximaSemana: data.proxima_semana as boolean | null | undefined,
+    },
+    referenceYmd
+  );
+  const date = dateResolved.ymd;
 
   const horarioRaw = data.horario_inicio;
   let startTime = '';
@@ -119,6 +98,8 @@ export function mapCaptureEventToFlyerFields(
     isOnline,
     price: gratuito ? 'Gratuito' : '',
     isFree: gratuito,
+    ...(dateResolved.inferred ? { dateInferred: true } : {}),
+    ...(dateResolved.inPast ? { dateInPast: true } : {}),
   };
 }
 

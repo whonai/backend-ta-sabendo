@@ -16,6 +16,7 @@ import { normalizeEventPayload } from '../services/events/normalizeEventPayload'
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { enrichPrintExtractedEvent } from '../services/events/printImportEnrichment';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
+import { dayDiffYmd, formatYmdInBahia, isValidYmd } from '../utils/eventSchedule';
 
 const router = Router();
 
@@ -114,9 +115,7 @@ async function buildExtractRowsForImage(
   }[] = [];
 
   for (const extracted of extractedList) {
-    const enriched = await enrichPrintExtractedEvent(extracted, {
-      dateInferred: !extracted.date,
-    });
+    const enriched = await enrichPrintExtractedEvent(extracted);
     events.push({
       extracted: { ...enriched.extracted, externalLink },
       geo: mapEnrichedGeoToJson(enriched.geo),
@@ -212,6 +211,17 @@ async function persistFlyerAsPending(
     }
   }
 
+  const todayYmd = formatYmdInBahia(new Date());
+  const eventDate = String(body.date || '').trim();
+  const dateInPast = isValidYmd(eventDate) && dayDiffYmd(todayYmd, eventDate) < 0;
+  const incompleteFields = [...new Set([...(body.incompleteFields ?? []), ...(dateInPast ? ['date'] : [])])];
+
+  if (body.publishNow) {
+    if (dateInPast) {
+      throw new Error('Data no passado — revise na fila antes de publicar no mapa.');
+    }
+  }
+
   const externalId = uuidv4();
   const doc = buildFlyerIaEventsCollectionDoc(
     {
@@ -221,6 +231,7 @@ async function persistFlyerAsPending(
       lng: lng ?? null,
       geoPrecision,
       address,
+      incompleteFields,
       status: body.publishNow ? 'published' : 'pending',
       source: body.source || 'flyer_ia',
     },

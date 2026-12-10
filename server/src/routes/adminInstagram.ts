@@ -9,6 +9,7 @@ import { normalizeEventArtistsFromValues } from '../utils/normalizeEventArtists'
 import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
 import { bahiaYmdHmToStartDate } from '../utils/eventsIngestSchedule';
 import {
+  dayDiffYmd,
   dayLabelForEvent,
   ensureEventScheduleFields,
   formatYmdInBahia,
@@ -393,6 +394,15 @@ router.post('/events/:id/approve', async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   ensureMunicipalityOnRecord(publishDoc, venueDoc);
+  const eventYmd = String(publishDoc.date || '').trim();
+  const todayYmd = formatYmdInBahia(new Date());
+  if (isValidYmd(eventYmd) && dayDiffYmd(todayYmd, eventYmd) < 0) {
+    return res.status(400).json({
+      code: 'event_date_in_past',
+      message: 'Data do evento já passou — ajuste a data antes de publicar no mapa.',
+      missingFields: ['date'],
+    });
+  }
   const missingBeforePublish = listMissingEventPublishFields(publishDoc);
   if (missingBeforePublish.length > 0) {
     return res.status(400).json({

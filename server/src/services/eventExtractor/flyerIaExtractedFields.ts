@@ -12,4 +12,8 @@ export type GeminiFlyerExtractedFields = {
   isOnline: boolean;
   price: string;
   isFree: boolean;
+  /** Data inferida a partir de dia da semana / texto (revisar na fila). */
+  dateInferred?: boolean;
+  /** Data calculada já passou — não publicar sem revisão. */
+  dateInPast?: boolean;
 };

@@ -1,17 +1,4 @@
-import {
-  mapCaptureEventToFlyerFields,
-  resolveDayMonthToYmd,
-} from '../src/services/eventExtractor/flyerCaptureEventMap';
-
-describe('resolveDayMonthToYmd', () => {
-  it('escolhe a próxima data no ano corrente', () => {
-    expect(resolveDayMonthToYmd('20/12', '2026-12-05')).toBe('2026-12-20');
-  });
-
-  it('avança para o ano seguinte quando o dia/mês já passou', () => {
-    expect(resolveDayMonthToYmd('05/12', '2026-12-06')).toBe('2027-12-05');
-  });
-});
+import { mapCaptureEventToFlyerFields } from '../src/services/eventExtractor/flyerCaptureEventMap';
 
 describe('mapCaptureEventToFlyerFields', () => {
   it('mapeia exemplo de agenda com palco e geografia', () => {
