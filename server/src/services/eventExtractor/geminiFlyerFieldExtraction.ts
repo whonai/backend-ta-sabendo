@@ -11,18 +11,24 @@ import {
   FLYER_CAPTURE_RESPONSE_SCHEMA,
 } from './flyerCaptureGeminiSchema';
 import { coerceCaptureEventsPayload } from './flyerCaptureEventMap';
+import {
+  isFlyerGeminiJsonParseFailure,
+  parseFlyerGeminiJsonPayload,
+} from './flyerGeminiJsonParse';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 
-function parseFlyerJson(raw: string): Record<string, unknown> {
-  const trimmed = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  const data = JSON.parse(trimmed) as Record<string, unknown>;
-  if (!data || typeof data !== 'object') {
-    throw new Error('Flyer IA: JSON inválido');
-  }
-  return data;
-}
+/** Alinhado ao default de geminiGenerateContent e limite típico dos modelos vision. */
+const FLYER_GEMINI_MAX_OUTPUT_TOKENS = 8192;
+
+const FLYER_JSON_RETRY_PROMPT_SUFFIX = `
+
+RETRY — resposta anterior falhou no parse JSON:
+- JSON compacto e válido acima de tudo.
+- Strings curtas (máx. ~80 caracteres em atracao, titulo_evento, local_nome).
+- Escape aspas internas com \\".
+- Sem vírgula trailing; feche todos os arrays e objetos.`;
 
 function hasPhysicalVenueHint(data: Record<string, unknown>): boolean {
   const venue = String(data.venueName || '').trim();
@@ -108,28 +114,30 @@ function coerceFlyerEventsPayload(
   throw new Error('Flyer IA: nenhum evento identificado na imagem');
 }
 
-export async function extractFlyerEventsWithGemini(input: {
-  imageBuffer: Buffer;
-  mimeType?: string;
+async function requestFlyerGeminiJson(input: {
+  mimeType: string;
+  base64: string;
   caption?: string;
-}): Promise<GeminiFlyerExtractedFields[]> {
-  const todayYmd = formatYmdInBahia(new Date());
-  const { mimeType, base64 } = await bufferAsGeminiInlinePart(input.imageBuffer, input.mimeType);
+  todayYmd: string;
+  promptSuffix?: string;
+}): Promise<string> {
+  const promptText =
+    buildFlyerCaptureVisionPrompt(input.todayYmd) + (input.promptSuffix ?? '');
 
-  const parts: object[] = [{ text: buildFlyerCaptureVisionPrompt(todayYmd) }];
+  const parts: object[] = [{ text: promptText }];
   const caption = (input.caption || '').trim();
   if (caption) {
     parts.push({
       text: `Texto complementar / legenda (uso secundário):\n${caption.slice(0, 4000)}`,
     });
   }
-  parts.push({ inline_data: { mime_type: mimeType, data: base64 } });
+  parts.push({ inline_data: { mime_type: input.mimeType, data: input.base64 } });
 
   const payload = await geminiGenerateContent(parts, {
     throttleMode: 'interactive',
     generationConfig: {
       temperature: 0.12,
-      maxOutputTokens: 4096,
+      maxOutputTokens: FLYER_GEMINI_MAX_OUTPUT_TOKENS,
       responseMimeType: 'application/json',
       responseSchema: FLYER_CAPTURE_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
     },
@@ -139,8 +147,53 @@ export async function extractFlyerEventsWithGemini(input: {
   if (!raw) {
     throw new Error('Flyer IA: Gemini não retornou dados');
   }
+  return raw;
+}
 
-  return coerceFlyerEventsPayload(parseFlyerJson(raw), todayYmd);
+function coerceFromGeminiRaw(raw: string, referenceYmd: string): GeminiFlyerExtractedFields[] {
+  return coerceFlyerEventsPayload(parseFlyerGeminiJsonPayload(raw), referenceYmd);
+}
+
+export async function extractFlyerEventsWithGemini(input: {
+  imageBuffer: Buffer;
+  mimeType?: string;
+  caption?: string;
+}): Promise<GeminiFlyerExtractedFields[]> {
+  const todayYmd = formatYmdInBahia(new Date());
+  const { mimeType, base64 } = await bufferAsGeminiInlinePart(input.imageBuffer, input.mimeType);
+
+  const visionInput = {
+    mimeType,
+    base64,
+    caption: input.caption,
+    todayYmd,
+  };
+
+  let lastParseError: unknown;
+  try {
+    const raw = await requestFlyerGeminiJson(visionInput);
+    return coerceFromGeminiRaw(raw, todayYmd);
+  } catch (err: unknown) {
+    lastParseError = err;
+    if (!isFlyerGeminiJsonParseFailure(err)) {
+      throw err;
+    }
+  }
+
+  const rawRetry = await requestFlyerGeminiJson({
+    ...visionInput,
+    promptSuffix: FLYER_JSON_RETRY_PROMPT_SUFFIX,
+  });
+  try {
+    return coerceFromGeminiRaw(rawRetry, todayYmd);
+  } catch (retryErr: unknown) {
+    if (isFlyerGeminiJsonParseFailure(retryErr) || isFlyerGeminiJsonParseFailure(lastParseError)) {
+      throw new Error(
+        'Flyer IA: não foi possível ler a programação deste print. Recorte a imagem ou envie partes menores da agenda.'
+      );
+    }
+    throw retryErr;
+  }
 }
 
 /** Mantido para chamadas legadas — retorna o primeiro evento. */

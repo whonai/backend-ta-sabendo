@@ -132,14 +132,23 @@ async function buildExtractRowsForImage(
 function formatFlyerExtractError(err: unknown): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : 'Falha na extração do flyer';
   const lower = raw.toLowerCase();
+  const jsonSyntaxNoise =
+    lower.includes('expected double-quoted property name') ||
+    lower.includes('unexpected token') ||
+    lower.includes('json.parse') ||
+    (lower.includes('position') && lower.includes('line') && lower.includes('column'));
   const message =
     lower.includes('fetch failed') || lower.includes('falha de rede')
       ? 'Não foi possível contactar o serviço de IA (rede). Aguarde ~1 minuto e tente de novo.'
       : lower.includes('gemini não configurado')
         ? raw
-        : raw.startsWith('flyer ia:')
-          ? raw.replace(/^flyer ia:\s*/i, '')
-          : raw;
+        : jsonSyntaxNoise
+          ? 'Não conseguimos interpretar a programação deste print. Tente recortar a imagem ou dividir em partes menores.'
+          : lower.includes('não foi possível ler a programação')
+            ? 'Não conseguimos interpretar a programação deste print. Tente recortar a imagem ou dividir em partes menores.'
+          : raw.startsWith('flyer ia:')
+            ? raw.replace(/^flyer ia:\s*/i, '')
+            : raw;
   const status =
     lower.includes('http 429') ? 429 : lower.includes('gemini não configurado') ? 503 : 502;
   return { status, message };

@@ -95,6 +95,11 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '6. "titulo_evento": nome do festival ou evento-mãe quando existir; null se a arte listar só a atração.',
     '7. "atracao": artista, banda ou nome da apresentação na linha da programação.',
     '8. TEXTO PARA O APP (quando houver título composto): use Title Case em português, não CAIXA ALTA; preserve siglas (DJ, MPB, SESC). Não repita data/hora no título — use os campos estruturados.',
+    '9. JSON VÁLIDO (OBRIGATÓRIO):',
+    '   - Mantenha strings curtas: títulos, atrações e nomes de local com no máximo ~120 caracteres cada.',
+    '   - Aspas duplas dentro de texto devem ser escapadas (\\"). Não use aspas “curvas” nem quebras de linha dentro de strings.',
+    '   - Sem vírgula após o último item de array ou objeto.',
+    '   - Em agendas longas, priorize JSON completo e válido; omita detalhes secundários em vez de truncar o JSON.',
     '',
     'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
   ].join('\n');
