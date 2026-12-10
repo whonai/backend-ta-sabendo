@@ -5,7 +5,6 @@
 export const PUBLIC_EVENTS_LIST_SELECT = [
   'id',
   'title',
-  'description',
   'category',
   'venueName',
   'address',
@@ -31,9 +30,6 @@ export const PUBLIC_EVENTS_LIST_SELECT = [
   'disputesCount',
   'evidenceCount',
   'reliabilityScore',
-  'createdBy',
-  'createdAt',
-  'updatedAt',
   'municipalityIbgeId',
   'municipalityName',
   'municipalityUf',

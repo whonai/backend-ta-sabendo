@@ -43,11 +43,11 @@ export async function lookupVenueByName(
   const cityNorm = cityHint ? normalizeForMatch(cityHint) : '';
 
   const pattern = escapeRegex(raw).replace(/\s+/g, '\\s+');
-  const candidates = await VenueModel.find({
+  const candidates = (await VenueModel.find({
     name: { $regex: pattern, $options: 'i' },
   })
     .limit(12)
-    .lean();
+    .lean()) as Array<Record<string, unknown>>;
 
   if (candidates.length === 0) {
     return null;
@@ -83,11 +83,11 @@ export async function lookupVenueByName(
         score += 10;
       }
     }
-  if (String(row.address || '').trim().length >= 6) {
+    if (String(row.address || '').trim().length >= 6) {
       score += 5;
     }
 
-    scored.push({ row: row as Record<string, unknown>, score, kind });
+    scored.push({ row, score, kind });
   }
 
   if (scored.length === 0) {
