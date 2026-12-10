@@ -1,0 +1,200 @@
+import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtractedFields';
+import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
+import { buildFlyerIaGeoPreview, type FlyerIaResolvedGeo } from '../geo/flyerIaGeocode';
+import { lookupVenueByName } from '../geo/resolveVenueByName';
+import { isValidYmd } from '../../utils/eventSchedule';
+
+export type PrintImportEnrichedRow = {
+  extracted: GeminiFlyerExtractedFields;
+  geo: FlyerIaResolvedGeo & { found: boolean; resolvedAddress: string };
+  venueId?: string;
+  incompleteFields: string[];
+  inferredFields: string[];
+  address: string;
+};
+
+function geoToRow(geo: FlyerIaResolvedGeo, found: boolean): PrintImportEnrichedRow['geo'] {
+  return {
+    ...geo,
+    found,
+    resolvedAddress: geo.resolvedAddress,
+  };
+}
+
+function buildIncompleteAndInferred(input: {
+  extracted: GeminiFlyerExtractedFields;
+  address: string;
+  geoFound: boolean;
+  geoPrecision?: string;
+  venueFromDb: boolean;
+  dateInferred: boolean;
+}): { incompleteFields: string[]; inferredFields: string[] } {
+  const incomplete: string[] = [];
+  const inferred: string[] = [];
+
+  if (!isValidYmd(input.extracted.date)) {
+    incomplete.push('date');
+  } else if (input.dateInferred) {
+    incomplete.push('date');
+    inferred.push('date');
+  }
+
+  const venue = input.extracted.venueName.trim();
+  if (!venue || /^local a confirmar$/i.test(venue)) {
+    incomplete.push('venueName');
+  }
+
+  const address = input.address.trim();
+  if (!input.extracted.isOnline && address.length < 4) {
+    incomplete.push('address');
+  }
+
+  if (input.venueFromDb) {
+    inferred.push('venueId', 'address', 'neighborhood', 'coordinates');
+  }
+
+  if (!input.extracted.isOnline) {
+    if (!input.geoFound) {
+      incomplete.push('coordinates');
+    } else if (input.geoPrecision === 'neighborhood' || input.geoPrecision === 'city_center') {
+      incomplete.push('coordinates');
+      inferred.push('coordinates');
+    } else if (input.geoPrecision === 'approximate') {
+      inferred.push('coordinates');
+    }
+  }
+
+  if (!input.extracted.city?.trim()) {
+    incomplete.push('municipalityName');
+  }
+
+  return {
+    incompleteFields: [...new Set(incomplete)],
+    inferredFields: [...new Set(inferred)],
+  };
+}
+
+export async function enrichPrintExtractedEvent(
+  extracted: GeminiFlyerExtractedFields,
+  options?: { dateInferred?: boolean }
+): Promise<PrintImportEnrichedRow> {
+  let draft = { ...extracted };
+  const dateInferred = Boolean(options?.dateInferred);
+
+  const feiraHints = applyFeiraKnownVenueHints({
+    venueName: draft.venueName,
+    neighborhood: draft.neighborhood,
+    municipalityName: draft.city,
+  });
+  draft.venueName = feiraHints.venueName || draft.venueName;
+  draft.neighborhood = feiraHints.neighborhood || draft.neighborhood;
+
+  let venueId: string | undefined;
+  let address = draft.suggestedAddress.trim();
+  let venueFromDb = false;
+
+  if (!draft.isOnline) {
+    const venueMatch = await lookupVenueByName(draft.venueName, draft.city);
+    if (venueMatch) {
+      venueFromDb = true;
+      venueId = venueMatch.id;
+      draft.venueName = venueMatch.name;
+      if (venueMatch.address) address = venueMatch.address;
+      if (venueMatch.neighborhood) draft.neighborhood = venueMatch.neighborhood;
+
+      const geo = geoToRow(
+        {
+          lat: venueMatch.lat,
+          lng: venueMatch.lng,
+          geoPrecision: 'exact',
+          citySlug: '',
+          location: {
+            type: 'Point',
+            coordinates: [venueMatch.lng, venueMatch.lat],
+          },
+          resolvedAddress: address || venueMatch.address,
+        },
+        true
+      );
+
+      const flags = buildIncompleteAndInferred({
+        extracted: draft,
+        address,
+        geoFound: true,
+        geoPrecision: 'exact',
+        venueFromDb,
+        dateInferred,
+      });
+
+      return {
+        extracted: draft,
+        geo,
+        venueId,
+        address,
+        ...flags,
+      };
+    }
+  }
+
+  if (draft.isOnline) {
+    const flags = buildIncompleteAndInferred({
+      extracted: draft,
+      address: 'Evento online',
+      geoFound: false,
+      venueFromDb: false,
+      dateInferred,
+    });
+    return {
+      extracted: draft,
+      geo: geoToRow(
+        {
+          lat: -12.2575,
+          lng: -38.9668,
+          geoPrecision: 'pending',
+          citySlug: '',
+          location: { type: 'Point', coordinates: [-38.9668, -12.2575] },
+          resolvedAddress: 'Evento online',
+        },
+        false
+      ),
+      address: 'Evento online',
+      ...flags,
+    };
+  }
+
+  const geoPreview = buildFlyerIaGeoPreview({
+    suggestedAddress: draft.suggestedAddress,
+    venueName: draft.venueName,
+    neighborhood: draft.neighborhood,
+    city: draft.city || 'Feira de Santana',
+    state: draft.state || 'BA',
+  });
+
+  const extraInferred: string[] = [];
+  if (!address && geoPreview.resolvedAddress) {
+    address = geoPreview.resolvedAddress;
+    if (!draft.suggestedAddress) {
+      extraInferred.push('address');
+    }
+  }
+
+  const geoFound = geoPreview.lat != null && geoPreview.lng != null;
+
+  const flags = buildIncompleteAndInferred({
+    extracted: draft,
+    address,
+    geoFound,
+    geoPrecision: geoPreview.geoPrecision,
+    venueFromDb,
+    dateInferred,
+  });
+
+  return {
+    extracted: draft,
+    geo: geoToRow(geoPreview, geoFound),
+    venueId,
+    address,
+    incompleteFields: flags.incompleteFields,
+    inferredFields: [...new Set([...flags.inferredFields, ...extraInferred])],
+  };
+}

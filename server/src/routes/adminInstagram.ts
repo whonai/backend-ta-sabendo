@@ -454,6 +454,115 @@ router.post('/events/:id/reject', async (req, res) => {
 });
 
 /** Volta para fila de revisão (ex.: recusou ou publicou por engano). */
+/** Duplica evento existente para outras datas (recorrência semanal / cópia rápida). */
+router.post('/events/:id/duplicate-dates', async (req, res) => {
+  const raw = await EventModel.findOne({ id: req.params.id }).lean();
+  if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
+
+  const datesRaw = req.body?.dates;
+  const dates = Array.isArray(datesRaw)
+    ? datesRaw.map((d: unknown) => String(d).trim()).filter((d) => isValidYmd(d))
+    : [];
+  if (dates.length === 0) {
+    return res.status(400).json({ message: 'Envie dates[] com datas YYYY-MM-DD' });
+  }
+  if (dates.length > 12) {
+    return res.status(400).json({ message: 'Máximo de 12 datas por vez' });
+  }
+
+  const base = raw as Record<string, unknown>;
+  const created: ReturnType<typeof toAdminPendingEventListItem>[] = [];
+  const publishMode = req.body?.publishNow === true;
+
+  for (const dateYmd of dates) {
+    const schedule = ensureEventScheduleFields({
+      date: dateYmd,
+      dayLabel: dayLabelForEvent(dateYmd, new Date()),
+      startTime: String(base.startTime || '20:00'),
+      endTime: base.endTime as string | undefined,
+    });
+
+    const externalId = uuidv4();
+    const source = String(base.source || 'platform');
+    const idPrefix =
+      source === 'organizer' ? 'organizer' : source === 'flyer_ia' ? 'flyer_ia' : 'evt_dup';
+    const id = `${idPrefix}-${externalId}`;
+
+    const clone: Record<string, unknown> = {
+      ...base,
+      id,
+      externalId,
+      date: schedule.date,
+      dayLabel: schedule.dayLabel,
+      startTime: schedule.startTime,
+      endTime: schedule.endTime,
+      startDate: bahiaYmdHmToStartDate(schedule.date, schedule.startTime || '20:00'),
+      status: publishMode ? 'published' : 'pending',
+      duplicatedFromEventId: req.params.id,
+      updatedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      interestedCount: 0,
+      goingCount: 0,
+      currentAttendees: 0,
+      confirmationsCount: 0,
+      disputesCount: 0,
+      evidenceCount: 0,
+    };
+
+    delete clone.eventPushNotifiedAt;
+    delete clone.eventPushLastSent;
+    delete clone.eventPushLastSubscriptionCount;
+
+    const venueDoc = clone.venueId
+      ? ((await VenueModel.findOne({ id: String(clone.venueId) }).lean()) as Record<
+          string,
+          unknown
+        > | null)
+      : null;
+    ensureMunicipalityOnRecord(clone, venueDoc);
+
+    if (publishMode) {
+      const missing = listMissingEventPublishFields(clone);
+      if (missing.length > 0) {
+        return res.status(400).json({
+          code: 'event_publish_validation_failed',
+          message: formatMissingEventPublishMessage(missing),
+          missingFields: missing,
+        });
+      }
+      try {
+        const { doc: withGeo } = await ensureEventGeoOnPublish(clone);
+        Object.assign(clone, withGeo);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        return res.status(502).json({
+          code: 'duplicate_geocode_failed',
+          message: `Não foi possível geocodificar: ${message}`,
+        });
+      }
+    }
+
+    const normalized = normalizeEventPayload(clone, { preserveCuratorialStatus: false });
+    const dup = await findExactContentDuplicate({ candidate: normalized });
+    if (dup.isDuplicate) {
+      continue;
+    }
+
+    await EventModel.findOneAndUpdate({ id }, normalized, { upsert: true });
+    if (publishMode) {
+      notifyOnPublishTransition(String(base.status || ''), normalized);
+    }
+    created.push(toAdminPendingEventListItem(normalized));
+  }
+
+  invalidatePublicEventsListCache();
+  res.status(201).json({
+    created,
+    count: created.length,
+    publishNow: publishMode,
+  });
+});
+
 router.post('/events/:id/revert-to-pending', async (req, res) => {
   const raw = await EventModel.findOne({ id: req.params.id }).lean();
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });

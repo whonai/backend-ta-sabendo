@@ -2,22 +2,26 @@ import { Router } from 'express';
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
-import { toAppEvent } from '../mappers';
+import VenueModel from '../models/venue';
+import { toAdminPendingEventListItem } from '../mappers';
 import { extractFlyerEventsWithGemini } from '../services/eventExtractor/geminiFlyerFieldExtraction';
-import { buildFlyerIaGeoPreview, resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
+import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import {
   buildFlyerIaEventsCollectionDoc,
   flyerIaMongoUpsert,
   type FlyerIaPublishInput,
 } from '../services/events/flyerIaEventsCollectionDoc';
-import { notifyOnPublishTransition } from '../services/eventPublish';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { enrichPrintExtractedEvent } from '../services/events/printImportEnrichment';
+import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 
 const router = Router();
 
-const jsonLarge = express.json({ limit: '15mb' });
+const jsonLarge = express.json({ limit: '25mb' });
+const MAX_IMAGES_PER_BATCH = 12;
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
 type ExtractBody = {
   imageBase64?: string;
@@ -26,43 +30,50 @@ type ExtractBody = {
   externalLink?: string;
 };
 
-function parseImageFromBody(body: ExtractBody): { buffer: Buffer; mimeType?: string } {
-  const raw = (body.imageBase64 || '').trim();
+type BatchExtractBody = ExtractBody & {
+  images?: { imageBase64: string; mimeType?: string }[];
+};
+
+function parseImageFromRaw(rawInput: string, mimeTypeFallback?: string): {
+  buffer: Buffer;
+  mimeType?: string;
+} {
+  const raw = rawInput.trim();
   if (!raw) {
     throw new Error('Envie imageBase64 (data URL ou base64 puro)');
   }
 
   const dataUrl = raw.match(/^data:([^;]+);base64,(.+)$/i);
   if (dataUrl) {
-    const mimeType = dataUrl[1];
-    const b64 = dataUrl[2]!;
-    return { buffer: Buffer.from(b64, 'base64'), mimeType };
+    return { buffer: Buffer.from(dataUrl[2]!, 'base64'), mimeType: dataUrl[1] };
   }
 
-  return { buffer: Buffer.from(raw, 'base64'), mimeType: body.mimeType };
+  return { buffer: Buffer.from(raw, 'base64'), mimeType: mimeTypeFallback };
 }
 
-type FlyerIaExtractGeoJson =
-  | {
-      lat: number;
-      lng: number;
-      geoPrecision: string;
-      citySlug: string;
-      location: { type: 'Point'; coordinates: [number, number] };
-      resolvedAddress: string;
-      found: true;
-    }
-  | {
-      lat: null;
-      lng: null;
-      geoPrecision: null;
-      citySlug: null;
-      location: null;
-      resolvedAddress: string;
-      found: false;
-    };
+export type FlyerIaExtractGeoJson = {
+  lat: number | null;
+  lng: number | null;
+  geoPrecision: string | null;
+  citySlug: string | null;
+  location: { type: 'Point'; coordinates: [number, number] } | null;
+  resolvedAddress: string;
+  found: boolean;
+};
 
-function geoToJson(geo: Awaited<ReturnType<typeof resolveFlyerIaGeo>>): FlyerIaExtractGeoJson {
+function mapEnrichedGeoToJson(geo: Awaited<ReturnType<typeof enrichPrintExtractedEvent>>['geo']): FlyerIaExtractGeoJson {
+  const found = geo.found;
+  if (!found) {
+    return {
+      lat: null,
+      lng: null,
+      geoPrecision: null,
+      citySlug: null,
+      location: null,
+      resolvedAddress: geo.resolvedAddress,
+      found: false,
+    };
+  }
   return {
     lat: geo.lat,
     lng: geo.lng,
@@ -74,65 +85,188 @@ function geoToJson(geo: Awaited<ReturnType<typeof resolveFlyerIaGeo>>): FlyerIaE
   };
 }
 
+async function buildExtractRowsForImage(
+  buffer: Buffer,
+  mimeType: string | undefined,
+  caption: string | undefined,
+  externalLink: string
+) {
+  if (buffer.length < 64) {
+    throw new Error('Imagem inválida ou vazia');
+  }
+  if (buffer.length > MAX_IMAGE_BYTES) {
+    throw new Error('Imagem muito grande (máx. ~12 MB)');
+  }
+
+  const extractedList = await extractFlyerEventsWithGemini({
+    imageBuffer: buffer,
+    mimeType,
+    caption,
+  });
+
+  const events: {
+    extracted: (typeof extractedList)[0] & { externalLink: string };
+    geo: FlyerIaExtractGeoJson;
+    venueId?: string;
+    address: string;
+    incompleteFields: string[];
+    inferredFields: string[];
+  }[] = [];
+
+  for (const extracted of extractedList) {
+    const enriched = await enrichPrintExtractedEvent(extracted, {
+      dateInferred: !extracted.date,
+    });
+    events.push({
+      extracted: { ...enriched.extracted, externalLink },
+      geo: mapEnrichedGeoToJson(enriched.geo),
+      venueId: enriched.venueId,
+      address: enriched.address,
+      incompleteFields: enriched.incompleteFields,
+      inferredFields: enriched.inferredFields,
+    });
+  }
+
+  return events;
+}
+
+function formatFlyerExtractError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : 'Falha na extração do flyer';
+  const lower = raw.toLowerCase();
+  const message =
+    lower.includes('fetch failed') || lower.includes('falha de rede')
+      ? 'Não foi possível contactar o serviço de IA (rede). Aguarde ~1 minuto e tente de novo.'
+      : lower.includes('gemini não configurado')
+        ? raw
+        : raw.startsWith('flyer ia:')
+          ? raw.replace(/^flyer ia:\s*/i, '')
+          : raw;
+  const status =
+    lower.includes('http 429') ? 429 : lower.includes('gemini não configurado') ? 503 : 502;
+  return { status, message };
+}
+
+async function persistFlyerAsPending(
+  body: FlyerIaPublishInput & {
+    lat?: number | null;
+    lng?: number | null;
+    venueId?: string;
+    incompleteFields?: string[];
+    publishNow?: boolean;
+  }
+): Promise<Record<string, unknown>> {
+  const title = (body.title || '').trim();
+  if (title.length < 2) {
+    throw new Error('Título obrigatório');
+  }
+
+  let lat = body.lat;
+  let lng = body.lng;
+  let geoPrecision = body.geoPrecision;
+  let address = body.address?.trim();
+
+  const confidentPin =
+    body.geoPrecision === 'exact' ||
+    body.geoPrecision === 'approximate' ||
+    body.geoPrecision === 'neighborhood';
+
+  const needsGeo =
+    !body.isOnline &&
+    (!confidentPin ||
+      lat == null ||
+      lng == null ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng));
+
+  if (needsGeo) {
+    const geo = await resolveFlyerIaGeo({
+      suggestedAddress: body.suggestedAddress,
+      venueName: body.venueName,
+      neighborhood: body.neighborhood,
+      city: body.city,
+      state: body.state,
+    });
+    lat = geo.lat;
+    lng = geo.lng;
+    geoPrecision = geo.geoPrecision;
+    if (!address) address = geo.resolvedAddress;
+  }
+
+  if (body.venueId) {
+    const venue = await VenueModel.findOne({ id: body.venueId }).lean();
+    if (venue) {
+      const v = venue as Record<string, unknown>;
+      if (!address) address = String(v.address || '');
+      if (!body.neighborhood) body.neighborhood = String(v.neighborhood || '');
+      const coords = v.coordinates as { lat?: number; lng?: number } | undefined;
+      if (
+        coords &&
+        Number.isFinite(coords.lat) &&
+        Number.isFinite(coords.lng) &&
+        (lat == null || lng == null)
+      ) {
+        lat = coords.lat;
+        lng = coords.lng;
+        geoPrecision = geoPrecision || 'exact';
+      }
+    }
+  }
+
+  const externalId = uuidv4();
+  const doc = buildFlyerIaEventsCollectionDoc(
+    {
+      ...body,
+      title,
+      lat: lat ?? null,
+      lng: lng ?? null,
+      geoPrecision,
+      address,
+      status: body.publishNow ? 'published' : 'pending',
+      source: body.source || 'flyer_ia',
+    },
+    externalId
+  );
+
+  const venueDoc = body.venueId
+    ? ((await VenueModel.findOne({ id: body.venueId }).lean()) as Record<string, unknown> | null)
+    : null;
+  ensureMunicipalityOnRecord(doc, venueDoc);
+
+  const dup = await findExactContentDuplicate({ candidate: doc });
+  if (dup.isDuplicate) {
+    const err = new Error('Já existe evento com o mesmo conteúdo publicado ou na fila.');
+    (err as Error & { code?: string; existingEventId?: string }).code = 'duplicate_event_publish';
+    (err as Error & { existingEventId?: string }).existingEventId = dup.existingEventId;
+    throw err;
+  }
+
+  const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
+  if (!body.publishNow) {
+    normalized.status = 'pending';
+  }
+  const upsert = flyerIaMongoUpsert(normalized);
+  await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
+  invalidatePublicEventsListCache();
+  const saved = await EventModel.findOne({ id: doc.id }).lean();
+  return (saved || normalized) as Record<string, unknown>;
+}
+
 router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
   try {
     const body = req.body as ExtractBody;
-    const { buffer, mimeType } = parseImageFromBody(body);
-    if (buffer.length < 64) {
-      return res.status(400).json({ message: 'Imagem inválida ou vazia' });
-    }
-    if (buffer.length > 12 * 1024 * 1024) {
-      return res.status(400).json({ message: 'Imagem muito grande (máx. ~12 MB)' });
-    }
-
+    const { buffer, mimeType } = parseImageFromRaw(body.imageBase64 || '', body.mimeType);
     const captionParts = [(body.caption || '').trim()];
     if (body.externalLink?.trim()) {
       captionParts.push(`Link informado: ${body.externalLink.trim()}`);
     }
-    const caption = captionParts.filter(Boolean).join('\n');
+    const caption = captionParts.filter(Boolean).join('\n') || undefined;
     const externalLink = body.externalLink?.trim() || '';
 
-    const extractedList = await extractFlyerEventsWithGemini({
-      imageBuffer: buffer,
-      mimeType,
-      caption: caption || undefined,
-    });
-
-    const events: {
-      extracted: (typeof extractedList)[0] & { externalLink: string };
-      geo: FlyerIaExtractGeoJson;
-    }[] = [];
-
-    for (const extracted of extractedList) {
-      let geoPayload: FlyerIaExtractGeoJson;
-      if (extracted.isOnline) {
-        geoPayload = {
-          lat: null,
-          lng: null,
-          geoPrecision: null,
-          citySlug: null,
-          location: null,
-          resolvedAddress: 'Evento online',
-          found: false,
-        };
-      } else {
-        const geo = buildFlyerIaGeoPreview({
-          suggestedAddress: extracted.suggestedAddress,
-          venueName: extracted.venueName,
-          neighborhood: extracted.neighborhood,
-          city: extracted.city,
-          state: extracted.state,
-        });
-        geoPayload = geoToJson(geo);
-      }
-
-      events.push({
-        extracted: { ...extracted, externalLink },
-        geo: geoPayload,
-      });
+    const events = await buildExtractRowsForImage(buffer, mimeType, caption, externalLink);
+    const first = events[0];
+    if (!first) {
+      return res.status(422).json({ message: 'Nenhum evento identificado na imagem' });
     }
-
-    const first = events[0]!;
 
     res.json({
       events,
@@ -140,99 +274,121 @@ router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
       geo: first.geo,
     });
   } catch (err: unknown) {
-    const raw = err instanceof Error ? err.message : 'Falha na extração do flyer';
-    const lower = raw.toLowerCase();
-    const message =
-      lower.includes('fetch failed') || lower.includes('falha de rede')
-        ? 'Não foi possível contactar o serviço de IA (rede). Aguarde ~1 minuto e tente de novo.'
-        : lower.includes('gemini não configurado')
-          ? raw
-          : raw.startsWith('flyer ia:')
-            ? raw.replace(/^flyer ia:\s*/i, '')
-            : raw;
-    const status =
-      lower.includes('http 429') ? 429 : lower.includes('gemini não configurado') ? 503 : 502;
+    if (err instanceof Error && err.message.includes('muito grande')) {
+      return res.status(400).json({ message: err.message });
+    }
+    const { status, message } = formatFlyerExtractError(err);
     res.status(status).json({ message, code: 'flyer_extract_failed' });
   }
 });
 
-router.post('/events/publish-flyer', async (req, res) => {
+router.post('/events/extract-from-images', jsonLarge, async (req, res) => {
   try {
-    const body = req.body as FlyerIaPublishInput & { lat?: number; lng?: number };
-    const title = (body.title || '').trim();
-    if (title.length < 2) {
-      return res.status(400).json({ message: 'Título obrigatório' });
+    const body = req.body as BatchExtractBody;
+    const externalLink = body.externalLink?.trim() || '';
+    const captionParts = [(body.caption || '').trim()];
+    if (externalLink) captionParts.push(`Link informado: ${externalLink}`);
+    const caption = captionParts.filter(Boolean).join('\n') || undefined;
+
+    const images: { buffer: Buffer; mimeType?: string }[] = [];
+    if (Array.isArray(body.images) && body.images.length > 0) {
+      for (const item of body.images.slice(0, MAX_IMAGES_PER_BATCH)) {
+        images.push(parseImageFromRaw(item.imageBase64, item.mimeType));
+      }
+    } else if (body.imageBase64?.trim()) {
+      images.push(parseImageFromRaw(body.imageBase64, body.mimeType));
+    } else {
+      return res.status(400).json({ message: 'Envie images[] ou imageBase64' });
     }
 
-    let lat = body.lat;
-    let lng = body.lng;
-    let geoPrecision = body.geoPrecision;
-    let address = body.address?.trim();
+    const batches: {
+      imageIndex: number;
+      events: Awaited<ReturnType<typeof buildExtractRowsForImage>>;
+    }[] = [];
 
-    const confidentPin =
-      body.geoPrecision === 'exact' ||
-      body.geoPrecision === 'approximate' ||
-      body.geoPrecision === 'neighborhood';
-
-    const needsGeo =
-      !body.isOnline &&
-      (!confidentPin ||
-        lat == null ||
-        lng == null ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng));
-
-    if (needsGeo) {
-      const geo = await resolveFlyerIaGeo({
-        suggestedAddress: body.suggestedAddress,
-        venueName: body.venueName,
-        neighborhood: body.neighborhood,
-        city: body.city,
-        state: body.state,
-      });
-      lat = geo.lat;
-      lng = geo.lng;
-      geoPrecision = geo.geoPrecision;
-      if (!address) address = geo.resolvedAddress;
+    for (let i = 0; i < images.length; i += 1) {
+      const img = images[i]!;
+      const events = await buildExtractRowsForImage(
+        img.buffer,
+        img.mimeType,
+        caption,
+        externalLink
+      );
+      batches.push({ imageIndex: i, events });
     }
 
-    const externalId = uuidv4();
-    const doc = buildFlyerIaEventsCollectionDoc(
-      {
-        ...body,
-        title,
-        lat: lat ?? null,
-        lng: lng ?? null,
-        geoPrecision,
-        address,
-      },
-      externalId
-    );
-
-    const dup = await findExactContentDuplicate({ candidate: doc });
-    if (dup.isDuplicate) {
-      return res.status(409).json({
-        code: 'duplicate_event_publish',
-        message: 'Já existe evento com o mesmo conteúdo publicado ou na fila.',
-        existingEventId: dup.existingEventId,
-      });
-    }
-
-    doc.status = 'published';
-    const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
-    const upsert = flyerIaMongoUpsert(normalized);
-    await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
-    invalidatePublicEventsListCache();
-    const saved = await EventModel.findOne({ id: doc.id }).lean();
-    notifyOnPublishTransition(undefined, saved as Record<string, unknown>);
-
-    res.status(201).json({
-      ...toAppEvent((saved || doc) as Record<string, unknown>),
-      status: 'published',
+    const flat = batches.flatMap((b) => b.events);
+    const first = flat[0];
+    res.json({
+      batches,
+      events: flat,
+      extracted: first?.extracted,
+      geo: first?.geo,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Falha ao publicar flyer';
-    res.status(500).json({ message, code: 'flyer_publish_failed' });
+    if (err instanceof Error && (err.message.includes('muito grande') || err.message.includes('inválida'))) {
+      return res.status(400).json({ message: err.message });
+    }
+    const { status, message } = formatFlyerExtractError(err);
+    res.status(status).json({ message, code: 'flyer_extract_failed' });
+  }
+});
+
+router.post('/events/publish-flyer', jsonLarge, async (req, res) => {
+  try {
+    const body = req.body as FlyerIaPublishInput & {
+      lat?: number | null;
+      lng?: number | null;
+      venueId?: string;
+      incompleteFields?: string[];
+    };
+    const saved = await persistFlyerAsPending({ ...body, publishNow: false });
+    res.status(201).json(toAdminPendingEventListItem(saved));
+  } catch (err: unknown) {
+    const code = (err as Error & { code?: string }).code;
+    if (code === 'duplicate_event_publish') {
+      return res.status(409).json({
+        code,
+        message: err instanceof Error ? err.message : 'Duplicado',
+        existingEventId: (err as Error & { existingEventId?: string }).existingEventId,
+      });
+    }
+    const message = err instanceof Error ? err.message : 'Falha ao salvar na fila';
+    res.status(500).json({ message, code: 'flyer_pending_failed' });
+  }
+});
+
+router.post('/events/publish-flyer-batch', jsonLarge, async (req, res) => {
+  try {
+    const raw = req.body?.events;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return res.status(400).json({ message: 'Envie events[] com ao menos um item' });
+    }
+    if (raw.length > 80) {
+      return res.status(400).json({ message: 'Máximo de 80 eventos por lote' });
+    }
+
+    const saved: ReturnType<typeof toAdminPendingEventListItem>[] = [];
+    for (const item of raw) {
+      const row = await persistFlyerAsPending({
+        ...(item as FlyerIaPublishInput & { lat?: number | null; lng?: number | null }),
+        publishNow: false,
+      });
+      saved.push(toAdminPendingEventListItem(row));
+    }
+
+    res.status(201).json({ items: saved, count: saved.length });
+  } catch (err: unknown) {
+    const code = (err as Error & { code?: string }).code;
+    if (code === 'duplicate_event_publish') {
+      return res.status(409).json({
+        code,
+        message: err instanceof Error ? err.message : 'Duplicado',
+        existingEventId: (err as Error & { existingEventId?: string }).existingEventId,
+      });
+    }
+    const message = err instanceof Error ? err.message : 'Falha ao salvar lote';
+    res.status(500).json({ message, code: 'flyer_pending_batch_failed' });
   }
 });
 

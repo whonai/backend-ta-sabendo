@@ -317,7 +317,7 @@ export function toAdminPendingEventListItem(
     externalLink: raw.externalLink as string | undefined,
     artist: (raw.artist as string | undefined) || undefined,
     artists: normalizeEventArtistsFromDocument(raw),
-    source: raw.source as 'instagram' | undefined,
+    source: raw.source as string | undefined,
     origin: raw.origin as string | undefined,
     sourceInstagramUsername: raw.sourceInstagramUsername as string | undefined,
     municipalityIbgeId: raw.municipalityIbgeId as string | undefined,

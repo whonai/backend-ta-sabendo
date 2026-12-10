@@ -32,6 +32,11 @@ import {
   listLiveConfirmationCandidates,
   parseLiveConfirmationCandidatesQuery,
 } from '../services/events/liveConfirmationCandidates';
+import { buildFlyerIaEventsCollectionDoc, flyerIaMongoUpsert } from '../services/events/flyerIaEventsCollectionDoc';
+import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
+import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
+import { isValidYmd, normalizeHm } from '../utils/eventSchedule';
+import { isAcceptableEventImageUrl } from '../utils/eventImageUrl';
 
 const router = Router();
 
@@ -104,6 +109,139 @@ router.get('/', async (req, res) => {
   const payload = { events, scope, page, limit, total, totalPages };
   setPublicEventsListCache(cacheKey, payload);
   res.json(payload);
+});
+
+/** Divulgação gratuita por organizadores — entra na fila admin (pending), nunca no mapa direto. */
+router.post('/submit-for-review', async (req, res) => {
+  try {
+    const body = req.body as {
+      title?: string;
+      description?: string;
+      date?: string;
+      startTime?: string;
+      venueName?: string;
+      address?: string;
+      neighborhood?: string;
+      city?: string;
+      state?: string;
+      category?: string;
+      imageUrl?: string;
+      organizerContact?: string;
+      price?: string;
+      isFree?: boolean;
+    };
+
+    const title = (body.title || '').trim();
+    if (title.length < 2) {
+      return res.status(400).json({ message: 'Informe o título do evento' });
+    }
+    const date = (body.date || '').trim();
+    if (!isValidYmd(date)) {
+      return res.status(400).json({ message: 'Informe a data no formato AAAA-MM-DD' });
+    }
+    const startTime = normalizeHm((body.startTime || '20:00').trim());
+    const venueName = (body.venueName || '').trim();
+    if (venueName.length < 2) {
+      return res.status(400).json({ message: 'Informe o nome do local' });
+    }
+    const imageUrl = (body.imageUrl || '').trim();
+    if (!isAcceptableEventImageUrl(imageUrl, { source: 'organizer' })) {
+      return res.status(400).json({ message: 'Envie uma imagem do banner do evento' });
+    }
+    const organizerContact = (body.organizerContact || '').trim();
+    if (organizerContact.length < 3) {
+      return res.status(400).json({ message: 'Informe Instagram ou contato do organizador' });
+    }
+
+    const categoryDraft: Record<string, unknown> = {
+      category: body.category || 'shows',
+      title,
+    };
+    classifyAndNormalizeEventCategory(categoryDraft);
+    const category = String(categoryDraft.category || 'shows');
+
+    const city = (body.city || 'Feira de Santana').trim();
+    const state = (body.state || 'BA').trim().toUpperCase().slice(0, 2);
+    let address = (body.address || '').trim();
+    let lat: number | null = null;
+    let lng: number | null = null;
+    let geoPrecision: 'exact' | 'approximate' | 'neighborhood' | 'city_center' | 'pending' | undefined;
+
+    const geo = await resolveFlyerIaGeo({
+      suggestedAddress: address,
+      venueName,
+      neighborhood: body.neighborhood,
+      city,
+      state,
+    });
+    lat = geo.lat;
+    lng = geo.lng;
+    geoPrecision = geo.geoPrecision;
+    if (!address) address = geo.resolvedAddress;
+
+    const incompleteFields: string[] = [];
+    if (address.length < 4) incompleteFields.push('address');
+    if (!body.neighborhood?.trim()) incompleteFields.push('neighborhood');
+
+    const descriptionParts = [(body.description || '').trim()];
+    descriptionParts.push(`Contato organizador: ${organizerContact}`);
+    const description = descriptionParts.filter(Boolean).join('\n\n');
+
+    const externalId = uuidv4();
+    const doc = buildFlyerIaEventsCollectionDoc(
+      {
+        title,
+        description,
+        category,
+        date,
+        startTime,
+        venueName,
+        neighborhood: body.neighborhood,
+        city,
+        state,
+        address,
+        price: body.price || (body.isFree ? 'Gratuito' : ''),
+        isFree: body.isFree ?? /^gr[aá]tis$/i.test(body.price || ''),
+        lat,
+        lng,
+        geoPrecision,
+        imageUrl,
+        externalLink: organizerContact.startsWith('http') ? organizerContact : undefined,
+        status: 'pending',
+        source: 'organizer',
+        organizerContact,
+        incompleteFields,
+      },
+      externalId
+    );
+    doc.origin = 'user';
+
+    const dup = await findExactContentDuplicate({ candidate: doc });
+    if (dup.isDuplicate) {
+      return res.status(409).json({
+        code: 'duplicate_event_submit',
+        message: 'Já existe um evento parecido na fila ou no mapa.',
+        existingEventId: dup.existingEventId,
+      });
+    }
+
+    ensureMunicipalityOnRecord(doc);
+    const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
+    normalized.status = 'pending';
+    const upsert = flyerIaMongoUpsert(normalized);
+    await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
+    invalidatePublicEventsListCache();
+
+    res.status(201).json({
+      success: true,
+      id: String(doc.id),
+      status: 'pending',
+      message: 'Recebemos seu evento! Nossa equipe revisa antes de publicar no mapa.',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Erro ao enviar evento';
+    res.status(500).json({ message });
+  }
 });
 
 router.get('/:id', async (req, res) => {

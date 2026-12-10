@@ -1,8 +1,4 @@
-import {
-  dayDiffYmd,
-  isValidYmd,
-  normalizeHm,
-} from '../../utils/eventSchedule';
+import { dayDiffYmd, isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 
@@ -130,6 +126,17 @@ export function coerceCaptureEventsPayload(
   data: Record<string, unknown>,
   referenceYmd: string
 ): GeminiFlyerExtractedFields[] {
+  const eventsRaw = data.events;
+  if (Array.isArray(eventsRaw) && eventsRaw.length > 0) {
+    return eventsRaw.map((item) => {
+      const row = item as Record<string, unknown>;
+      if (row.atracao != null || row.titulo_evento != null) {
+        return mapCaptureEventToFlyerFields(row, referenceYmd);
+      }
+      return mapLegacyEnglishFlyerItem(row);
+    });
+  }
+
   const eventosRaw = data.eventos;
   if (Array.isArray(eventosRaw) && eventosRaw.length > 0) {
     return eventosRaw.map((item) =>
@@ -137,4 +144,37 @@ export function coerceCaptureEventsPayload(
     );
   }
   throw new Error('Flyer IA: nenhum evento identificado na imagem');
+}
+
+function mapLegacyEnglishFlyerItem(data: Record<string, unknown>): GeminiFlyerExtractedFields {
+  const titulo = nullIfBlank(data.title);
+  const atracao = nullIfBlank(data.artist) || titulo;
+  const title = buildTitle(titulo, atracao);
+  if (title.length < 2) {
+    throw new Error('Flyer IA: título não identificado na imagem');
+  }
+  const date = String(data.date || '').trim();
+  const gratuito = Boolean(data.isFree);
+  const localNome = nullIfBlank(data.venueName);
+  const bairro = nullIfBlank(data.neighborhood);
+  const logradouro = nullIfBlank(data.address) || nullIfBlank(data.suggestedAddress);
+  const city = nullIfBlank(data.city);
+  const state = nullIfBlank(data.state).toUpperCase().slice(0, 2);
+  const physical = hasPhysicalVenueHint(localNome, bairro, logradouro);
+  const isOnline = Boolean(data.isOnline) && !physical;
+  return {
+    title,
+    artists: buildArtists(atracao, ''),
+    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), { title }),
+    date: isValidYmd(date) ? date : '',
+    startTime: normalizeHm(String(data.startTime || '20:00')),
+    venueName: localNome || (isOnline ? 'Online' : 'Local a confirmar'),
+    neighborhood: bairro,
+    city: city || 'Feira de Santana',
+    state: state || 'BA',
+    suggestedAddress: buildSuggestedAddress(logradouro, ''),
+    isOnline,
+    price: gratuito ? 'Gratuito' : String(data.price || ''),
+    isFree: gratuito,
+  };
 }

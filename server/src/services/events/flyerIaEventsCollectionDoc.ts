@@ -11,11 +11,13 @@ import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtis
 
 export type FlyerIaPublishInput = {
   title: string;
+  description?: string;
   artists?: string[];
   category: string;
   date: string;
   startTime: string;
   venueName: string;
+  venueId?: string;
   neighborhood?: string;
   city: string;
   state: string;
@@ -29,6 +31,10 @@ export type FlyerIaPublishInput = {
   geoPrecision?: GeoPrecision;
   imageUrl?: string;
   externalLink?: string;
+  status?: 'pending' | 'published';
+  incompleteFields?: string[];
+  source?: string;
+  organizerContact?: string;
 };
 
 export function buildFlyerIaEventsCollectionDoc(
@@ -36,7 +42,9 @@ export function buildFlyerIaEventsCollectionDoc(
   externalId?: string
 ): Record<string, unknown> {
   const ext = (externalId || uuidv4()).trim();
-  const id = `flyer_ia-${ext}`;
+  const sourceKey = (input.source || 'flyer_ia').trim() || 'flyer_ia';
+  const idPrefix = sourceKey === 'organizer' ? 'organizer' : 'flyer_ia';
+  const id = `${idPrefix}-${ext}`;
   const nowIso = new Date().toISOString();
 
   const dateYmd = isValidYmd(input.date) ? input.date : formatFallbackDate();
@@ -61,13 +69,17 @@ export function buildFlyerIaEventsCollectionDoc(
   return {
     id,
     externalId: ext,
-    source: 'flyer_ia',
+    source: sourceKey,
     title: input.title.trim(),
+    ...(input.description?.trim() ? { description: input.description.trim() } : {}),
     ...(artists ? { artists } : {}),
     category: input.category.trim() || 'shows',
+    date: dateYmd,
+    startTime,
     startDate,
     expiresAt,
     venueName: input.venueName.trim() || 'Local a confirmar',
+    ...(input.venueId?.trim() ? { venueId: input.venueId.trim() } : {}),
     ...(input.address?.trim()
       ? { address: input.address.trim() }
       : input.suggestedAddress?.trim()
@@ -87,7 +99,11 @@ export function buildFlyerIaEventsCollectionDoc(
     isFree,
     ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),
     externalLink: (input.externalLink || '').trim() || 'https://tarolando.app',
-    status: 'published',
+    status: input.status === 'published' ? 'published' : 'pending',
+    ...(input.incompleteFields?.length ? { incompleteFields: input.incompleteFields } : {}),
+    ...(input.organizerContact?.trim()
+      ? { organizerContact: input.organizerContact.trim() }
+      : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
   };

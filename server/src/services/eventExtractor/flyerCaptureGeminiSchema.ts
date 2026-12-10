@@ -38,13 +38,17 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
 export const FLYER_CAPTURE_RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
+    events: {
+      type: 'array',
+      items: FLYER_CAPTURE_EVENT_SCHEMA,
+      minItems: 1,
+    },
     eventos: {
       type: 'array',
       items: FLYER_CAPTURE_EVENT_SCHEMA,
       minItems: 1,
     },
   },
-  required: ['eventos'],
 } as const;
 
 export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
@@ -72,6 +76,6 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '7. "atracao": artista, banda ou nome da apresentação na linha da programação.',
     '8. TEXTO PARA O APP (quando houver título composto): use Title Case em português, não CAIXA ALTA; preserve siglas (DJ, MPB, SESC). Não repita data/hora no título — use os campos estruturados.',
     '',
-    'Retorne estritamente JSON com a chave "eventos" (array).',
+    'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
   ].join('\n');
 }

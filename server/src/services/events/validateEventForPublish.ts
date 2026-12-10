@@ -1,5 +1,6 @@
 import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
 import { isValidYmd } from '../../utils/eventSchedule';
+import { isAcceptableEventImageUrl } from '../../utils/eventImageUrl';
 
 /** Chaves estáveis usadas na API (`missingFields`) e no admin. */
 export const EVENT_PUBLISH_REQUIRED_FIELD_KEYS = [
@@ -83,7 +84,7 @@ export function listMissingEventPublishFields(
   }
 
   const imageUrl = String(row.imageUrl || '').trim();
-  if (imageUrl.length < 12 || !/^https?:\/\//i.test(imageUrl)) {
+  if (!isAcceptableEventImageUrl(imageUrl, row)) {
     missing.push('imageUrl');
   }
 

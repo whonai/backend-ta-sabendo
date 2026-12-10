@@ -146,7 +146,7 @@ export type AdminPendingEventListItem = {
   externalLink?: string;
   artist?: string;
   artists?: string[];
-  source?: 'instagram';
+  source?: string;
   origin?: string;
   sourceInstagramUsername?: string;
   municipalityIbgeId?: string;
