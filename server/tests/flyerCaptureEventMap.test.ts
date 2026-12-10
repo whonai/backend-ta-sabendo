@@ -20,15 +20,16 @@ describe('mapCaptureEventToFlyerFields', () => {
       '2026-12-05'
     );
 
-    expect(mapped.title).toBe('Feira Baiana da Agricultura Familiar');
-    expect(mapped.artists).toEqual(['Adelmario Coelho (Palco Arena)']);
-    expect(mapped.date).toBe('2026-12-06');
-    expect(mapped.startTime).toBe('20:00');
-    expect(mapped.venueName).toBe('Parque Costa Azul');
-    expect(mapped.city).toBe('Salvador');
-    expect(mapped.state).toBe('BA');
-    expect(mapped.isFree).toBe(true);
-    expect(mapped.isOnline).toBe(false);
+    expect(mapped).not.toBeNull();
+    expect(mapped!.title).toBe('Feira Baiana da Agricultura Familiar');
+    expect(mapped!.artists).toEqual(['Adelmario Coelho (Palco Arena)']);
+    expect(mapped!.date).toBe('2026-12-06');
+    expect(mapped!.startTime).toBe('20:00');
+    expect(mapped!.venueName).toBe('Parque Costa Azul');
+    expect(mapped!.city).toBe('Salvador');
+    expect(mapped!.state).toBe('BA');
+    expect(mapped!.isFree).toBe(true);
+    expect(mapped!.isOnline).toBe(false);
   });
 
   it('usa atração como título quando titulo_evento for null', () => {
@@ -50,8 +51,9 @@ describe('mapCaptureEventToFlyerFields', () => {
       '2026-12-01'
     );
 
-    expect(mapped.title).toBe('Show de Forró');
-    expect(mapped.startTime).toBe('20:00');
-    expect(mapped.isOnline).toBe(true);
+    expect(mapped).not.toBeNull();
+    expect(mapped!.title).toBe('Show de Forró');
+    expect(mapped!.startTime).toBe('20:00');
+    expect(mapped!.isOnline).toBe(true);
   });
 });

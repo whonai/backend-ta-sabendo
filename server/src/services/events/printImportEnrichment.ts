@@ -29,9 +29,15 @@ function buildIncompleteAndInferred(input: {
   venueFromDb: boolean;
   dateInferred: boolean;
   dateInPast: boolean;
+  titleInferred: boolean;
 }): { incompleteFields: string[]; inferredFields: string[] } {
   const incomplete: string[] = [];
   const inferred: string[] = [];
+
+  if (input.titleInferred) {
+    incomplete.push('title');
+    inferred.push('title');
+  }
 
   if (!isValidYmd(input.extracted.date)) {
     incomplete.push('date');
@@ -85,6 +91,7 @@ export async function enrichPrintExtractedEvent(
   let draft = { ...extracted };
   const dateInferred = Boolean(options?.dateInferred ?? extracted.dateInferred);
   const dateInPast = Boolean(options?.dateInPast ?? extracted.dateInPast);
+  const titleInferred = Boolean(extracted.titleInferred);
 
   const feiraHints = applyFeiraKnownVenueHints({
     venueName: draft.venueName,
@@ -130,6 +137,7 @@ export async function enrichPrintExtractedEvent(
         venueFromDb,
         dateInferred,
         dateInPast,
+        titleInferred,
       });
 
       return {
@@ -150,6 +158,7 @@ export async function enrichPrintExtractedEvent(
       venueFromDb: false,
       dateInferred,
       dateInPast,
+      titleInferred,
     });
     return {
       extracted: draft,
@@ -195,6 +204,7 @@ export async function enrichPrintExtractedEvent(
     venueFromDb,
     dateInferred,
     dateInPast,
+    titleInferred,
   });
 
   return {

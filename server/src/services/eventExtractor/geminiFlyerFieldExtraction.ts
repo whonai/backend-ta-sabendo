@@ -15,6 +15,7 @@ import {
   isFlyerGeminiJsonParseFailure,
   parseFlyerGeminiJsonPayload,
 } from './flyerGeminiJsonParse';
+import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
@@ -40,16 +41,28 @@ function hasPhysicalVenueHint(data: Record<string, unknown>): boolean {
   return false;
 }
 
-export function coerceFlyerEventItem(data: Record<string, unknown>): GeminiFlyerExtractedFields {
-  const title = String(data.title || '').trim();
-  if (title.length < 2) {
-    throw new Error('Flyer IA: título não identificado na imagem');
-  }
-
+export function coerceFlyerEventItem(
+  data: Record<string, unknown>,
+  options?: { captionHint?: string }
+): GeminiFlyerExtractedFields | null {
   const artistsRaw = data.artists;
   const artists = Array.isArray(artistsRaw)
     ? artistsRaw.map((a) => String(a).trim()).filter((a) => a.length > 0)
     : [];
+  const firstArtist = artists[0] ?? '';
+
+  const titleResolved = resolveFlyerDisplayTitle({
+    tituloEvento: data.title != null ? String(data.title) : null,
+    atracao: firstArtist,
+    localNome: data.venueName != null ? String(data.venueName) : null,
+    dataDiaMes: isValidYmd(String(data.date || '').trim()) ? String(data.date) : null,
+    horarioInicio: data.startTime != null ? String(data.startTime) : null,
+    captionHint: options?.captionHint,
+  });
+  if (titleResolved.title.length < 2) {
+    return null;
+  }
+  const title = titleResolved.title;
 
   let date = String(data.date || '').trim();
   if (!isValidYmd(date)) {
@@ -90,26 +103,50 @@ export function coerceFlyerEventItem(data: Record<string, unknown>): GeminiFlyer
     isOnline,
     price: isFree ? 'Gratuito' : price || '',
     isFree,
+    ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
   };
+}
+
+function collectCoercedEvents(
+  rows: Array<GeminiFlyerExtractedFields | null>
+): GeminiFlyerExtractedFields[] {
+  const events = rows.filter((row): row is GeminiFlyerExtractedFields => row != null);
+  if (events.length === 0) {
+    throw new Error('Flyer IA: nenhum evento identificado na imagem');
+  }
+  return events;
 }
 
 function coerceFlyerEventsPayload(
   data: Record<string, unknown>,
-  referenceYmd: string
+  referenceYmd: string,
+  captionHint?: string
 ): GeminiFlyerExtractedFields[] {
   if (Array.isArray(data.eventos) && data.eventos.length > 0) {
-    return coerceCaptureEventsPayload(data, referenceYmd);
+    return coerceCaptureEventsPayload(data, referenceYmd, { captionHint });
   }
 
   const eventsRaw = data.events;
   if (Array.isArray(eventsRaw) && eventsRaw.length > 0) {
-    return eventsRaw.map((item) =>
-      coerceFlyerEventItem(item as Record<string, unknown>)
+    const hasCaptureShape = eventsRaw.some((item) => {
+      const row = item as Record<string, unknown>;
+      return row.atracao != null || row.titulo_evento != null;
+    });
+    if (hasCaptureShape) {
+      return coerceCaptureEventsPayload(data, referenceYmd, { captionHint });
+    }
+    return collectCoercedEvents(
+      eventsRaw.map((item) =>
+        coerceFlyerEventItem(item as Record<string, unknown>, { captionHint })
+      )
     );
   }
   // Compat: resposta antiga em objeto único
-  if (data.title) {
-    return [coerceFlyerEventItem(data)];
+  if (data.title != null || data.venueName != null || data.date != null) {
+    const single = coerceFlyerEventItem(data, { captionHint });
+    if (single) {
+      return [single];
+    }
   }
   throw new Error('Flyer IA: nenhum evento identificado na imagem');
 }
@@ -150,8 +187,12 @@ async function requestFlyerGeminiJson(input: {
   return raw;
 }
 
-function coerceFromGeminiRaw(raw: string, referenceYmd: string): GeminiFlyerExtractedFields[] {
-  return coerceFlyerEventsPayload(parseFlyerGeminiJsonPayload(raw), referenceYmd);
+function coerceFromGeminiRaw(
+  raw: string,
+  referenceYmd: string,
+  captionHint?: string
+): GeminiFlyerExtractedFields[] {
+  return coerceFlyerEventsPayload(parseFlyerGeminiJsonPayload(raw), referenceYmd, captionHint);
 }
 
 export async function extractFlyerEventsWithGemini(input: {
@@ -161,6 +202,7 @@ export async function extractFlyerEventsWithGemini(input: {
 }): Promise<GeminiFlyerExtractedFields[]> {
   const todayYmd = formatYmdInBahia(new Date());
   const { mimeType, base64 } = await bufferAsGeminiInlinePart(input.imageBuffer, input.mimeType);
+  const captionHint = (input.caption || '').trim() || undefined;
 
   const visionInput = {
     mimeType,
@@ -172,7 +214,7 @@ export async function extractFlyerEventsWithGemini(input: {
   let lastParseError: unknown;
   try {
     const raw = await requestFlyerGeminiJson(visionInput);
-    return coerceFromGeminiRaw(raw, todayYmd);
+    return coerceFromGeminiRaw(raw, todayYmd, captionHint);
   } catch (err: unknown) {
     lastParseError = err;
     if (!isFlyerGeminiJsonParseFailure(err)) {
@@ -185,7 +227,7 @@ export async function extractFlyerEventsWithGemini(input: {
     promptSuffix: FLYER_JSON_RETRY_PROMPT_SUFFIX,
   });
   try {
-    return coerceFromGeminiRaw(rawRetry, todayYmd);
+    return coerceFromGeminiRaw(rawRetry, todayYmd, captionHint);
   } catch (retryErr: unknown) {
     if (isFlyerGeminiJsonParseFailure(retryErr) || isFlyerGeminiJsonParseFailure(lastParseError)) {
       throw new Error(

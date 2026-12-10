@@ -16,4 +16,6 @@ export type GeminiFlyerExtractedFields = {
   dateInferred?: boolean;
   /** Data calculada já passou — não publicar sem revisão. */
   dateInPast?: boolean;
+  /** Título montado por heurística (grade/agenda densa) — revisar na fila. */
+  titleInferred?: boolean;
 };

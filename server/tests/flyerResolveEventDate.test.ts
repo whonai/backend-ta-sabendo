@@ -89,7 +89,8 @@ describe('mapCaptureEventToFlyerFields weekday', () => {
       },
       '2026-12-10'
     );
-    expect(mapped.date).toBe('2026-12-11');
-    expect(mapped.dateInferred).toBe(true);
+    expect(mapped).not.toBeNull();
+    expect(mapped!.date).toBe('2026-12-11');
+    expect(mapped!.dateInferred).toBe(true);
   });
 });

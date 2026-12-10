@@ -114,9 +114,9 @@ describe('coerceFlyerEventItem com payload legado em inglês', () => {
         ],
       })
     );
-    const rows = (payload.events as Record<string, unknown>[]).map((item) =>
-      coerceFlyerEventItem(item)
-    );
+    const rows = (payload.events as Record<string, unknown>[])
+      .map((item) => coerceFlyerEventItem(item))
+      .filter((row): row is NonNullable<typeof row> => row != null);
     expect(rows).toHaveLength(2);
     expect(rows[0]!.title).toBe('Show Alpha');
     expect(rows[1]!.title).toBe('Show Beta');

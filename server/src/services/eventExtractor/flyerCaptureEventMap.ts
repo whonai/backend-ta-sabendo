@@ -2,6 +2,7 @@ import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import { resolveFlyerEventDate } from './flyerResolveEventDate';
+import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 
 export { resolveDayMonthToYmd } from './flyerResolveEventDate';
 
@@ -15,16 +16,6 @@ function buildSuggestedAddress(logradouro: string, localNome: string): string {
     return `${logradouro}, ${localNome}`;
   }
   return logradouro || localNome || '';
-}
-
-function buildTitle(tituloEvento: string, atracao: string): string {
-  if (tituloEvento.length >= 2) {
-    return tituloEvento;
-  }
-  if (atracao.length >= 2) {
-    return atracao;
-  }
-  return '';
 }
 
 function buildArtists(atracao: string, palco: string): string[] {
@@ -44,15 +35,29 @@ function hasPhysicalVenueHint(localNome: string, bairro: string, logradouro: str
 
 export function mapCaptureEventToFlyerFields(
   data: Record<string, unknown>,
-  referenceYmd: string
-): GeminiFlyerExtractedFields {
+  referenceYmd: string,
+  options?: { captionHint?: string }
+): GeminiFlyerExtractedFields | null {
   const tituloEvento = nullIfBlank(data.titulo_evento);
   const atracao = nullIfBlank(data.atracao);
   const palco = nullIfBlank(data.palco);
-  const title = buildTitle(tituloEvento, atracao);
-  if (title.length < 2) {
-    throw new Error('Flyer IA: título ou atração não identificados na imagem');
+  const dataDiaMes = nullIfBlank(data.data_dia_mes);
+  const diaSemana = nullIfBlank(data.dia_semana);
+
+  const titleResolved = resolveFlyerDisplayTitle({
+    tituloEvento,
+    atracao,
+    palco,
+    localNome: nullIfBlank(data.local_nome),
+    dataDiaMes,
+    diaSemana,
+    horarioInicio: data.horario_inicio != null ? String(data.horario_inicio) : null,
+    captionHint: options?.captionHint,
+  });
+  if (titleResolved.title.length < 2) {
+    return null;
   }
+  const title = titleResolved.title;
 
   const artists = buildArtists(atracao, palco);
   const dateResolved = resolveFlyerEventDate(
@@ -100,40 +105,33 @@ export function mapCaptureEventToFlyerFields(
     isFree: gratuito,
     ...(dateResolved.inferred ? { dateInferred: true } : {}),
     ...(dateResolved.inPast ? { dateInPast: true } : {}),
+    ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
   };
 }
 
-export function coerceCaptureEventsPayload(
+function mapLegacyEnglishFlyerItem(
   data: Record<string, unknown>,
-  referenceYmd: string
-): GeminiFlyerExtractedFields[] {
-  const eventsRaw = data.events;
-  if (Array.isArray(eventsRaw) && eventsRaw.length > 0) {
-    return eventsRaw.map((item) => {
-      const row = item as Record<string, unknown>;
-      if (row.atracao != null || row.titulo_evento != null) {
-        return mapCaptureEventToFlyerFields(row, referenceYmd);
-      }
-      return mapLegacyEnglishFlyerItem(row);
-    });
-  }
-
-  const eventosRaw = data.eventos;
-  if (Array.isArray(eventosRaw) && eventosRaw.length > 0) {
-    return eventosRaw.map((item) =>
-      mapCaptureEventToFlyerFields(item as Record<string, unknown>, referenceYmd)
-    );
-  }
-  throw new Error('Flyer IA: nenhum evento identificado na imagem');
-}
-
-function mapLegacyEnglishFlyerItem(data: Record<string, unknown>): GeminiFlyerExtractedFields {
+  captionHint?: string
+): GeminiFlyerExtractedFields | null {
   const titulo = nullIfBlank(data.title);
-  const atracao = nullIfBlank(data.artist) || titulo;
-  const title = buildTitle(titulo, atracao);
-  if (title.length < 2) {
-    throw new Error('Flyer IA: título não identificado na imagem');
+  const artistsRaw = data.artists;
+  const firstArtist = Array.isArray(artistsRaw)
+    ? artistsRaw.map((a) => String(a).trim()).find((a) => a.length >= 2) ?? ''
+    : nullIfBlank(data.artist);
+  const atracao = firstArtist || titulo;
+
+  const titleResolved = resolveFlyerDisplayTitle({
+    tituloEvento: titulo,
+    atracao,
+    localNome: nullIfBlank(data.venueName),
+    dataDiaMes: isValidYmd(String(data.date || '').trim()) ? String(data.date).trim() : null,
+    horarioInicio: data.startTime != null ? String(data.startTime) : null,
+    captionHint,
+  });
+  if (titleResolved.title.length < 2) {
+    return null;
   }
+
   const date = String(data.date || '').trim();
   const gratuito = Boolean(data.isFree);
   const localNome = nullIfBlank(data.venueName);
@@ -143,6 +141,7 @@ function mapLegacyEnglishFlyerItem(data: Record<string, unknown>): GeminiFlyerEx
   const state = nullIfBlank(data.state).toUpperCase().slice(0, 2);
   const physical = hasPhysicalVenueHint(localNome, bairro, logradouro);
   const isOnline = Boolean(data.isOnline) && !physical;
+  const title = titleResolved.title;
   return {
     title,
     artists: buildArtists(atracao, ''),
@@ -157,5 +156,47 @@ function mapLegacyEnglishFlyerItem(data: Record<string, unknown>): GeminiFlyerEx
     isOnline,
     price: gratuito ? 'Gratuito' : String(data.price || ''),
     isFree: gratuito,
+    ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
   };
+}
+
+function collectMappedCaptureEvents(
+  mapped: Array<GeminiFlyerExtractedFields | null>
+): GeminiFlyerExtractedFields[] {
+  const rows = mapped.filter((row): row is GeminiFlyerExtractedFields => row != null);
+  if (rows.length === 0) {
+    throw new Error('Flyer IA: nenhum evento identificado na imagem');
+  }
+  return rows;
+}
+
+export function coerceCaptureEventsPayload(
+  data: Record<string, unknown>,
+  referenceYmd: string,
+  options?: { captionHint?: string }
+): GeminiFlyerExtractedFields[] {
+  const captionHint = options?.captionHint;
+
+  const eventsRaw = data.events;
+  if (Array.isArray(eventsRaw) && eventsRaw.length > 0) {
+    return collectMappedCaptureEvents(
+      eventsRaw.map((item) => {
+        const row = item as Record<string, unknown>;
+        if (row.atracao != null || row.titulo_evento != null) {
+          return mapCaptureEventToFlyerFields(row, referenceYmd, { captionHint });
+        }
+        return mapLegacyEnglishFlyerItem(row, captionHint);
+      })
+    );
+  }
+
+  const eventosRaw = data.eventos;
+  if (Array.isArray(eventosRaw) && eventosRaw.length > 0) {
+    return collectMappedCaptureEvents(
+      eventosRaw.map((item) =>
+        mapCaptureEventToFlyerFields(item as Record<string, unknown>, referenceYmd, { captionHint })
+      )
+    );
+  }
+  throw new Error('Flyer IA: nenhum evento identificado na imagem');
 }
