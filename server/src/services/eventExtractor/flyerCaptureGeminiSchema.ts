@@ -120,6 +120,9 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '   - Aspas duplas dentro de texto devem ser escapadas (\\"). Não use aspas “curvas” nem quebras de linha dentro de strings.',
     '   - Sem vírgula após o último item de array ou objeto.',
     '   - Em agendas longas, priorize JSON completo e válido; omita detalhes secundários em vez de truncar o JSON.',
+    '10. CATEGORIA (pós-processamento no app): o tipo da atração prevalece sobre palavras no endereço/local.',
+    '    - Roda de samba, pagode, show, DJ, festival → entretenimento/show — mesmo em pátio de igreja ou largo religioso.',
+    '    - Use o nome do evento e das atrações; não deduza fé/espiritualidade só porque local_nome cita igreja, templo ou santo.',
     '',
     'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
   ].join('\n');

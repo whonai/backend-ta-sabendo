@@ -120,8 +120,17 @@ function normalizeText(parts: (string | undefined | null)[]): string {
     .toLowerCase();
 }
 
-const ESPIRITUALIDADE_PATTERN =
-  /\b(candomble|umbanda|terreiro|axe religioso|axe\b|gira|xire|orixa|orixas|iemanja|lavagem de|toque de|missa|culto|louvor|gospel|vigilia|novena|procissao|padroeiro|encontro catolic|encontro evangelic|centro espirita|kardec|espirita|espiritismo|retiro espiritual|meditacao|holistico|budismo|templo|igreja|oracao|terco|batismo|eucaristia|juventude catolic|congresso de jovens|congresso evangelic|festa de santos|umbandista|macumba|quimbanda|nacao|prece|sacramento)\b/i;
+/** Sinais espirituais explícitos — valem em título, descrição e local. */
+const ESPIRITUALIDADE_STRONG_PATTERN =
+  /\b(candomble|umbanda|terreiro|axe religioso|axe\b|gira|xire|orixa|orixas|iemanja|lavagem de|toque de|missa|culto|louvor|gospel|vigilia|novena|procissao|padroeiro|encontro catolic|encontro evangelic|centro espirita|kardec|espirita|espiritismo|retiro espiritual|meditacao|holistico|budismo|oracao|terco|batismo|eucaristia|juventude catolic|congresso de jovens|congresso evangelic|festa de santos|umbandista|macumba|quimbanda|nacao|prece|sacramento)\b/i;
+
+/** Só no nome do evento — no endereço/local, igreja/templo não define categoria (pátio de igreja, etc.). */
+const ESPIRITUALIDADE_VENUE_NAME_PATTERN = /\b(igreja|templo)\b/i;
+
+const ESPIRITUALIDADE_EVENT_PATTERN = new RegExp(
+  `${ESPIRITUALIDADE_STRONG_PATTERN.source}|${ESPIRITUALIDADE_VENUE_NAME_PATTERN.source}`,
+  'i'
+);
 
 const PALESTRAS_PATTERN =
   /\b(palestra|seminario|workshop|congresso|curso|mentoria|treinamento|capacitacao|talk\b|forum|simposio|oficina|masterclass|encontro de negocios|formacao)\b/i;
@@ -132,7 +141,6 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
     pattern:
       /\b(infantil|infanto|crianca|criancas|kids|baby|bebe|circo|palhaco|contacao de hist|familia|pequenos|teen)\b/i,
   },
-  { category: 'espiritualidade', pattern: ESPIRITUALIDADE_PATTERN },
   { category: 'palestras', pattern: PALESTRAS_PATTERN },
   {
     category: 'barzinho',
@@ -151,9 +159,29 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
   },
   {
     category: 'shows',
-    pattern: /\b(show\b|festa|festival|dj\b|eletronica|sertanejo|pagode|forro|rock\b|mpb|baile)\b/i,
+    pattern:
+      /\b(show\b|festa|festival|dj\b|eletronica|sertanejo|pagode|forro|rock\b|mpb|baile|samba|roda de samba|batucada|bloco|afro|reggae|funk\b|trap\b|hip hop|rap\b)\b/i,
   },
+  { category: 'espiritualidade', pattern: ESPIRITUALIDADE_EVENT_PATTERN },
 ];
+
+function matchKeywordCategory(
+  text: string,
+  options: { venueOnly: boolean }
+): AppEventCategory | null {
+  if (!text.trim()) return null;
+  for (const rule of KEYWORD_RULES) {
+    if (rule.category === 'espiritualidade') {
+      const spiritualPattern = options.venueOnly
+        ? ESPIRITUALIDADE_STRONG_PATTERN
+        : ESPIRITUALIDADE_EVENT_PATTERN;
+      if (spiritualPattern.test(text)) return 'espiritualidade';
+      continue;
+    }
+    if (rule.pattern.test(text)) return rule.category;
+  }
+  return null;
+}
 
 export function normalizeAppEventCategory(raw: string | null | undefined): AppEventCategory {
   const trimmed = (raw || '').trim();
@@ -193,20 +221,13 @@ export function classifyEventCategory(input: ClassifyInput): AppEventCategory {
     input.rawCategory || input.sourceCategory || symplaMapped || input.symplaCategory || ''
   );
 
-  const text = normalizeText([
-    input.title,
-    input.description,
-    input.venueName,
-    input.symplaCategory,
-    input.rawCategory,
-    input.sourceCategory,
-  ]);
+  const eventText = normalizeText([input.title, input.description, input.symplaCategory]);
+  const fromEventKeywords = matchKeywordCategory(eventText, { venueOnly: false });
+  if (fromEventKeywords) return fromEventKeywords;
 
-  for (const rule of KEYWORD_RULES) {
-    if (rule.pattern.test(text)) {
-      return rule.category;
-    }
-  }
+  const venueText = normalizeText([input.venueName]);
+  const fromVenueKeywords = matchKeywordCategory(venueText, { venueOnly: true });
+  if (fromVenueKeywords) return fromVenueKeywords;
 
   return fromSource;
 }

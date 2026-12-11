@@ -96,6 +96,8 @@ export function coerceFlyerEventItem(
     artists,
     category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), {
       title,
+      description: descriptionRaw.length >= 2 ? descriptionRaw : undefined,
+      venueName: String(data.venueName || '').trim() || undefined,
     }),
     date,
     startTime,

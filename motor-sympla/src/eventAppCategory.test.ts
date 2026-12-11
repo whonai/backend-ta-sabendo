@@ -40,3 +40,21 @@ test('classifyEventCategory detecta espiritualidade e palestras', () => {
     'espiritualidade'
   );
 });
+
+test('classifyEventCategory prioriza samba/show sobre igreja no local', () => {
+  assert.equal(
+    classifyEventCategory({
+      title: 'Roda de Samba do Grupo Botequim - Última do ano!',
+      venueName: 'Pátio da Igreja do Santo Antônio Além do Carmo',
+      rawCategory: 'espiritualidade',
+    }),
+    'shows'
+  );
+  assert.equal(
+    classifyEventCategory({
+      title: 'Missa dominical',
+      venueName: 'Igreja do Carmo',
+    }),
+    'espiritualidade'
+  );
+});

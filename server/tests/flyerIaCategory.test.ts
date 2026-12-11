@@ -6,4 +6,13 @@ describe('normalizeFlyerIaGeminiCategory', () => {
     expect(normalizeFlyerIaGeminiCategory('gastronomia')).toBe('barzinho');
     expect(normalizeFlyerIaGeminiCategory('esportes')).toBe('esporte');
   });
+
+  it('prioriza roda de samba sobre igreja no local', () => {
+    expect(
+      normalizeFlyerIaGeminiCategory('espiritualidade', {
+        title: 'Roda de Samba do Grupo Botequim',
+        venueName: 'Pátio da Igreja do Santo Antônio',
+      })
+    ).toBe('shows');
+  });
 });

@@ -139,7 +139,11 @@ export function mapCaptureEventToFlyerFields(
     title,
     ...(description ? { description } : {}),
     artists,
-    category: normalizeFlyerIaGeminiCategory('shows', { title }),
+    category: normalizeFlyerIaGeminiCategory('shows', {
+      title,
+      description,
+      venueName: localNome || undefined,
+    }),
     date,
     startTime: startTime || '20:00',
     venueName: localNome || (isOnline ? 'Online' : 'Local a confirmar'),
@@ -192,7 +196,10 @@ function mapLegacyEnglishFlyerItem(
   return {
     title,
     artists: buildArtists(atracao, ''),
-    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), { title }),
+    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), {
+      title,
+      venueName: localNome || undefined,
+    }),
     date: isValidYmd(date) ? date : '',
     startTime: normalizeHm(String(data.startTime || '20:00')),
     venueName: localNome || (isOnline ? 'Online' : 'Local a confirmar'),
