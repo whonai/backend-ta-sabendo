@@ -35,6 +35,7 @@ import {
   formatMissingEventPublishMessage,
   listMissingEventPublishFields,
 } from '../services/events/validateEventForPublish';
+import { isPublicEventStatus } from '../utils/publicEvents';
 
 const router = Router();
 
@@ -304,13 +305,48 @@ router.patch('/events/:id', async (req, res) => {
   }
 
   const nextStatus = body.status !== undefined ? String(body.status) : String(patch.status || '');
-  if (nextStatus === 'published') {
+  const isPublishing = nextStatus === 'published';
+  if (isPublishing) {
     const missing = listMissingEventPublishFields(patch);
     if (missing.length > 0) {
       return res.status(400).json({
         code: 'event_publish_validation_failed',
         message: formatMissingEventPublishMessage(missing),
         missingFields: missing,
+      });
+    }
+  }
+
+  const wasPublicBefore =
+    isPublicEventStatus(previousStatus) && previousStatus !== 'pending';
+  const effectiveStatus = nextStatus || previousStatus;
+  const locationFieldsTouched =
+    body.address !== undefined ||
+    body.venueName !== undefined ||
+    body.neighborhood !== undefined;
+  const rawRow = raw as Record<string, unknown>;
+  const effectiveGeoPrecision = String(
+    patch.geoPrecision ?? rawRow.geoPrecision ?? ''
+  ).trim();
+  const needsGeoOnPublish = isPublishing;
+  const needsGeoRefresh =
+    wasPublicBefore &&
+    isPublicEventStatus(effectiveStatus) &&
+    effectiveStatus !== 'pending' &&
+    locationFieldsTouched &&
+    effectiveGeoPrecision !== 'exact';
+
+  if (needsGeoOnPublish || needsGeoRefresh) {
+    try {
+      const { doc: withGeo } = await ensureEventGeoOnPublish(patch);
+      Object.assign(patch, withGeo);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      // eslint-disable-next-line no-console
+      console.error('[admin] patch geocode', message);
+      return res.status(502).json({
+        code: 'patch_geocode_failed',
+        message: `Não foi possível geocodificar antes de salvar: ${message}`,
       });
     }
   }

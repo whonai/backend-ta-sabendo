@@ -39,6 +39,41 @@ function applyGeoToDoc(
   }
 }
 
+function hasGeocodePlaceHint(doc: Record<string, unknown>): boolean {
+  const address = String(doc.address || '').trim();
+  const venueName = String(doc.venueName || '').trim();
+  return (
+    address.length >= 4 ||
+    (venueName.length >= 2 && venueName !== 'Local a confirmar')
+  );
+}
+
+/** Pin já refinado — não forçar nova busca salvo centro genérico com endereço/local. */
+function shouldKeepExistingCoordinates(
+  doc: Record<string, unknown>,
+  existing: { lat: number; lng: number },
+  citySlug: string
+): boolean {
+  if (!isPlausibleEventCoordinate(existing.lat, existing.lng, citySlug)) {
+    return false;
+  }
+  const precision = String(doc.geoPrecision ?? '').trim();
+  if (
+    precision === 'exact' ||
+    precision === 'approximate' ||
+    precision === 'neighborhood'
+  ) {
+    return true;
+  }
+  if (
+    (precision === 'city_center' || precision === 'pending' || !precision) &&
+    hasGeocodePlaceHint(doc)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Garante pin no mapa ao publicar (approve / publish): geocode se faltar coordenada finita.
  */
@@ -48,10 +83,7 @@ export async function ensureEventGeoOnPublish(
   const doc = { ...row };
   const citySlug = readCitySlugFromDocument(doc);
   const existing = readCoordinates(doc);
-  if (
-    existing &&
-    isPlausibleEventCoordinate(existing.lat, existing.lng, citySlug)
-  ) {
+  if (existing && shouldKeepExistingCoordinates(doc, existing, citySlug)) {
     applyGeoToDoc(doc, existing.lat, existing.lng, doc.geoPrecision as GeoPrecision | undefined);
     return { doc, geocodedOnPublish: false };
   }
