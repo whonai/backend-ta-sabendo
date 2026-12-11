@@ -15,6 +15,10 @@ import {
 import { assertApifyCollectAllowed, ApifyCollectBlockedError } from '../services/instagram/instagramStoredPostCollection';
 import EventModel from '../models/event';
 import { findLatestRadarRunLog } from '../services/instagram/persistRadarRunLog';
+import { dispatchInstagramRadarGithubWorkflow } from '../services/instagram/dispatchInstagramRadarGithubWorkflow';
+import { runInstagramRadarCollectPipeline } from '../services/instagram/runInstagramRadarCollectPipeline';
+import { splitInstagramUrlQueueInput } from '../services/instagram/instagramUrlQueueInput';
+import { parseInstagramTestHandlesEnv } from '../services/instagram/normalizeInstagramRadarHandle';
 
 const router = Router();
 
@@ -167,6 +171,82 @@ router.delete('/instagram-radar/:id', async (req, res) => {
     return;
   }
   res.json({ ok: true, profile: toDto(deleted as Record<string, unknown>) });
+});
+
+function parseTestHandlesInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim();
+}
+
+function parseInstagramUrlsInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim();
+}
+
+router.post('/instagram-radar/collect', async (req, res) => {
+  try {
+    const testHandlesRaw = parseTestHandlesInput(
+      req.body?.testHandles ?? req.body?.instagramTestHandles ?? req.body?.overrideHandles
+    );
+    const instagramUrlsRaw = parseInstagramUrlsInput(
+      req.body?.instagramUrls ?? req.body?.overrideUrls ?? req.body?.urls
+    );
+
+    const runInline =
+      process.env.INSTAGRAM_RADAR_COLLECT_INLINE === '1' ||
+      process.env.INSTAGRAM_RADAR_COLLECT_INLINE === 'true';
+
+    if (!runInline) {
+      const dispatched = await dispatchInstagramRadarGithubWorkflow({
+        testHandles: testHandlesRaw,
+        instagramUrls: instagramUrlsRaw,
+      });
+      const urlCount = splitInstagramUrlQueueInput(instagramUrlsRaw).length;
+      const handleCount = parseInstagramTestHandlesEnv(testHandlesRaw).length;
+      return res.json({
+        ok: true,
+        mode: dispatched.mode,
+        testHandles: dispatched.testHandles,
+        instagramUrls: dispatched.instagramUrls,
+        handleCount,
+        urlCount,
+        actionsUrl: dispatched.actionsUrl,
+        repository: dispatched.repository,
+        message:
+          'Coleta Radar IG enfileirada no GitHub Actions. Acompanhe na aba Actions do repositório.',
+      });
+    }
+
+    const prevHandles = process.env.INSTAGRAM_TEST_HANDLES;
+    const prevUrls = process.env.INSTAGRAM_RADAR_OVERRIDE_URLS;
+    try {
+      if (testHandlesRaw) process.env.INSTAGRAM_TEST_HANDLES = testHandlesRaw;
+      else delete process.env.INSTAGRAM_TEST_HANDLES;
+      if (instagramUrlsRaw) process.env.INSTAGRAM_RADAR_OVERRIDE_URLS = instagramUrlsRaw;
+      else delete process.env.INSTAGRAM_RADAR_OVERRIDE_URLS;
+
+      const result = await runInstagramRadarCollectPipeline();
+      return res.json({
+        ok: true,
+        mode: 'inline',
+        durationMs: result.durationMs,
+        handleCount: result.batch.results.length,
+        overrideUrls: result.overrideUrls,
+        urlQueueProcessed: result.urlQueue.processed.length,
+        urlQueueRemaining: result.urlQueue.remainingQueued,
+        metrics: result.metrics,
+        message: 'Coleta Radar IG inline concluída no servidor.',
+      });
+    } finally {
+      if (prevHandles != null) process.env.INSTAGRAM_TEST_HANDLES = prevHandles;
+      else delete process.env.INSTAGRAM_TEST_HANDLES;
+      if (prevUrls != null) process.env.INSTAGRAM_RADAR_OVERRIDE_URLS = prevUrls;
+      else delete process.env.INSTAGRAM_RADAR_OVERRIDE_URLS;
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Falha ao disparar coleta Radar IG';
+    res.status(500).json({ ok: false, message });
+  }
 });
 
 router.post('/instagram-radar/collect-by-url', async (req, res) => {

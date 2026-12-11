@@ -4,28 +4,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 
-import { connectDb } from '../db';
-import { runInstagramRadarCollectBatch } from '../services/instagram/instagramRadarCollectRunner';
-import { aggregateRadarBatchRunMetrics } from '../services/instagram/aggregateRadarBatchRunMetrics';
-import { finalizeInstagramRadarScraperRunReport } from '../services/instagram/instagramRadarScraperRunReport';
-import { persistRadarRunLog } from '../services/instagram/persistRadarRunLog';
-import { processInstagramUrlQueueForRadarCron } from '../services/instagram/instagramUrlQueueService';
+import { runInstagramRadarCollectPipeline } from '../services/instagram/runInstagramRadarCollectPipeline';
 
 async function main(): Promise<void> {
-  await connectDb();
-  const startedAtMs = Date.now();
-  const startedAt = new Date(startedAtMs).toISOString();
-  const batch = await runInstagramRadarCollectBatch();
-  const urlQueue = await processInstagramUrlQueueForRadarCron();
-  const finishedAt = new Date();
-  await finalizeInstagramRadarScraperRunReport(batch, startedAt);
-  const metrics = aggregateRadarBatchRunMetrics(batch);
-  await persistRadarRunLog({
-    executedAt: finishedAt,
-    durationMs: finishedAt.getTime() - startedAtMs,
-    handleCount: batch.results.length,
-    ...metrics,
-  });
+  const { batch, overrideUrls, urlQueue } = await runInstagramRadarCollectPipeline();
+
   // eslint-disable-next-line no-console
   console.log(
     `[Instagram][Radar] Lote concluído: ${batch.results.length} perfil(is)` +
@@ -38,6 +21,16 @@ async function main(): Promise<void> {
         (r.autoPaused ? ' [pausado auto]' : '')
     );
   }
+
+  if (overrideUrls && overrideUrls.urlsRequested > 0) {
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][OverrideUrls] processadas=${overrideUrls.urlsProcessed}/${overrideUrls.urlsRequested}` +
+        ` pending=${overrideUrls.pendingCreated} duplicados=${overrideUrls.skippedDuplicates}` +
+        ` inválidas=${overrideUrls.urlsInvalid} falhas=${overrideUrls.urlsFailed}`
+    );
+  }
+
   if (urlQueue.processed.length > 0 || urlQueue.remainingQueued > 0) {
     const ok = urlQueue.processed.filter((p) => p.status === 'done').length;
     const fail = urlQueue.processed.filter((p) => p.status === 'failed').length;

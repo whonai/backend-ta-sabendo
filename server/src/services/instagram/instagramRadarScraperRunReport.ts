@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { InstagramRadarBatchSummary } from './instagramRadarCollectRunner';
+import type { InstagramRadarOverrideUrlsBatchResult } from './instagramRadarOverrideUrlsRunner';
+import type { InstagramUrlQueueCronBatchResult } from './instagramUrlQueueService';
 
 export type InstagramRadarScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -149,13 +151,21 @@ export async function appendGithubStepSummary(markdown: string): Promise<void> {
   await fs.appendFile(path, `${markdown}\n`, 'utf8');
 }
 
+export type InstagramRadarScraperRunExtras = {
+  overrideUrls?: InstagramRadarOverrideUrlsBatchResult | null;
+  urlQueue?: InstagramUrlQueueCronBatchResult;
+};
+
 export async function finalizeInstagramRadarScraperRunReport(
   batch: InstagramRadarBatchSummary,
   startedAt: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  extras?: InstagramRadarScraperRunExtras
 ): Promise<InstagramRadarScraperRunRecord> {
   const finishedAt = new Date().toISOString();
   const record = buildInstagramRadarScraperRunRecord(batch, startedAt, finishedAt, env);
+  const overrideUrls = extras?.overrideUrls ?? null;
+  const urlQueue = extras?.urlQueue;
   const lines = [
     `## Instagram Radar`,
     `- Perfis: **${record.handleCount}**`,
@@ -165,8 +175,31 @@ export async function finalizeInstagramRadarScraperRunReport(
     `- Auto-pausados: **${record.profilesAutoPaused}**`,
     `- Trigger: \`${record.trigger}\``,
   ];
+  if (overrideUrls && overrideUrls.urlsRequested > 0) {
+    lines.push(
+      `### URLs do dispatch (override)`,
+      `- Processadas: **${overrideUrls.urlsProcessed}/${overrideUrls.urlsRequested}**`,
+      `- Pending criados: **${overrideUrls.pendingCreated}**`,
+      `- Duplicados pulados: **${overrideUrls.skippedDuplicates}**`,
+      `- Inválidas: **${overrideUrls.urlsInvalid}** · Falhas: **${overrideUrls.urlsFailed}**`
+    );
+  }
+  if (urlQueue && (urlQueue.processed.length > 0 || urlQueue.remainingQueued > 0)) {
+    const ok = urlQueue.processed.filter((p) => p.status === 'done').length;
+    const fail = urlQueue.processed.filter((p) => p.status === 'failed').length;
+    lines.push(
+      `### Fila Mongo (instagram_url_queue)`,
+      `- Nesta execução: **${urlQueue.processed.length}** (ok=${ok}, falha=${fail})`,
+      `- Ainda na fila: **${urlQueue.remainingQueued}**`
+    );
+  }
   // eslint-disable-next-line no-console
-  console.log(`[Instagram][Radar] Run report: eventos=${record.totals.eventsCreated} falhas=${record.totals.profilesFailed}`);
+  console.log(
+    `[Instagram][Radar] Run report: eventos=${record.totals.eventsCreated} falhas=${record.totals.profilesFailed}` +
+      (overrideUrls && overrideUrls.urlsRequested > 0
+        ? ` | override_urls=${overrideUrls.urlsProcessed}/${overrideUrls.urlsRequested} pending=${overrideUrls.pendingCreated} dup=${overrideUrls.skippedDuplicates}`
+        : '')
+  );
   await appendGithubStepSummary(lines.join('\n'));
   await persistInstagramRadarScraperRun(record, env.MONGODB_URI);
   return record;

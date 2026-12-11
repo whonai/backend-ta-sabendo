@@ -12,6 +12,10 @@ on:
         description: 'Override INSTAGRAM_TEST_HANDLES (vírgula) — vazio = collection active no Mongo'
         required: false
         default: ''
+      instagram_urls:
+        description: 'URLs Instagram post/reel/carrossel (linha ou vírgula) — com handles vazio, só processa URLs'
+        required: false
+        default: ''
 
 concurrency:
   group: scrape-instagram-radar-${{ github.event.schedule || github.run_id }}
@@ -39,6 +43,7 @@ jobs:
       APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC: '90'
       INSTAGRAM_DELETE_MEDIA_AFTER_OCR: 'true'
       INSTAGRAM_TEST_HANDLES: ${{ github.event.inputs.test_handles }}
+      INSTAGRAM_RADAR_OVERRIDE_URLS: ${{ github.event.inputs.instagram_urls }}
 
     steps:
       - name: Checkout

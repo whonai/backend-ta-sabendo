@@ -7,6 +7,7 @@ import {
   type CollectionCycleSummary,
 } from './collectionCycleTypes';
 import { parseInstagramTestHandlesEnv } from './normalizeInstagramRadarHandle';
+import { parseInstagramRadarOverrideUrlsEnv } from './instagramUrlQueueInput';
 import {
   instagramRadarLookbackDays,
   instagramRadarPostsLimit,
@@ -72,13 +73,25 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
   handles: string[];
   profiles: { id: string; handle: string }[];
   fromEnvOverride: boolean;
+  skippedForUrlsOnly: boolean;
 }> {
+  const envOverrideUrls = parseInstagramRadarOverrideUrlsEnv(process.env.INSTAGRAM_RADAR_OVERRIDE_URLS);
   const envHandles = parseInstagramTestHandlesEnv(process.env.INSTAGRAM_TEST_HANDLES);
+  if (envOverrideUrls.length > 0 && envHandles.length === 0) {
+    return {
+      handles: [],
+      profiles: [],
+      fromEnvOverride: false,
+      skippedForUrlsOnly: true,
+    };
+  }
+
   if (envHandles.length > 0) {
     return {
       handles: envHandles,
       profiles: envHandles.map((handle) => ({ id: `env:${handle}`, handle })),
       fromEnvOverride: true,
+      skippedForUrlsOnly: false,
     };
   }
 
@@ -102,6 +115,7 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
     handles: profiles.map((p) => p.handle),
     profiles,
     fromEnvOverride: false,
+    skippedForUrlsOnly: false,
   };
 }
 
