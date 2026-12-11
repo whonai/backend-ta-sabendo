@@ -4,7 +4,24 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
   type: 'object',
   properties: {
     titulo_evento: { type: 'string', nullable: true },
-    atracao: { type: 'string' },
+    atracao: {
+      type: 'string',
+      description:
+        'Atração principal ou rótulo curto quando houver só uma; se várias no mesmo horário/local, use a mais representativa ou repita o nome do evento.',
+    },
+    atracoes: {
+      type: 'array',
+      nullable: true,
+      items: { type: 'string' },
+      description:
+        'Todas as atrações do MESMO dia, turno e local em um único objeto. null ou omitido quando houver só uma.',
+    },
+    descricao: {
+      type: 'string',
+      nullable: true,
+      description:
+        'Line-up completo em prosa quando houver várias atrações na mesma sessão (nomes na ordem do cartaz).',
+    },
     palco: { type: 'string', nullable: true },
     data_dia_mes: {
       type: 'string',
@@ -77,7 +94,10 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '',
     'REGRAS ESTRITAS DE EXTRAÇÃO:',
     '1. LIMPEZA DE INTERFACE (ANTI-LIXO): Ignore completamente elementos da tela do smartphone (hora do celular, ícones de bateria/wi-fi, botões de curtir, comentar, compartilhar, barra de navegação ou arrobas de perfis que apenas repostaram o conteúdo).',
-    '2. DESMEMBRAMENTO DE PROGRAMAÇÃO: Se um evento principal possuir múltiplos palcos, dias ou atrações com horários distintos, gere um objeto separado para cada apresentação, replicando o nome do evento principal e o local.',
+    '2. AGRUPAMENTO vs DESMEMBRAMENTO:',
+    '   - UM ÚNICO objeto quando várias atrações compartilham o mesmo dia (ou dia da semana), o mesmo horário de início (ou “a partir das Xh” sem sessões separadas) e o mesmo local_nome — ex.: “Natal Encantado — Orquestra Sinfônica da UEFS + Família Lima”, mesmo dia e local.',
+    '   - Nesse caso preencha "atracoes" com todos os nomes, "descricao" com o line-up completo na ordem do cartaz e use "titulo_evento" para o nome do evento-mãe.',
+    '   - Objetos SEPARADOS apenas quando houver datas diferentes, horários/sessões distintas (ex.: 16h vs 20h) ou locais diferentes. Palcos diferentes no mesmo horário e local entram no mesmo objeto, citando o palco em "palco" ou na "descricao" quando couber.',
     '3. PREPARAÇÃO PARA GEOLOCALIZAÇÃO (OPENSTREETMAP):',
     '   - "local_nome": Apenas o nome do estabelecimento, praça, parque ou teatro. Não misture o bairro aqui.',
     '   - "logradouro": Rua, avenida ou estrada, se estiver explícita no cartaz. Caso contrário, null.',
@@ -93,7 +113,7 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '   - "horario_inicio": Formato "HH:MM" 24h. Se não houver, null.',
     '5. INTEGRIDADE: Nunca invente informações. Campos ausentes devem ser null. Mantenha a grafia original dos artistas.',
     '6. "titulo_evento": nome do festival ou evento-mãe quando existir; null se a arte listar só a atração.',
-    '7. "atracao": artista, banda ou nome da apresentação na linha da programação.',
+    '7. "atracao" / "atracoes": uma atração isolada em "atracao"; várias no mesmo slot em "atracoes" (e "atracao" como atalho da principal). Não duplique o mesmo show em vários objetos só porque há mais de um artista.',
     '8. TEXTO PARA O APP (quando houver título composto): use Title Case em português, não CAIXA ALTA; preserve siglas (DJ, MPB, SESC). Não repita data/hora no título — use os campos estruturados.',
     '9. JSON VÁLIDO (OBRIGATÓRIO):',
     '   - Mantenha strings curtas: títulos, atrações e nomes de local com no máximo ~120 caracteres cada.',

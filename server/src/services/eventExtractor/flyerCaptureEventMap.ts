@@ -2,6 +2,7 @@ import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import { resolveFlyerEventDate } from './flyerResolveEventDate';
+import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 
 export { resolveDayMonthToYmd } from './flyerResolveEventDate';
@@ -18,15 +19,56 @@ function buildSuggestedAddress(logradouro: string, localNome: string): string {
   return logradouro || localNome || '';
 }
 
-function buildArtists(atracao: string, palco: string): string[] {
-  const attraction = atracao.trim();
-  if (!attraction) {
+function splitAttractionLine(atracao: string): string[] {
+  const trimmed = atracao.trim();
+  if (!trimmed) {
+    return [];
+  }
+  if (trimmed.includes(' + ')) {
+    const parts = trimmed.split(/\s+\+\s+/).map((part) => part.trim()).filter((part) => part.length >= 2);
+    if (parts.length > 1) {
+      return parts;
+    }
+  }
+  return [trimmed];
+}
+
+function parseAttractionNames(data: Record<string, unknown>, atracao: string): string[] {
+  const rawList = data.atracoes;
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const names = rawList.map((item) => String(item).trim()).filter((item) => item.length >= 2);
+    if (names.length > 0) {
+      return names;
+    }
+  }
+  return splitAttractionLine(atracao);
+}
+
+function buildArtists(atracao: string, palco: string, attractionNames?: string[]): string[] {
+  const names =
+    attractionNames && attractionNames.length > 0 ? attractionNames : splitAttractionLine(atracao);
+  if (names.length === 0) {
     return [];
   }
   if (palco.length >= 2) {
-    return [`${attraction} (${palco})`];
+    return names.map((name) => `${name} (${palco})`);
   }
-  return [attraction];
+  return names;
+}
+
+function parseCaptureDescription(data: Record<string, unknown>, artists: string[]): string | undefined {
+  const raw = data.descricao ?? data.description;
+  const text = raw != null ? String(raw).trim() : '';
+  if (text.length >= 2) {
+    return text;
+  }
+  if (artists.length > 1) {
+    const lineup = artists.map((name) => name.replace(/\s*\([^)]*\)\s*$/, '').trim()).filter((n) => n.length >= 2);
+    if (lineup.length > 1) {
+      return `Line-up: ${lineup.join(', ')}.`;
+    }
+  }
+  return undefined;
 }
 
 function hasPhysicalVenueHint(localNome: string, bairro: string, logradouro: string): boolean {
@@ -44,9 +86,12 @@ export function mapCaptureEventToFlyerFields(
   const dataDiaMes = nullIfBlank(data.data_dia_mes);
   const diaSemana = nullIfBlank(data.dia_semana);
 
+  const attractionNames = parseAttractionNames(data, atracao);
+
   const titleResolved = resolveFlyerDisplayTitle({
     tituloEvento,
     atracao,
+    atracoes: attractionNames,
     palco,
     localNome: nullIfBlank(data.local_nome),
     dataDiaMes,
@@ -59,7 +104,8 @@ export function mapCaptureEventToFlyerFields(
   }
   const title = titleResolved.title;
 
-  const artists = buildArtists(atracao, palco);
+  const artists = buildArtists(atracao, palco, attractionNames);
+  const description = parseCaptureDescription(data, artists);
   const dateResolved = resolveFlyerEventDate(
     {
       dataDiaMes: data.data_dia_mes as string | null | undefined,
@@ -91,6 +137,7 @@ export function mapCaptureEventToFlyerFields(
 
   return {
     title,
+    ...(description ? { description } : {}),
     artists,
     category: normalizeFlyerIaGeminiCategory('shows', { title }),
     date,
@@ -167,7 +214,7 @@ function collectMappedCaptureEvents(
   if (rows.length === 0) {
     throw new Error('Flyer IA: nenhum evento identificado na imagem');
   }
-  return rows;
+  return consolidateSameSessionFlyerEvents(rows);
 }
 
 export function coerceCaptureEventsPayload(

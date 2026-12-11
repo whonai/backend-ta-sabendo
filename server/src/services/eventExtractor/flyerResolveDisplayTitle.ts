@@ -24,6 +24,7 @@ function firstCaptionLine(captionHint?: string | null): string {
 export type FlyerDisplayTitleInput = {
   tituloEvento?: string | null;
   atracao?: string | null;
+  atracoes?: string[] | null;
   palco?: string | null;
   localNome?: string | null;
   dataDiaMes?: string | null;
@@ -37,16 +38,66 @@ export type FlyerDisplayTitleResult = {
   titleInferred: boolean;
 };
 
-/** Título canônico a partir de titulo_evento e/ou atracao (comportamento legado). */
+const MAX_ATTRACTIONS_IN_TITLE = 3;
+
+function normalizeTitleToken(value: string): string {
+  return value.trim().toLocaleLowerCase('pt-BR');
+}
+
+function dedupeAttractionNames(names: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    const name = String(raw ?? '').trim();
+    if (name.length < 2) continue;
+    const key = normalizeTitleToken(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+function formatAttractionsForTitle(names: string[]): string {
+  const list = dedupeAttractionNames(names).slice(0, MAX_ATTRACTIONS_IN_TITLE);
+  if (list.length === 0) {
+    return '';
+  }
+  if (list.length === 1) {
+    return list[0]!;
+  }
+  return list.join(' + ');
+}
+
+/** Título canônico: evento-mãe + principais atrações quando couber no limite. */
 export function buildFlyerTitleFromEventAndAttraction(
   tituloEvento: string,
-  atracao: string
+  atracao: string,
+  attractionNames?: string[]
 ): string {
+  const listed =
+    attractionNames && attractionNames.length > 0
+      ? attractionNames
+      : atracao.length >= 2
+        ? [atracao]
+        : [];
+  const attractions = dedupeAttractionNames(listed).filter(
+    (name) => !tituloEvento || normalizeTitleToken(name) !== normalizeTitleToken(tituloEvento)
+  );
+  const attractionSummary =
+    attractions.length >= 2 ? formatAttractionsForTitle(attractions) : '';
+
   if (tituloEvento.length >= 2) {
-    return tituloEvento;
+    if (attractionSummary.length >= 2) {
+      return capTitle(`${tituloEvento} — ${attractionSummary}`);
+    }
+    return capTitle(tituloEvento);
+  }
+  if (attractionSummary.length >= 2) {
+    return capTitle(attractionSummary);
   }
   if (atracao.length >= 2) {
-    return atracao;
+    return capTitle(atracao);
   }
   return '';
 }
@@ -58,6 +109,9 @@ export function buildFlyerTitleFromEventAndAttraction(
 export function resolveFlyerDisplayTitle(input: FlyerDisplayTitleInput): FlyerDisplayTitleResult {
   const tituloEvento = trimOrEmpty(input.tituloEvento);
   const atracao = trimOrEmpty(input.atracao);
+  const atracoesListed = Array.isArray(input.atracoes)
+    ? input.atracoes.map((name) => String(name).trim()).filter((name) => name.length >= 2)
+    : [];
   const palco = trimOrEmpty(input.palco);
   const localNome = trimOrEmpty(input.localNome);
   const dataDiaMes = trimOrEmpty(input.dataDiaMes);
@@ -65,7 +119,11 @@ export function resolveFlyerDisplayTitle(input: FlyerDisplayTitleInput): FlyerDi
   const horarioInicio = trimOrEmpty(input.horarioInicio);
   const captionLine = firstCaptionLine(input.captionHint);
 
-  const direct = buildFlyerTitleFromEventAndAttraction(tituloEvento, atracao);
+  const direct = buildFlyerTitleFromEventAndAttraction(
+    tituloEvento,
+    atracao,
+    atracoesListed.length > 0 ? atracoesListed : undefined
+  );
   if (direct.length >= 2) {
     return { title: capTitle(direct), titleInferred: false };
   }

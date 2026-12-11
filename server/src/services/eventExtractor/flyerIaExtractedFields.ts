@@ -1,5 +1,7 @@
 export type GeminiFlyerExtractedFields = {
   title: string;
+  /** Line-up / contexto do cartaz quando há várias atrações na mesma sessão. */
+  description?: string;
   artists: string[];
   category: string;
   date: string;

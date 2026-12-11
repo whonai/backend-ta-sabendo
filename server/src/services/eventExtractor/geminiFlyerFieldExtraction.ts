@@ -15,6 +15,7 @@ import {
   isFlyerGeminiJsonParseFailure,
   parseFlyerGeminiJsonPayload,
 } from './flyerGeminiJsonParse';
+import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
@@ -54,6 +55,7 @@ export function coerceFlyerEventItem(
   const titleResolved = resolveFlyerDisplayTitle({
     tituloEvento: data.title != null ? String(data.title) : null,
     atracao: firstArtist,
+    atracoes: artists.length > 0 ? artists : undefined,
     localNome: data.venueName != null ? String(data.venueName) : null,
     dataDiaMes: isValidYmd(String(data.date || '').trim()) ? String(data.date) : null,
     horarioInicio: data.startTime != null ? String(data.startTime) : null,
@@ -87,8 +89,10 @@ export function coerceFlyerEventItem(
     isOnline = false;
   }
 
+  const descriptionRaw = data.description != null ? String(data.description).trim() : '';
   return {
     title,
+    ...(descriptionRaw.length >= 2 ? { description: descriptionRaw } : {}),
     artists,
     category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), {
       title,
@@ -114,7 +118,7 @@ function collectCoercedEvents(
   if (events.length === 0) {
     throw new Error('Flyer IA: nenhum evento identificado na imagem');
   }
-  return events;
+  return consolidateSameSessionFlyerEvents(events);
 }
 
 function coerceFlyerEventsPayload(
