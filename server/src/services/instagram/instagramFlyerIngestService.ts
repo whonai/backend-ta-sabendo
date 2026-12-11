@@ -19,6 +19,15 @@ import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollect
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 
+export type InstagramFlyerProvenance = {
+  username: string;
+  instagramMediaId: string;
+  permalink: string;
+  venueId: string;
+  ingestOrigin?: string;
+  captionHint?: string;
+};
+
 export type InstagramFlyerIngestParams = {
   localImagePath: string;
   mimeType?: string;
@@ -26,16 +35,36 @@ export type InstagramFlyerIngestParams = {
   groupMediaIds: string[];
 };
 
+export type InstagramFlyerIngestResult = {
+  createdIds: string[];
+  skippedAlreadyRegistered: number;
+  updatedPendingDuplicates: number;
+  eventsExtracted: number;
+};
+
 function normalizeStoryInstagramUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();
 }
 
-function instagramProvenanceFields(story: StoryPipelineInput): Record<string, unknown> {
-  const fields: Record<string, unknown> = {
-    sourceInstagramUsername: normalizeStoryInstagramUsername(story.username),
-    sourceMediaId: story.instagramMediaId,
+function provenanceFromStory(story: StoryPipelineInput): InstagramFlyerProvenance {
+  return {
+    username: story.username,
+    instagramMediaId: story.instagramMediaId,
+    permalink:
+      story.permalink ||
+      `https://instagram.com/stories/${story.username}/${story.instagramMediaId}`,
+    venueId: story.venueId,
+    ingestOrigin: story.ingestOrigin,
+    captionHint: story.captionHint,
   };
-  const origin = story.ingestOrigin?.trim();
+}
+
+function instagramProvenanceFields(provenance: InstagramFlyerProvenance): Record<string, unknown> {
+  const fields: Record<string, unknown> = {
+    sourceInstagramUsername: normalizeStoryInstagramUsername(provenance.username),
+    sourceMediaId: provenance.instagramMediaId,
+  };
+  const origin = provenance.ingestOrigin?.trim();
   if (origin) fields.origin = origin;
   return fields;
 }
@@ -47,9 +76,9 @@ function externalIdForFlyerRow(mediaId: string, index: number, total: number): s
 
 async function applyInstagramProvenance(
   eventIds: string[],
-  story: StoryPipelineInput
+  provenance: InstagramFlyerProvenance
 ): Promise<void> {
-  const extra = instagramProvenanceFields(story);
+  const extra = instagramProvenanceFields(provenance);
   const nowIso = new Date().toISOString();
   await Promise.all(
     eventIds.map(async (id) => {
@@ -72,17 +101,14 @@ async function applyInstagramProvenance(
  * Extrai flyer por imagem (mesmo pipeline do Motor Flyer IA), persiste capa em data URL
  * e grava cada evento inédito como `pending`.
  */
-export async function ingestInstagramFlyerFromLocalImage(
-  params: InstagramFlyerIngestParams
-): Promise<StoryProcessOutcome> {
-  const { localImagePath, story, groupMediaIds } = params;
-  const buffer = await fs.readFile(localImagePath);
-  const mimeType = params.mimeType || mimeTypeFromImagePath(localImagePath);
-  const permalink =
-    story.permalink ||
-    `https://instagram.com/stories/${story.username}/${story.instagramMediaId}`;
-
-  const captionParts = [(story.captionHint || '').trim()].filter(Boolean);
+export async function ingestInstagramFlyerFromBuffer(
+  buffer: Buffer,
+  mimeType: string | undefined,
+  provenance: InstagramFlyerProvenance,
+  logPrefix = '[Instagram][FlyerIA]'
+): Promise<InstagramFlyerIngestResult> {
+  const permalink = provenance.permalink;
+  const captionParts = [(provenance.captionHint || '').trim()].filter(Boolean);
   const caption = captionParts.length ? captionParts.join('\n') : undefined;
 
   const persistedImageUrl = flyerImageBufferToDataUrl(buffer, mimeType);
@@ -103,30 +129,54 @@ export async function ingestInstagramFlyerFromLocalImage(
       imageUrl: persistedImageUrl,
       externalLink: permalink,
       source: 'instagram',
-      venueIdFallback: story.venueId,
-      fixedExternalId: externalIdForFlyerRow(story.instagramMediaId, index, rows.length),
+      venueIdFallback: provenance.venueId,
+      fixedExternalId: externalIdForFlyerRow(
+        provenance.instagramMediaId,
+        index,
+        rows.length
+      ),
     })
   );
 
-  const batch = await persistFlyerRowsSkippingDuplicates(bodies, '[Instagram][FlyerIA]');
+  const batch = await persistFlyerRowsSkippingDuplicates(bodies, logPrefix);
 
-  if (batch.createdIds.length === 0) {
+  if (batch.createdIds.length > 0) {
+    await applyInstagramProvenance(batch.createdIds, provenance);
+  }
+
+  // eslint-disable-next-line no-console
+  console.log(
+    `${logPrefix} ${batch.createdIds.length} pending (ignorados=${batch.skippedAlreadyRegistered}, atualizados=${batch.updatedPendingDuplicates}) mídia=${provenance.instagramMediaId} · ${rows.length} item(ns) no flyer`
+  );
+
+  return {
+    createdIds: batch.createdIds,
+    skippedAlreadyRegistered: batch.skippedAlreadyRegistered,
+    updatedPendingDuplicates: batch.updatedPendingDuplicates,
+    eventsExtracted: rows.length,
+  };
+}
+
+export async function ingestInstagramFlyerFromLocalImage(
+  params: InstagramFlyerIngestParams
+): Promise<StoryProcessOutcome> {
+  const { localImagePath, story } = params;
+  const buffer = await fs.readFile(localImagePath);
+  const mimeType = params.mimeType || mimeTypeFromImagePath(localImagePath);
+  const provenance = provenanceFromStory(story);
+
+  const result = await ingestInstagramFlyerFromBuffer(buffer, mimeType, provenance);
+
+  if (result.createdIds.length === 0) {
     return {
       status: 'duplicate_skipped',
       existingEventId: 'batch-all-already-registered',
     };
   }
 
-  await applyInstagramProvenance(batch.createdIds, story);
-
-  // eslint-disable-next-line no-console
-  console.log(
-    `[Instagram][FlyerIA] ${batch.createdIds.length} pending (ignorados=${batch.skippedAlreadyRegistered}, atualizados=${batch.updatedPendingDuplicates}) mídia=${story.instagramMediaId} · ${rows.length} item(ns) no flyer`
-  );
-
   return {
     status: 'pending_created',
-    eventId: batch.createdIds[0]!,
-    eventIds: batch.createdIds.length > 1 ? batch.createdIds : undefined,
+    eventId: result.createdIds[0]!,
+    eventIds: result.createdIds.length > 1 ? result.createdIds : undefined,
   };
 }

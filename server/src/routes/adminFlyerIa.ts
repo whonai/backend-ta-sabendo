@@ -22,6 +22,11 @@ import {
   summarizeFlyerBatchResults,
   type FlyerBatchItemResult,
 } from '../utils/flyerAlreadyRegistered';
+import { runInstagramUrlFlyerIngest } from '../services/instagram/instagramUrlFlyerIngestService';
+import {
+  enqueueInstagramUrlQueueItems,
+  listInstagramUrlQueueItems,
+} from '../services/instagram/instagramUrlQueueService';
 
 const router = Router();
 
@@ -103,6 +108,72 @@ function readFlyerEventsBody(body: unknown): { events: unknown[] } | { error: st
   }
   return { events: raw };
 }
+
+router.get('/events/instagram-url-queue', async (req, res) => {
+  const limitRaw = Number(req.query.limit ?? '40');
+  const limit = Number.isFinite(limitRaw) ? limitRaw : 40;
+  const items = await listInstagramUrlQueueItems(limit);
+  res.json({ items });
+});
+
+router.post('/events/instagram-url-queue', async (req, res) => {
+  const urls =
+    typeof req.body?.urls === 'string'
+      ? req.body.urls
+      : typeof req.body?.url === 'string'
+        ? req.body.url
+        : '';
+  const forceReprocess =
+    req.body?.forceReprocess === true ||
+    req.body?.force === true ||
+    String(req.body?.forceReprocess ?? '').trim() === '1';
+
+  if (!urls.trim()) {
+    return res.status(400).json({
+      success: false,
+      code: 'urls_required',
+      message: 'Envie uma ou mais URLs (uma por linha) em urls ou url.',
+      added: [],
+      skipped: [],
+    });
+  }
+
+  const outcome = await enqueueInstagramUrlQueueItems(urls, { forceReprocess });
+  const httpStatus = outcome.added.length > 0 ? 201 : 200;
+  res.status(httpStatus).json({
+    success: outcome.added.length > 0 || outcome.skipped.length === 0,
+    added: outcome.added,
+    skipped: outcome.skipped,
+    message:
+      outcome.added.length > 0
+        ? `${outcome.added.length} URL(s) na fila da cron do Radar.`
+        : outcome.skipped.length > 0
+          ? 'Nenhuma URL nova foi enfileirada — veja skipped.'
+          : 'Nada a enfileirar.',
+  });
+});
+
+router.post('/events/ingest-instagram-url', jsonLarge, async (req, res) => {
+  try {
+    const url = String(req.body?.url ?? req.body?.instagramUrl ?? '').trim();
+    if (!url) {
+      return res.status(400).json({
+        success: false,
+        code: 'url_required',
+        message: 'Cole a URL do post, carrossel ou reel do Instagram.',
+      });
+    }
+    const payload = await runInstagramUrlFlyerIngest(url);
+    const httpStatus = payload.pendingCreated > 0 ? 201 : 200;
+    res.status(httpStatus).json(payload);
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : 'instagram_url_ingest_failed';
+    const message = err instanceof Error ? err.message : 'Falha na ingestão por URL do Instagram';
+    const status = code === 'url_required' || code === 'invalid_instagram_url' ? 400 : 502;
+    res.status(status).json({ success: false, code, message });
+  }
+});
 
 router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
   try {
