@@ -41,6 +41,10 @@ export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
     options: { name: 'events_status_date' },
   },
   {
+    key: { status: 1, date: 1, title: 1 },
+    options: { name: 'events_dedup_status_date_title' },
+  },
+  {
     key: { status: 1, startDate: 1 },
     options: { name: 'events_status_startDate' },
   },

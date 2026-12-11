@@ -10,6 +10,7 @@ import {
 } from './instagramRadarOverrideUrlsRunner';
 import type { InstagramUrlQueueCronBatchResult } from './instagramUrlQueueService';
 import type { InstagramRadarBatchSummary } from './instagramRadarCollectRunner';
+import { logInstagramRadarCollectFinalSummary } from './instagramRadarCollectRunSummary';
 
 export type InstagramRadarCollectPipelineResult = {
   batch: InstagramRadarBatchSummary;
@@ -72,7 +73,7 @@ export async function runInstagramRadarCollectPipeline(): Promise<InstagramRadar
     ...metrics,
   });
 
-  return {
+  const pipelineResult: InstagramRadarCollectPipelineResult = {
     batch,
     overrideUrls,
     urlQueue,
@@ -81,4 +82,7 @@ export async function runInstagramRadarCollectPipeline(): Promise<InstagramRadar
     finishedAt,
     durationMs,
   };
+
+  logInstagramRadarCollectFinalSummary(pipelineResult);
+  return pipelineResult;
 }

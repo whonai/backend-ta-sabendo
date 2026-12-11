@@ -6,11 +6,13 @@ import {
 import {
   flyerImageBufferToDataUrl,
   mimeTypeFromImagePath,
+  optimizeFlyerImageBufferForPersist,
 } from '../events/flyerImageDataUrl';
 import {
   enrichedFlyerRowToPersistBody,
   persistFlyerRowsSkippingDuplicates,
 } from '../events/flyerIaPersistService';
+import type { FlyerPersistItemLog } from '../events/flyerPersistStructuredLog';
 import EventModel from '../../models/event';
 import { flyerIaMongoUpsert } from '../events/flyerIaEventsCollectionDoc';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
@@ -40,6 +42,9 @@ export type InstagramFlyerIngestResult = {
   skippedAlreadyRegistered: number;
   updatedPendingDuplicates: number;
   eventsExtracted: number;
+  discarded: number;
+  persistErrors: number;
+  itemLogs: FlyerPersistItemLog[];
 };
 
 function normalizeStoryInstagramUsername(raw: string): string {
@@ -111,14 +116,18 @@ export async function ingestInstagramFlyerFromBuffer(
   const captionParts = [(provenance.captionHint || '').trim()].filter(Boolean);
   const caption = captionParts.length ? captionParts.join('\n') : undefined;
 
-  const persistedImageUrl = flyerImageBufferToDataUrl(buffer, mimeType);
-
   const rows: EnrichedFlyerExtractRow[] = await extractAndEnrichFlyerRowsFromImage(
     buffer,
     mimeType,
     caption,
     permalink
   );
+
+  const { buffer: persistBuffer, mimeType: persistMime } = await optimizeFlyerImageBufferForPersist(
+    buffer,
+    mimeType
+  );
+  const persistedImageUrl = flyerImageBufferToDataUrl(persistBuffer, persistMime);
 
   if (rows.length === 0) {
     throw new Error('Flyer Gemini: nenhum evento identificado na imagem');
@@ -146,7 +155,12 @@ export async function ingestInstagramFlyerFromBuffer(
 
   // eslint-disable-next-line no-console
   console.log(
-    `${logPrefix} ${batch.createdIds.length} pending (ignorados=${batch.skippedAlreadyRegistered}, atualizados=${batch.updatedPendingDuplicates}) mídia=${provenance.instagramMediaId} · ${rows.length} item(ns) no flyer`
+    `${logPrefix} resumo mídia=${provenance.instagramMediaId}: extraídos=${rows.length}` +
+      ` salvo=${batch.createdIds.length - batch.updatedPendingDuplicates}` +
+      ` atualizado=${batch.updatedPendingDuplicates}` +
+      ` pulado=${batch.skippedAlreadyRegistered}` +
+      ` descartado=${batch.discarded}` +
+      ` erro=${batch.errors}`
   );
 
   return {
@@ -154,6 +168,9 @@ export async function ingestInstagramFlyerFromBuffer(
     skippedAlreadyRegistered: batch.skippedAlreadyRegistered,
     updatedPendingDuplicates: batch.updatedPendingDuplicates,
     eventsExtracted: rows.length,
+    discarded: batch.discarded,
+    persistErrors: batch.errors,
+    itemLogs: batch.itemLogs,
   };
 }
 

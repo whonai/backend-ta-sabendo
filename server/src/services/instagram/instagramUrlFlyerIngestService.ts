@@ -14,6 +14,8 @@ import {
 } from './instagramFlyerIngestService';
 import { mimeTypeFromImagePath } from '../events/flyerImageDataUrl';
 import { assertGeminiReadyForVision } from '../vision/geminiRuntimeStatus';
+import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
+import type { FlyerPersistItemLog } from '../events/flyerPersistStructuredLog';
 
 const INGEST_ORIGIN = 'motor_flyer_instagram_url';
 const MAX_POST_SLIDES = 12;
@@ -34,6 +36,9 @@ export type InstagramUrlFlyerIngestResponse = {
   updatedPendingDuplicates: number;
   createdEventIds: string[];
   imageErrors: { index: number; mediaId: string; message: string }[];
+  discarded: number;
+  persistErrors: number;
+  itemLogs: FlyerPersistItemLog[];
 };
 
 function imageDownloadUrlFromPost(item: InstagramPostItem): string | undefined {
@@ -80,7 +85,14 @@ async function processImageWorkItem(
   baseProvenance: Omit<InstagramFlyerProvenance, 'instagramMediaId'>,
   aggregate: Pick<
     InstagramUrlFlyerIngestResponse,
-    'pendingCreated' | 'skippedAlreadyRegistered' | 'updatedPendingDuplicates' | 'createdEventIds' | 'imageErrors'
+    | 'pendingCreated'
+    | 'skippedAlreadyRegistered'
+    | 'updatedPendingDuplicates'
+    | 'createdEventIds'
+    | 'imageErrors'
+    | 'discarded'
+    | 'persistErrors'
+    | 'itemLogs'
   >
 ): Promise<void> {
   try {
@@ -106,10 +118,17 @@ async function processImageWorkItem(
       '[Instagram][UrlFlyer]'
     );
 
-    aggregate.pendingCreated += result.createdIds.length;
+    const newlyCreated = Math.max(
+      0,
+      result.createdIds.length - result.updatedPendingDuplicates
+    );
+    aggregate.pendingCreated += newlyCreated;
     aggregate.skippedAlreadyRegistered += result.skippedAlreadyRegistered;
     aggregate.updatedPendingDuplicates += result.updatedPendingDuplicates;
     aggregate.createdEventIds.push(...result.createdIds);
+    aggregate.discarded += result.discarded;
+    aggregate.persistErrors += result.persistErrors;
+    aggregate.itemLogs.push(...result.itemLogs);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     aggregate.imageErrors.push({ index: work.index, mediaId: work.mediaId, message });
@@ -165,6 +184,9 @@ export async function runInstagramUrlFlyerIngest(rawUrl: string): Promise<Instag
     updatedPendingDuplicates: 0,
     createdEventIds: [],
     imageErrors: [],
+    discarded: 0,
+    persistErrors: 0,
+    itemLogs: [],
   };
 
   try {
@@ -249,9 +271,12 @@ export async function runInstagramUrlFlyerIngest(rawUrl: string): Promise<Instag
     };
 
     aggregate.imagesProcessed = workItems.length;
-    for (const item of workItems) {
-      await processImageWorkItem(item, baseProvenance, aggregate);
-    }
+    const pipelineLimiter = getInstagramRadarPipelineLimiter();
+    await Promise.all(
+      workItems.map((item) =>
+        pipelineLimiter(() => processImageWorkItem(item, baseProvenance, aggregate))
+      )
+    );
 
     aggregate.success = aggregate.pendingCreated > 0 || aggregate.imagesProcessed > 0;
     aggregate.code =
@@ -263,6 +288,14 @@ export async function runInstagramUrlFlyerIngest(rawUrl: string): Promise<Instag
             ? 'instagram_url_extract_failed'
             : 'instagram_url_no_new_events';
     aggregate.message = buildSummaryMessage(aggregate);
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][UrlFlyer] resumo ${aggregate.canonicalUrl}: imagens=${aggregate.imagesProcessed}` +
+        ` novo_pending=${aggregate.pendingCreated} atualizado=${aggregate.updatedPendingDuplicates}` +
+        ` pulado=${aggregate.skippedAlreadyRegistered} descartado=${aggregate.discarded}` +
+        ` erro=${aggregate.persistErrors + aggregate.imageErrors.length}`
+    );
 
     return aggregate;
   } finally {

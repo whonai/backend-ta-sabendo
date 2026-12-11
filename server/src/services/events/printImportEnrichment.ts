@@ -22,7 +22,8 @@ function geoToRow(geo: FlyerIaResolvedGeo, found: boolean): PrintImportEnrichedR
   };
 }
 
-function isDateBeyondPublicListHorizon(ymd: string): boolean {
+/** Data além da aba pública (+45d) — evento segue como pending incompleto ou pode ser descartado na ingestão. */
+export function isDateBeyondPublicListHorizon(ymd: string): boolean {
   if (!isValidYmd(ymd)) return false;
   const today = formatYmdInBahia();
   if (ymd < today) return false;

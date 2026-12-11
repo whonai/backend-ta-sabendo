@@ -120,7 +120,14 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
 }
 
 export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBatchSummary> {
-  const { handles, profiles, fromEnvOverride } = await resolveInstagramRadarHandlesForCollect();
+  const resolved = await resolveInstagramRadarHandlesForCollect();
+  const { handles, profiles, fromEnvOverride, skippedForUrlsOnly } = resolved;
+  if (skippedForUrlsOnly) {
+    // eslint-disable-next-line no-console
+    console.log(
+      '[Instagram][Radar] INSTAGRAM_RADAR_OVERRIDE_URLS preenchido e handles vazio — varredura de perfis active omitida.'
+    );
+  }
   const reelsLimit = instagramRadarReelsLimit();
   const postsLimit = instagramRadarPostsLimit();
   const reelsCollector = InstagramReelsApifyGeminiCollectService.create();

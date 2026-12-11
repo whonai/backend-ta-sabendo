@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { InstagramRadarBatchSummary } from './instagramRadarCollectRunner';
 import type { InstagramRadarOverrideUrlsBatchResult } from './instagramRadarOverrideUrlsRunner';
 import type { InstagramUrlQueueCronBatchResult } from './instagramUrlQueueService';
+import { consolidateOverrideUrlBatch } from './instagramRadarCollectRunSummary';
 
 export type InstagramRadarScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -176,12 +177,14 @@ export async function finalizeInstagramRadarScraperRunReport(
     `- Trigger: \`${record.trigger}\``,
   ];
   if (overrideUrls && overrideUrls.urlsRequested > 0) {
+    const urlTotals = consolidateOverrideUrlBatch(overrideUrls);
     lines.push(
       `### URLs do dispatch (override)`,
-      `- Processadas: **${overrideUrls.urlsProcessed}/${overrideUrls.urlsRequested}**`,
-      `- Pending criados: **${overrideUrls.pendingCreated}**`,
-      `- Duplicados pulados: **${overrideUrls.skippedDuplicates}**`,
-      `- Inválidas: **${overrideUrls.urlsInvalid}** · Falhas: **${overrideUrls.urlsFailed}**`
+      `- Processadas: **${urlTotals.urlsProcessadas}/${overrideUrls.urlsRequested}**`,
+      `- Imagens/frames: **${urlTotals.imagensOuFramesProcessados}**`,
+      `- Salvos: **${urlTotals.salvos}** · Atualizados: **${urlTotals.atualizados}**`,
+      `- Pulados (duplicado): **${urlTotals.puladosDuplicados}** · Descartados: **${urlTotals.descartados}**`,
+      `- Erros: **${urlTotals.erros}** · Inválidas: **${overrideUrls.urlsInvalid}** · Falhas URL: **${overrideUrls.urlsFailed}**`
     );
   }
   if (urlQueue && (urlQueue.processed.length > 0 || urlQueue.remainingQueued > 0)) {

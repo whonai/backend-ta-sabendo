@@ -78,23 +78,39 @@ export type ExactDuplicateResult = {
   existingEventId?: string;
 };
 
+/** Evita carregar `imageUrl` base64 na RAM durante deduplicação. */
+const EVENT_DEDUP_QUERY_PROJECTION = { imageUrl: 0 } as const;
+
+function buildDedupMongoFilter(candidate: EventContentFields): Record<string, unknown> {
+  const date = normStr(candidate.date);
+  const title = normStr(candidate.title);
+  const filter: Record<string, unknown> = {
+    status: { $nin: ['rejected'] },
+  };
+  if (date && title) {
+    filter.date = date;
+    filter.title = title;
+  } else if (date) {
+    filter.date = date;
+  } else if (title) {
+    filter.title = title;
+  } else {
+    const or: Record<string, unknown>[] = [];
+    if (date) or.push({ date });
+    if (title) or.push({ title });
+    if (or.length) filter.$or = or;
+  }
+  return filter;
+}
+
 export async function findExactContentDuplicate(params: {
   candidate: EventContentFields;
   excludeEventId?: string;
 }): Promise<ExactDuplicateResult> {
   const fingerprint = eventContentFingerprint(params.candidate);
-  const date = normStr(params.candidate.date);
-  const title = normStr(params.candidate.title);
+  const filter = buildDedupMongoFilter(params.candidate);
 
-  const filter: Record<string, unknown> = {
-    status: { $nin: ['rejected'] },
-  };
-  const or: Record<string, unknown>[] = [];
-  if (date) or.push({ date });
-  if (title) or.push({ title });
-  if (or.length) filter.$or = or;
-
-  const rows = await EventModel.find(filter).lean();
+  const rows = await EventModel.find(filter).select(EVENT_DEDUP_QUERY_PROJECTION).lean();
   for (const row of rows) {
     const doc = row as EventContentFields & { id?: unknown };
     const existingId = String(doc.id || '');

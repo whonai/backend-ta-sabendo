@@ -18,6 +18,17 @@ import {
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
 import { dayDiffYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import type { EnrichedFlyerExtractRow } from './flyerIaImageExtractService';
+import { isDateBeyondPublicListHorizon } from './printImportEnrichment';
+import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from './publicEventsListPagination';
+import {
+  appendFlyerPersistItemLog,
+  flyerEventLogContext,
+  logFlyerPersistLine,
+  type FlyerPersistItemLog,
+} from './flyerPersistStructuredLog';
+import { flyerAlreadyRegisteredStatusHint } from '../../utils/flyerAlreadyRegistered';
+
+const FLYER_REGISTRATION_LOOKUP_PROJECTION = { imageUrl: 0 } as const;
 
 export type FlyerPersistOutcome = {
   row: Record<string, unknown>;
@@ -154,7 +165,9 @@ export async function findFlyerRegistrationMatch(doc: Record<string, unknown>): 
 } | null> {
   const dup = await findExactContentDuplicate({ candidate: doc });
   if (!dup.isDuplicate || !dup.existingEventId) return null;
-  const existingRaw = await EventModel.findOne({ id: dup.existingEventId }).lean();
+  const existingRaw = await EventModel.findOne({ id: dup.existingEventId })
+    .select(FLYER_REGISTRATION_LOOKUP_PROJECTION)
+    .lean();
   const existing = (existingRaw || {}) as Record<string, unknown>;
   return {
     existingEventId: dup.existingEventId,
@@ -220,6 +233,9 @@ export type FlyerBatchPersistResult = {
   createdIds: string[];
   skippedAlreadyRegistered: number;
   updatedPendingDuplicates: number;
+  discarded: number;
+  errors: number;
+  itemLogs: FlyerPersistItemLog[];
 };
 
 export function enrichedFlyerRowToPersistBody(
@@ -272,32 +288,88 @@ export async function persistFlyerRowsSkippingDuplicates(
   const createdIds: string[] = [];
   let skippedAlreadyRegistered = 0;
   let updatedPendingDuplicates = 0;
+  let discarded = 0;
+  let errors = 0;
+  const itemLogs: FlyerPersistItemLog[] = [];
 
   for (let index = 0; index < bodies.length; index += 1) {
     const body = bodies[index]!;
+    const ctx = flyerEventLogContext(body);
+
+    const eventDate = String(body.date || '').trim();
+    if (eventDate && isDateBeyondPublicListHorizon(eventDate)) {
+      discarded += 1;
+      const reason = `fora do horizonte de ${PUBLIC_EVENTS_TAB_HORIZON_DAYS} dias (data ${eventDate})`;
+      logFlyerPersistLine(logPrefix, 'DESCARTADO', `${ctx} — ${reason}`);
+      appendFlyerPersistItemLog(itemLogs, {
+        action: 'DESCARTADO',
+        title: body.title,
+        date: eventDate,
+        locationLabel: body.venueName,
+        reason,
+      });
+      continue;
+    }
+
     try {
       const outcome = await persistFlyerAsPending(body);
       const id = String(outcome.row.id || '');
       if (id) createdIds.push(id);
       if (outcome.reusedPendingDuplicate) {
         updatedPendingDuplicates += 1;
-        // eslint-disable-next-line no-console
-        console.log(
-          `${logPrefix} Item ${index + 1}/${bodies.length}: pending existente atualizado (${id})`
-        );
+        logFlyerPersistLine(logPrefix, 'ATUALIZADO', `${ctx} — id=${id} (pending existente)`);
+        appendFlyerPersistItemLog(itemLogs, {
+          action: 'ATUALIZADO',
+          eventId: id,
+          title: body.title,
+          date: body.date,
+          locationLabel: body.venueName,
+        });
+      } else if (id) {
+        logFlyerPersistLine(logPrefix, 'SALVO', `${ctx} — id=${id} (pending)`);
+        appendFlyerPersistItemLog(itemLogs, {
+          action: 'SALVO',
+          eventId: id,
+          title: body.title,
+          date: body.date,
+          locationLabel: body.venueName,
+        });
       }
     } catch (err: unknown) {
       if (err instanceof FlyerAlreadyRegisteredError) {
         skippedAlreadyRegistered += 1;
-        // eslint-disable-next-line no-console
-        console.log(
-          `${logPrefix} Item ${index + 1}/${bodies.length}: já cadastrado (${err.existingStatus}) id=${err.existingEventId} — ignorado`
-        );
+        const hint = flyerAlreadyRegisteredStatusHint(err.existingStatus);
+        const reason = `${hint} · id=${err.existingEventId}`;
+        logFlyerPersistLine(logPrefix, 'PULADO', `${ctx} — ${reason}`);
+        appendFlyerPersistItemLog(itemLogs, {
+          action: 'PULADO',
+          eventId: err.existingEventId,
+          title: body.title,
+          date: body.date,
+          locationLabel: body.venueName,
+          reason,
+        });
         continue;
       }
-      throw err;
+      errors += 1;
+      const message = err instanceof Error ? err.message : String(err);
+      logFlyerPersistLine(logPrefix, 'ERRO', `${ctx} — ${message}`);
+      appendFlyerPersistItemLog(itemLogs, {
+        action: 'ERRO',
+        title: body.title,
+        date: body.date,
+        locationLabel: body.venueName,
+        reason: message,
+      });
     }
   }
 
-  return { createdIds, skippedAlreadyRegistered, updatedPendingDuplicates };
+  return {
+    createdIds,
+    skippedAlreadyRegistered,
+    updatedPendingDuplicates,
+    discarded,
+    errors,
+    itemLogs,
+  };
 }
