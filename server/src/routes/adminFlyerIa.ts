@@ -154,6 +154,13 @@ function formatFlyerExtractError(err: unknown): { status: number; message: strin
   return { status, message };
 }
 
+type FlyerPersistOutcome = {
+  row: Record<string, unknown>;
+  httpStatus: 200 | 201;
+  reusedPendingDuplicate?: boolean;
+  persistMessage?: string;
+};
+
 async function persistFlyerAsPending(
   body: FlyerIaPublishInput & {
     lat?: number | null;
@@ -162,7 +169,7 @@ async function persistFlyerAsPending(
     incompleteFields?: string[];
     publishNow?: boolean;
   }
-): Promise<Record<string, unknown>> {
+): Promise<FlyerPersistOutcome> {
   const title = (body.title || '').trim();
   if (title.length < 2) {
     throw new Error('Título obrigatório');
@@ -253,10 +260,59 @@ async function persistFlyerAsPending(
   ensureMunicipalityOnRecord(doc, venueDoc);
 
   const dup = await findExactContentDuplicate({ candidate: doc });
-  if (dup.isDuplicate) {
-    const err = new Error('Já existe evento com o mesmo conteúdo publicado ou na fila.');
-    (err as Error & { code?: string; existingEventId?: string }).code = 'duplicate_event_publish';
-    (err as Error & { existingEventId?: string }).existingEventId = dup.existingEventId;
+  if (dup.isDuplicate && dup.existingEventId) {
+    const existingRaw = await EventModel.findOne({ id: dup.existingEventId }).lean();
+    const existing = (existingRaw || {}) as Record<string, unknown>;
+    const existingStatus = String(existing.status || '');
+
+    if (existingStatus === 'pending') {
+      const mergedId = String(existing.id || dup.existingEventId);
+      const mergedDoc: Record<string, unknown> = {
+        ...doc,
+        id: mergedId,
+        externalId: existing.externalId ?? doc.externalId,
+        createdAt: existing.createdAt ?? doc.createdAt,
+        updatedAt: new Date().toISOString(),
+        status: body.publishNow ? 'published' : 'pending',
+      };
+      ensureMunicipalityOnRecord(mergedDoc, venueDoc);
+      const normalized = normalizeEventPayload(mergedDoc, { preserveCuratorialStatus: false });
+      if (!body.publishNow) {
+        normalized.status = 'pending';
+      }
+      const upsert = flyerIaMongoUpsert(normalized);
+      await EventModel.findOneAndUpdate({ id: mergedId }, upsert);
+      invalidatePublicEventsListCache();
+      const saved = await EventModel.findOne({ id: mergedId }).lean();
+      return {
+        row: (saved || normalized) as Record<string, unknown>,
+        httpStatus: 200,
+        reusedPendingDuplicate: true,
+        persistMessage:
+          'Este evento já estava na fila de revisão — o card existente foi atualizado (sem duplicata).',
+      };
+    }
+
+    const statusHint =
+      existingStatus === 'published'
+        ? 'já publicado no mapa'
+        : existingStatus === 'pending_location'
+          ? 'aguardando localização'
+          : existingStatus
+            ? `status “${existingStatus}”`
+            : 'já na base';
+
+    const err = new Error(
+      `Mesmo conteúdo já cadastrado (${statusHint}). Revise na fila de curadoria — id ${dup.existingEventId}.`
+    );
+    const enriched = err as Error & {
+      code?: string;
+      existingEventId?: string;
+      existingStatus?: string;
+    };
+    enriched.code = 'duplicate_event_publish';
+    enriched.existingEventId = dup.existingEventId;
+    enriched.existingStatus = existingStatus;
     throw err;
   }
 
@@ -268,7 +324,10 @@ async function persistFlyerAsPending(
   await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
   invalidatePublicEventsListCache();
   const saved = await EventModel.findOne({ id: doc.id }).lean();
-  return (saved || normalized) as Record<string, unknown>;
+  return {
+    row: (saved || normalized) as Record<string, unknown>,
+    httpStatus: 201,
+  };
 }
 
 router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
@@ -362,15 +421,21 @@ router.post('/events/publish-flyer', jsonLarge, async (req, res) => {
       venueId?: string;
       incompleteFields?: string[];
     };
-    const saved = await persistFlyerAsPending({ ...body, publishNow: false });
-    res.status(201).json(toAdminPendingEventListItem(saved));
+    const outcome = await persistFlyerAsPending({ ...body, publishNow: false });
+    res.status(outcome.httpStatus).json({
+      ...toAdminPendingEventListItem(outcome.row),
+      ...(outcome.reusedPendingDuplicate ? { reusedPendingDuplicate: true } : {}),
+      ...(outcome.persistMessage ? { persistMessage: outcome.persistMessage } : {}),
+    });
   } catch (err: unknown) {
     const code = (err as Error & { code?: string }).code;
     if (code === 'duplicate_event_publish') {
+      const tagged = err as Error & { existingEventId?: string; existingStatus?: string };
       return res.status(409).json({
         code,
         message: err instanceof Error ? err.message : 'Duplicado',
-        existingEventId: (err as Error & { existingEventId?: string }).existingEventId,
+        existingEventId: tagged.existingEventId,
+        existingStatus: tagged.existingStatus,
       });
     }
     const message = err instanceof Error ? err.message : 'Falha ao salvar na fila';
@@ -388,23 +453,38 @@ router.post('/events/publish-flyer-batch', jsonLarge, async (req, res) => {
       return res.status(400).json({ message: 'Máximo de 80 eventos por lote' });
     }
 
-    const saved: ReturnType<typeof toAdminPendingEventListItem>[] = [];
+    const saved: (ReturnType<typeof toAdminPendingEventListItem> & {
+      reusedPendingDuplicate?: boolean;
+      persistMessage?: string;
+    })[] = [];
+    let reusedCount = 0;
     for (const item of raw) {
-      const row = await persistFlyerAsPending({
+      const outcome = await persistFlyerAsPending({
         ...(item as FlyerIaPublishInput & { lat?: number | null; lng?: number | null }),
         publishNow: false,
       });
-      saved.push(toAdminPendingEventListItem(row));
+      if (outcome.reusedPendingDuplicate) reusedCount += 1;
+      saved.push({
+        ...toAdminPendingEventListItem(outcome.row),
+        ...(outcome.reusedPendingDuplicate ? { reusedPendingDuplicate: true } : {}),
+        ...(outcome.persistMessage ? { persistMessage: outcome.persistMessage } : {}),
+      });
     }
 
-    res.status(201).json({ items: saved, count: saved.length });
+    res.status(201).json({
+      items: saved,
+      count: saved.length,
+      reusedPendingDuplicates: reusedCount,
+    });
   } catch (err: unknown) {
     const code = (err as Error & { code?: string }).code;
     if (code === 'duplicate_event_publish') {
+      const tagged = err as Error & { existingEventId?: string; existingStatus?: string };
       return res.status(409).json({
         code,
         message: err instanceof Error ? err.message : 'Duplicado',
-        existingEventId: (err as Error & { existingEventId?: string }).existingEventId,
+        existingEventId: tagged.existingEventId,
+        existingStatus: tagged.existingStatus,
       });
     }
     const message = err instanceof Error ? err.message : 'Falha ao salvar lote';
