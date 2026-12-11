@@ -139,10 +139,26 @@ router.post('/submit-for-review', async (req, res) => {
     if (!isValidYmd(date)) {
       return res.status(400).json({ message: 'Informe a data no formato AAAA-MM-DD' });
     }
-    const startTime = normalizeHm((body.startTime || '20:00').trim());
+    const startTimeRaw = (body.startTime || '').trim();
+    if (!startTimeRaw) {
+      return res.status(400).json({ message: 'Informe o horário do evento' });
+    }
+    const startTime = normalizeHm(startTimeRaw);
     const venueName = (body.venueName || '').trim();
     if (venueName.length < 2) {
       return res.status(400).json({ message: 'Informe o nome do local' });
+    }
+    const addressInput = (body.address || '').trim();
+    if (addressInput.length < 4) {
+      return res.status(400).json({ message: 'Informe o endereço do evento' });
+    }
+    const userDescription = (body.description || '').trim();
+    if (userDescription.length < 2) {
+      return res.status(400).json({ message: 'Informe uma descrição curta do evento' });
+    }
+    const categoryInput = (body.category || '').trim();
+    if (categoryInput.length < 1) {
+      return res.status(400).json({ message: 'Selecione uma categoria' });
     }
     const imageUrl = (body.imageUrl || '').trim();
     if (!isAcceptableEventImageUrl(imageUrl, { source: 'organizer' })) {
@@ -154,7 +170,7 @@ router.post('/submit-for-review', async (req, res) => {
     }
 
     const categoryDraft: Record<string, unknown> = {
-      category: body.category || 'shows',
+      category: categoryInput,
       title,
     };
     classifyAndNormalizeEventCategory(categoryDraft);
@@ -162,7 +178,7 @@ router.post('/submit-for-review', async (req, res) => {
 
     const city = (body.city || 'Feira de Santana').trim();
     const state = (body.state || 'BA').trim().toUpperCase().slice(0, 2);
-    let address = (body.address || '').trim();
+    let address = addressInput;
     let lat: number | null = null;
     let lng: number | null = null;
     let geoPrecision: 'exact' | 'approximate' | 'neighborhood' | 'city_center' | 'pending' | undefined;
@@ -180,10 +196,9 @@ router.post('/submit-for-review', async (req, res) => {
     if (!address) address = geo.resolvedAddress;
 
     const incompleteFields: string[] = [];
-    if (address.length < 4) incompleteFields.push('address');
     if (!body.neighborhood?.trim()) incompleteFields.push('neighborhood');
 
-    const descriptionParts = [(body.description || '').trim()];
+    const descriptionParts = [userDescription];
     descriptionParts.push(`Contato organizador: ${organizerContact}`);
     const description = descriptionParts.filter(Boolean).join('\n\n');
 
