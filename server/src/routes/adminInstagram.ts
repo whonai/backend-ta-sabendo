@@ -47,7 +47,10 @@ router.get('/events/pending', async (req, res) => {
     limit: 20,
     maxLimit: 100,
   });
-  const filter = { status: 'pending' as const };
+  const source =
+    typeof req.query.source === 'string' ? req.query.source.trim() : '';
+  const filter: Record<string, unknown> = { status: 'pending' };
+  if (source) filter.source = source;
   const [rows, total] = await Promise.all([
     EventModel.find(filter).sort({ startDate: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
     EventModel.countDocuments(filter),

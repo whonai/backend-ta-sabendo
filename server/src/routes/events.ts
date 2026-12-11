@@ -230,6 +230,10 @@ router.post('/submit-for-review', async (req, res) => {
       externalId
     );
     doc.origin = 'user';
+    const submittedByUserId = getRequestUserId(req);
+    if (submittedByUserId) {
+      doc.submittedByUserId = submittedByUserId;
+    }
 
     const dup = await findExactContentDuplicate({ candidate: doc });
     if (dup.isDuplicate) {
@@ -257,6 +261,37 @@ router.post('/submit-for-review', async (req, res) => {
     const message = err instanceof Error ? err.message : 'Erro ao enviar evento';
     res.status(500).json({ message });
   }
+});
+
+/** Status público das divulgações enviadas pelo formulário gratuito (por id salvo no dispositivo). */
+router.get('/organizer-submissions/status', async (req, res) => {
+  const rawIds = typeof req.query.ids === 'string' ? req.query.ids : '';
+  const ids = rawIds
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, 30);
+  if (ids.length === 0) {
+    res.json({ items: [] });
+    return;
+  }
+  const rows = await EventModel.find({
+    id: { $in: ids },
+    source: 'organizer',
+  })
+    .select({ id: 1, title: 1, date: 1, startTime: 1, status: 1 })
+    .lean();
+  const items = rows.map((row) => {
+    const r = row as Record<string, unknown>;
+    return {
+      id: String(r.id || ''),
+      title: String(r.title || ''),
+      date: r.date ? String(r.date) : undefined,
+      startTime: r.startTime ? String(r.startTime) : undefined,
+      status: String(r.status || 'pending'),
+    };
+  });
+  res.json({ items });
 });
 
 router.get('/:id', async (req, res) => {
