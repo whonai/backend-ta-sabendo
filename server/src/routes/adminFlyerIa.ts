@@ -12,6 +12,14 @@ import {
   type FlyerIaPublishInput,
 } from '../services/events/flyerIaEventsCollectionDoc';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
+import {
+  DUPLICATE_EVENT_PUBLISH_CODE,
+  FLYER_PUBLISH_BATCH_MAX,
+  FlyerAlreadyRegisteredError,
+  previewFromExistingFlyer,
+  summarizeFlyerBatchResults,
+  type FlyerBatchItemResult,
+} from '../utils/flyerAlreadyRegistered';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { enrichPrintExtractedEvent } from '../services/events/printImportEnrichment';
@@ -164,15 +172,18 @@ type FlyerPersistOutcome = {
   persistMessage?: string;
 };
 
-async function persistFlyerAsPending(
-  body: FlyerIaPublishInput & {
-    lat?: number | null;
-    lng?: number | null;
-    venueId?: string;
-    incompleteFields?: string[];
-    publishNow?: boolean;
-  }
-): Promise<FlyerPersistOutcome> {
+type FlyerPersistBody = FlyerIaPublishInput & {
+  lat?: number | null;
+  lng?: number | null;
+  venueId?: string;
+  incompleteFields?: string[];
+  publishNow?: boolean;
+};
+
+async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
+  doc: Record<string, unknown>;
+  venueDoc: Record<string, unknown> | null;
+}> {
   const title = (body.title || '').trim();
   if (title.length < 2) {
     throw new Error('Título obrigatório');
@@ -278,15 +289,35 @@ async function persistFlyerAsPending(
     ? ((await VenueModel.findOne({ id: body.venueId }).lean()) as Record<string, unknown> | null)
     : null;
   ensureMunicipalityOnRecord(doc, venueDoc);
+  return { doc, venueDoc };
+}
 
+async function findFlyerRegistrationMatch(doc: Record<string, unknown>): Promise<{
+  existingEventId: string;
+  existingStatus: string;
+  existing: Record<string, unknown>;
+} | null> {
   const dup = await findExactContentDuplicate({ candidate: doc });
-  if (dup.isDuplicate && dup.existingEventId) {
-    const existingRaw = await EventModel.findOne({ id: dup.existingEventId }).lean();
-    const existing = (existingRaw || {}) as Record<string, unknown>;
-    const existingStatus = String(existing.status || '');
+  if (!dup.isDuplicate || !dup.existingEventId) return null;
+  const existingRaw = await EventModel.findOne({ id: dup.existingEventId }).lean();
+  const existing = (existingRaw || {}) as Record<string, unknown>;
+  return {
+    existingEventId: dup.existingEventId,
+    existingStatus: String(existing.status || ''),
+    existing,
+  };
+}
+
+async function persistFlyerAsPending(body: FlyerPersistBody): Promise<FlyerPersistOutcome> {
+  const { doc, venueDoc } = await prepareFlyerPersistDoc(body);
+  const match = await findFlyerRegistrationMatch(doc);
+
+  if (match) {
+    const existing = match.existing;
+    const existingStatus = match.existingStatus;
 
     if (existingStatus === 'pending') {
-      const mergedId = String(existing.id || dup.existingEventId);
+      const mergedId = String(existing.id || match.existingEventId);
       const mergedDoc: Record<string, unknown> = {
         ...doc,
         id: mergedId,
@@ -313,27 +344,7 @@ async function persistFlyerAsPending(
       };
     }
 
-    const statusHint =
-      existingStatus === 'published'
-        ? 'já publicado no mapa'
-        : existingStatus === 'pending_location'
-          ? 'aguardando localização'
-          : existingStatus
-            ? `status “${existingStatus}”`
-            : 'já na base';
-
-    const err = new Error(
-      `Mesmo conteúdo já cadastrado (${statusHint}). Revise na fila de curadoria — id ${dup.existingEventId}.`
-    );
-    const enriched = err as Error & {
-      code?: string;
-      existingEventId?: string;
-      existingStatus?: string;
-    };
-    enriched.code = 'duplicate_event_publish';
-    enriched.existingEventId = dup.existingEventId;
-    enriched.existingStatus = existingStatus;
-    throw err;
+    throw new FlyerAlreadyRegisteredError(existingStatus, match.existingEventId);
   }
 
   const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
@@ -348,6 +359,40 @@ async function persistFlyerAsPending(
     row: (saved || normalized) as Record<string, unknown>,
     httpStatus: 201,
   };
+}
+
+async function previewOneFlyerRegistration(
+  body: FlyerPersistBody,
+  index: number
+): Promise<ReturnType<typeof previewFromExistingFlyer>> {
+  try {
+    const { doc } = await prepareFlyerPersistDoc({ ...body, publishNow: false });
+    const match = await findFlyerRegistrationMatch(doc);
+    return previewFromExistingFlyer(
+      index,
+      match
+        ? { existingEventId: match.existingEventId, existingStatus: match.existingStatus }
+        : null
+    );
+  } catch (err: unknown) {
+    return {
+      index,
+      alreadyRegistered: false,
+      inReviewQueue: false,
+      message: err instanceof Error ? err.message : 'Não foi possível conferir este item',
+    };
+  }
+}
+
+function readFlyerEventsBody(body: unknown): { events: unknown[] } | { error: string } {
+  const raw = (body as { events?: unknown } | null)?.events;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { error: 'Envie events[] com ao menos um item' };
+  }
+  if (raw.length > FLYER_PUBLISH_BATCH_MAX) {
+    return { error: `Máximo de ${FLYER_PUBLISH_BATCH_MAX} eventos por lote` };
+  }
+  return { events: raw };
 }
 
 router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
@@ -448,11 +493,10 @@ router.post('/events/publish-flyer', jsonLarge, async (req, res) => {
       ...(outcome.persistMessage ? { persistMessage: outcome.persistMessage } : {}),
     });
   } catch (err: unknown) {
-    const code = (err as Error & { code?: string }).code;
-    if (code === 'duplicate_event_publish') {
-      const tagged = err as Error & { existingEventId?: string; existingStatus?: string };
+    if (err instanceof FlyerAlreadyRegisteredError || (err as { code?: string }).code === DUPLICATE_EVENT_PUBLISH_CODE) {
+      const tagged = err as FlyerAlreadyRegisteredError;
       return res.status(409).json({
-        code,
+        code: DUPLICATE_EVENT_PUBLISH_CODE,
         message: err instanceof Error ? err.message : 'Duplicado',
         existingEventId: tagged.existingEventId,
         existingStatus: tagged.existingStatus,
@@ -463,50 +507,87 @@ router.post('/events/publish-flyer', jsonLarge, async (req, res) => {
   }
 });
 
+router.post('/events/check-flyer-duplicates', jsonLarge, async (req, res) => {
+  const parsed = readFlyerEventsBody(req.body);
+  if ('error' in parsed) {
+    return res.status(400).json({ message: parsed.error });
+  }
+
+  const items = [];
+  for (let index = 0; index < parsed.events.length; index += 1) {
+    const item = parsed.events[index] as FlyerPersistBody;
+    items.push(await previewOneFlyerRegistration(item, index));
+  }
+  res.json({ items });
+});
+
 router.post('/events/publish-flyer-batch', jsonLarge, async (req, res) => {
   try {
-    const raw = req.body?.events;
-    if (!Array.isArray(raw) || raw.length === 0) {
-      return res.status(400).json({ message: 'Envie events[] com ao menos um item' });
-    }
-    if (raw.length > 80) {
-      return res.status(400).json({ message: 'Máximo de 80 eventos por lote' });
+    const parsed = readFlyerEventsBody(req.body);
+    if ('error' in parsed) {
+      return res.status(400).json({ message: parsed.error });
     }
 
     const saved: (ReturnType<typeof toAdminPendingEventListItem> & {
       reusedPendingDuplicate?: boolean;
       persistMessage?: string;
     })[] = [];
+    const results: (FlyerBatchItemResult & { id?: string })[] = [];
     let reusedCount = 0;
-    for (const item of raw) {
-      const outcome = await persistFlyerAsPending({
-        ...(item as FlyerIaPublishInput & { lat?: number | null; lng?: number | null }),
-        publishNow: false,
-      });
-      if (outcome.reusedPendingDuplicate) reusedCount += 1;
-      saved.push({
-        ...toAdminPendingEventListItem(outcome.row),
-        ...(outcome.reusedPendingDuplicate ? { reusedPendingDuplicate: true } : {}),
-        ...(outcome.persistMessage ? { persistMessage: outcome.persistMessage } : {}),
-      });
+
+    for (let index = 0; index < parsed.events.length; index += 1) {
+      const item = parsed.events[index];
+      try {
+        const outcome = await persistFlyerAsPending({
+          ...(item as FlyerPersistBody),
+          publishNow: false,
+        });
+        if (outcome.reusedPendingDuplicate) reusedCount += 1;
+        const row = {
+          ...toAdminPendingEventListItem(outcome.row),
+          ...(outcome.reusedPendingDuplicate ? { reusedPendingDuplicate: true } : {}),
+          ...(outcome.persistMessage ? { persistMessage: outcome.persistMessage } : {}),
+        };
+        saved.push(row);
+        results.push({
+          index,
+          outcome: 'saved',
+          id: row.id,
+          reusedPendingDuplicate: outcome.reusedPendingDuplicate,
+          message: outcome.persistMessage,
+        });
+      } catch (err: unknown) {
+        if (
+          err instanceof FlyerAlreadyRegisteredError ||
+          (err as { code?: string }).code === DUPLICATE_EVENT_PUBLISH_CODE
+        ) {
+          const tagged = err as FlyerAlreadyRegisteredError;
+          results.push({
+            index,
+            outcome: 'already_registered',
+            existingEventId: tagged.existingEventId,
+            existingStatus: tagged.existingStatus,
+            message: err instanceof Error ? err.message : 'Mesmo conteúdo já cadastrado.',
+          });
+          continue;
+        }
+        results.push({
+          index,
+          outcome: 'failed',
+          message: err instanceof Error ? err.message : 'Falha ao salvar item',
+        });
+      }
     }
 
-    res.status(201).json({
+    const summary = summarizeFlyerBatchResults(results);
+    res.status(200).json({
       items: saved,
       count: saved.length,
       reusedPendingDuplicates: reusedCount,
+      results,
+      summary,
     });
   } catch (err: unknown) {
-    const code = (err as Error & { code?: string }).code;
-    if (code === 'duplicate_event_publish') {
-      const tagged = err as Error & { existingEventId?: string; existingStatus?: string };
-      return res.status(409).json({
-        code,
-        message: err instanceof Error ? err.message : 'Duplicado',
-        existingEventId: tagged.existingEventId,
-        existingStatus: tagged.existingStatus,
-      });
-    }
     const message = err instanceof Error ? err.message : 'Falha ao salvar lote';
     res.status(500).json({ message, code: 'flyer_pending_batch_failed' });
   }
