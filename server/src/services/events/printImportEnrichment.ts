@@ -2,7 +2,8 @@ import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtrac
 import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
 import { buildFlyerIaGeoPreview, type FlyerIaResolvedGeo } from '../geo/flyerIaGeocode';
 import { lookupVenueByName } from '../geo/resolveVenueByName';
-import { isValidYmd } from '../../utils/eventSchedule';
+import { addDaysToYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
+import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from './publicEventsListPagination';
 
 export type PrintImportEnrichedRow = {
   extracted: GeminiFlyerExtractedFields;
@@ -19,6 +20,14 @@ function geoToRow(geo: FlyerIaResolvedGeo, found: boolean): PrintImportEnrichedR
     found,
     resolvedAddress: geo.resolvedAddress,
   };
+}
+
+function isDateBeyondPublicListHorizon(ymd: string): boolean {
+  if (!isValidYmd(ymd)) return false;
+  const today = formatYmdInBahia();
+  if (ymd < today) return false;
+  const maxYmd = addDaysToYmd(today, PUBLIC_EVENTS_TAB_HORIZON_DAYS);
+  return ymd > maxYmd;
 }
 
 function buildIncompleteAndInferred(input: {
@@ -45,6 +54,9 @@ function buildIncompleteAndInferred(input: {
     incomplete.push('date');
     inferred.push('date');
   } else if (input.dateInferred) {
+    incomplete.push('date');
+    inferred.push('date');
+  } else if (isDateBeyondPublicListHorizon(input.extracted.date)) {
     incomplete.push('date');
     inferred.push('date');
   }

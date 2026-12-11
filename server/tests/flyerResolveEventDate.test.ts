@@ -56,6 +56,12 @@ describe('resolveFlyerEventDate', () => {
     expect(r.ymd).toBe('2026-12-12');
     expect(r.inferred).toBe(false);
   });
+
+  it('não joga "10 de dezembro" para o ano seguinte no fim do mês', () => {
+    const r = resolveFlyerEventDate({ dataDiaMes: '10 de dezembro' }, '2026-12-11');
+    expect(r.ymd).toBe('2026-12-10');
+    expect(r.inPast).toBe(true);
+  });
 });
 
 describe('resolveDayMonthToYmd', () => {
@@ -63,8 +69,13 @@ describe('resolveDayMonthToYmd', () => {
     expect(resolveDayMonthToYmd('20/12', '2026-12-05')).toBe('2026-12-20');
   });
 
-  it('avança para o ano seguinte quando o dia/mês já passou', () => {
-    expect(resolveDayMonthToYmd('05/12', '2026-12-06')).toBe('2027-12-05');
+  it('mantém dezembro no ano corrente quando o dia já passou no mesmo mês', () => {
+    expect(resolveDayMonthToYmd('05/12', '2026-12-06')).toBe('2026-12-05');
+    expect(resolveDayMonthToYmd('10/12', '2026-12-11')).toBe('2026-12-10');
+  });
+
+  it('avança para o ano seguinte quando o mês já passou no calendário', () => {
+    expect(resolveDayMonthToYmd('05/03', '2026-12-06')).toBe('2027-03-05');
   });
 });
 

@@ -21,6 +21,8 @@ export function resolveDayMonthToYmd(dayMonth: string, referenceYmd: string): st
   const month = Number(match[2]);
   const refYear = Number(referenceYmd.slice(0, 4));
 
+  const refMonth = Number(referenceYmd.slice(5, 7));
+
   for (let yearOffset = 0; yearOffset <= 1; yearOffset += 1) {
     const year = refYear + yearOffset;
     const candidate = padYmd(year, month, day);
@@ -28,6 +30,10 @@ export function resolveDayMonthToYmd(dayMonth: string, referenceYmd: string): st
       continue;
     }
     if (dayDiffYmd(referenceYmd, candidate) >= 0) {
+      return candidate;
+    }
+    // Mesmo mês: mantém o ano corrente mesmo se o dia já passou (revisão / inPast), evita pular p/ ano seguinte.
+    if (yearOffset === 0 && month === refMonth) {
       return candidate;
     }
   }
