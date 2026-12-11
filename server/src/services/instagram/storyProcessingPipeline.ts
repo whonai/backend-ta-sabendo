@@ -32,14 +32,11 @@ import {
   storeOcrTextForReview,
 } from '../events/instagramEventsCollectionDoc';
 import { resolveInstagramIngestGeo } from '../geo/instagramIngestGeo';
-import { extractFlyerEventsWithGemini } from '../eventExtractor/geminiFlyerFieldExtraction';
-import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtractedFields';
-import {
-  extractCitySlugFromAddressOrText,
-  municipalityToCitySlug,
-} from '../../utils/eventsIngestSchedule';
+import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
 import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
+import { ingestInstagramFlyerFromLocalImage } from './instagramFlyerIngestService';
+import { mimeTypeFromImagePath } from '../events/flyerImageDataUrl';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -92,116 +89,45 @@ export class StoryProcessingPipeline {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
   }
 
-  private buildFlyerExtractedAddress(fields: GeminiFlyerExtractedFields): string {
-    const suggested = fields.suggestedAddress.trim();
-    if (suggested.length >= 4) return suggested;
-    return [fields.venueName, fields.neighborhood, fields.city]
-      .map((part) => String(part || '').trim())
-      .filter((part) => part.length > 0)
-      .join(', ');
-  }
-
-  private citySlugHintFromFlyerFields(fields: GeminiFlyerExtractedFields): string | undefined {
-    const city = fields.city.trim();
-    if (!city) return undefined;
-    const uf = (fields.state || 'BA').trim().toUpperCase().slice(0, 2) || 'BA';
-    return municipalityToCitySlug(city, uf);
-  }
-
   private async runFlyerTechnicalVenueStructuredExtraction(
     story: StoryPipelineInput,
     localImagePath: string,
     groupMediaIds: string[]
   ): Promise<StoryProcessOutcome> {
-    const buffer = await fs.readFile(localImagePath);
-    const permalink =
-      story.permalink ||
-      `https://instagram.com/stories/${story.username}/${story.instagramMediaId}`;
-
-    const events = await extractFlyerEventsWithGemini({
-      imageBuffer: buffer,
-      caption: story.captionHint,
+    const outcome = await ingestInstagramFlyerFromLocalImage({
+      localImagePath,
+      mimeType: mimeTypeFromImagePath(localImagePath),
+      story,
+      groupMediaIds,
     });
-
-    const createdIds: string[] = [];
-    let duplicateEventId: string | undefined;
-
-    for (const item of events) {
-      const address = this.buildFlyerExtractedAddress(item);
-      const venueHints = applyFeiraKnownVenueHints({
-        venueName: resolveEventVenueNameFromExtraction(item.venueName, ''),
-        neighborhood: normalizeIngestNeighborhood(item.neighborhood),
-        municipalityName: item.city,
-      });
-      const neighborhood = venueHints.neighborhood;
-      const venueName = venueHints.venueName;
-      const priceStr = item.isFree
-        ? 'Gratuito'
-        : item.price
-          ? item.price.startsWith('R$')
-            ? item.price
-            : `R$ ${item.price}`
-          : '';
-
-      const saved = await this.persistPendingEvent(
-        story,
-        groupMediaIds,
-        `[flyer-gemini] ${item.title}`,
-        permalink,
-        {
-          title: item.title,
-          date: item.date || '',
-          startTime: item.startTime || '',
-          priceStr,
-          venueName,
-          address,
-          neighborhood,
-          coordinates: { lat: Number.NaN, lng: Number.NaN },
-          artists: item.artists?.length ? item.artists : undefined,
-          citySlugHint: this.citySlugHintFromFlyerFields(item),
-          municipalityName: item.city || null,
-          municipalityUf: item.state || null,
-        }
-      );
-
-      if (saved.kind === 'created') {
-        createdIds.push(saved.eventId);
-      } else {
-        duplicateEventId = saved.eventId;
-      }
-    }
-
-    if (createdIds.length === 0) {
-      if (duplicateEventId) {
-        return { status: 'duplicate_skipped', existingEventId: duplicateEventId };
-      }
-      throw new Error('Flyer Gemini: nenhum evento criado');
-    }
 
     const nowIso = new Date().toISOString();
-    await this.updateStoriesGroup(groupMediaIds, {
-      processingStatus: 'PROCESSED',
-      linkedEventId: createdIds[0],
-      extractionConfidence: 0.85,
-      processedAt: nowIso,
-      ocrText: storeOcrTextForReview(
-        events
-          .map((e) => `${e.title} | ${e.date || '?'} ${e.startTime} | ${e.venueName} | ${e.city}`)
-          .join('\n'),
-        story.captionHint
-      ),
-    });
 
-    // eslint-disable-next-line no-console
-    console.log(
-      `[EventExtractor] Flyer Gemini: ${createdIds.length} evento(s) PENDING (slide individual)`
-    );
+    if (outcome.status === 'pending_created') {
+      const count = outcome.eventIds?.length ?? 1;
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'PROCESSED',
+        linkedEventId: outcome.eventId,
+        extractionConfidence: 0.9,
+        processedAt: nowIso,
+        ocrText: storeOcrTextForReview(
+          `[flyer-ia unificado] ${count} evento(s) na fila`,
+          story.captionHint
+        ),
+      });
+      return outcome;
+    }
 
-    return {
-      status: 'pending_created',
-      eventId: createdIds[0]!,
-      eventIds: createdIds.length > 1 ? createdIds : undefined,
-    };
+    if (outcome.status === 'duplicate_skipped') {
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'IGNORED',
+        lastErrorStage: 'DUPLICATE_EVENT',
+        processedAt: nowIso,
+      });
+      return outcome;
+    }
+
+    return outcome;
   }
 
   private storyImageUrl(story: StoryPipelineInput): string | undefined {
@@ -278,7 +204,7 @@ export class StoryProcessingPipeline {
       lat: input.coordinates.lat,
       lng: input.coordinates.lng,
       priceStr: input.priceStr,
-      imageUrl: story.mediaUrl || '',
+      imageUrl: '',
       externalLink: permalink,
       citySlugHint: input.citySlugHint,
       municipalityName: input.municipalityName,
@@ -308,7 +234,7 @@ export class StoryProcessingPipeline {
       lng: resolvedGeo?.lng ?? Number.NaN,
       geoPrecision: resolvedGeo?.geoPrecision,
       priceStr: input.priceStr,
-      imageUrl: story.mediaUrl || '',
+      imageUrl: '',
       externalLink: permalink,
       status: 'pending',
       citySlugHint: input.citySlugHint,

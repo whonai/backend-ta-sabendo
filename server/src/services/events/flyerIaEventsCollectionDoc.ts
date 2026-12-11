@@ -46,7 +46,12 @@ export function buildFlyerIaEventsCollectionDoc(
 ): Record<string, unknown> {
   const ext = (externalId || uuidv4()).trim();
   const sourceKey = (input.source || 'flyer_ia').trim() || 'flyer_ia';
-  const idPrefix = sourceKey === 'organizer' ? 'organizer' : 'flyer_ia';
+  const idPrefix =
+    sourceKey === 'organizer'
+      ? 'organizer'
+      : sourceKey === 'instagram'
+        ? 'instagram'
+        : 'flyer_ia';
   const id = `${idPrefix}-${ext}`;
   const nowIso = new Date().toISOString();
 
