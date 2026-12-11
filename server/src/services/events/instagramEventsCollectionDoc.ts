@@ -104,9 +104,15 @@ export function buildInstagramEventsCollectionDoc(
 export function instagramIngestMongoUpdate(
   doc: Record<string, unknown>
 ): { $set: Record<string, unknown>; $unset: Record<string, ''> } {
+  const unset = legacyUnsetPayload();
+  for (const key of Object.keys(doc)) {
+    if (key in unset) {
+      delete unset[key];
+    }
+  }
   return {
     $set: doc,
-    $unset: legacyUnsetPayload(),
+    $unset: unset,
   };
 }
 
