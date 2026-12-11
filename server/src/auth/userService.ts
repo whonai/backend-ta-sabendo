@@ -26,9 +26,13 @@ export async function registerLocalUser(input: {
   password: string;
   name: string;
 }): Promise<{ user: AuthUser; userId: string }> {
-  const existing = await UserModel.findOne({ email: input.email });
+  const existing = await UserModel.findOne({ email: input.email }).lean();
   if (existing) {
-    const err = new Error('E-mail já cadastrado') as Error & { status: number };
+    const googleOnly = Boolean(existing.googleId) && !existing.passwordHash;
+    const message = googleOnly
+      ? 'Este e-mail já está vinculado ao Google. Use Continuar com Google ou outro e-mail.'
+      : 'E-mail já cadastrado';
+    const err = new Error(message) as Error & { status: number };
     err.status = 409;
     throw err;
   }

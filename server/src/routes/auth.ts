@@ -16,6 +16,7 @@ import {
   loginLocalUser,
   registerLocalUser,
 } from '../auth/userService';
+import { isMongoDuplicateKeyError } from '../auth/mongoErrors';
 import { normalizeEmail, validateName, validatePassword } from '../auth/validation';
 import { connectDb } from '../db';
 import { withRetry } from '../utils/retry';
@@ -103,6 +104,7 @@ router.get('/me', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
+    await connectDb(2, { quiet: true });
     const email = normalizeEmail(req.body?.email);
     const password = validatePassword(req.body?.password);
     if (!email || !password) {
@@ -133,6 +135,7 @@ router.post('/login', async (req, res) => {
 
 router.post('/register', async (req, res) => {
   try {
+    await connectDb(2, { quiet: true });
     const email = normalizeEmail(req.body?.email);
     const password = validatePassword(req.body?.password);
     if (!email || !password) {
@@ -150,7 +153,17 @@ router.post('/register', async (req, res) => {
   } catch (err: unknown) {
     const status = (err as Error & { status?: number }).status;
     if (status === 409) {
-      return res.status(409).json({ message: 'E-mail já cadastrado' });
+      const message =
+        err instanceof Error && err.message.trim().length > 0
+          ? err.message
+          : 'E-mail já cadastrado';
+      return res.status(409).json({ message, code: 'auth_email_taken' });
+    }
+    if (isMongoDuplicateKeyError(err)) {
+      return res.status(409).json({
+        message: 'E-mail já cadastrado',
+        code: 'auth_email_taken',
+      });
     }
     const message = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
