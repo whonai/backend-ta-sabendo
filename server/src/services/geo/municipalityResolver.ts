@@ -84,6 +84,16 @@ export function resolveMunicipalityById(ibgeId: string): MunicipalityFields | nu
   return found ? municipalityFieldsFromCatalogEntry(found) : null;
 }
 
+export function resolveMunicipalityCenterById(
+  ibgeId: string
+): { lat: number; lng: number } | null {
+  const rows = loadCatalog();
+  const found = rows.find((r) => r.id === ibgeId.trim());
+  if (!found) return null;
+  if (!Number.isFinite(found.lat) || !Number.isFinite(found.lng)) return null;
+  return { lat: found.lat, lng: found.lng };
+}
+
 export function resolveMunicipalityByCitySlug(citySlug: string): MunicipalityFields | null {
   const slug = citySlug.trim().toLowerCase();
   if (!slug) return null;

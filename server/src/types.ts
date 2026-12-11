@@ -106,8 +106,12 @@ export type AdminEventPatchPayload = Pick<
   | 'municipalityIbgeId'
   | 'municipalityName'
   | 'municipalityUf'
+  | 'geoPrecision'
   | 'artists'
->;
+> & {
+  citySlug?: string;
+  isOnline?: boolean;
+};
 
 /** Campos extras para revisão admin (pipeline Instagram). */
 export type AdminInstagramEventFields = {

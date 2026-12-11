@@ -6,7 +6,7 @@ import MonitoredInstagramProfileModel from '../models/monitoredInstagramProfile'
 import VenueModel from '../models/venue';
 import { toAdminPendingEventListItem, toAppEvent } from '../mappers';
 import { normalizeEventArtistsFromValues } from '../utils/normalizeEventArtists';
-import { AdminPendingEvent, MonitoredInstagramProfile } from '../types';
+import { AdminEventPatchPayload, MonitoredInstagramProfile } from '../types';
 import { bahiaYmdHmToStartDate } from '../utils/eventsIngestSchedule';
 import {
   dayDiffYmd,
@@ -225,7 +225,7 @@ router.patch('/events/:id', async (req, res) => {
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
 
   const previousStatus = String((raw as Record<string, unknown>).status || '');
-  const body = req.body as Partial<AdminPendingEvent>;
+  const body = req.body as Partial<AdminEventPatchPayload>;
   const patch: Record<string, unknown> = { ...raw };
   const editable = [
     'title',
@@ -247,6 +247,9 @@ router.patch('/events/:id', async (req, res) => {
     'municipalityIbgeId',
     'municipalityName',
     'municipalityUf',
+    'geoPrecision',
+    'citySlug',
+    'isOnline',
   ] as const;
 
   for (const key of editable) {
@@ -302,6 +305,11 @@ router.patch('/events/:id', async (req, res) => {
 
   if (body.coordinates !== undefined) {
     syncEventLocationFromCoordinates(patch);
+    if (body.geoPrecision !== undefined) {
+      patch.geoPrecision = body.geoPrecision;
+    }
+  } else if (body.geoPrecision !== undefined) {
+    patch.geoPrecision = body.geoPrecision;
   }
 
   const nextStatus = body.status !== undefined ? String(body.status) : String(patch.status || '');

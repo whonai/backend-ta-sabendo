@@ -35,6 +35,9 @@ export type FlyerIaPublishInput = {
   incompleteFields?: string[];
   source?: string;
   organizerContact?: string;
+  municipalityIbgeId?: string;
+  municipalityName?: string;
+  municipalityUf?: string;
 };
 
 export function buildFlyerIaEventsCollectionDoc(
@@ -52,10 +55,10 @@ export function buildFlyerIaEventsCollectionDoc(
   const startDate = bahiaYmdHmToStartDate(dateYmd, startTime);
   const expiresAt = computeExpiresAtFromStart(startDate);
 
-  const citySlug = municipalityToCitySlug(
-    input.city.trim() || 'Feira de Santana',
-    input.state.trim() || 'BA'
-  );
+  const municipalityName = (input.municipalityName || input.city).trim() || 'Feira de Santana';
+  const municipalityUf = (input.municipalityUf || input.state).trim().toUpperCase().slice(0, 2) || 'BA';
+  const municipalityIbgeId = (input.municipalityIbgeId || '').trim();
+  const citySlug = municipalityToCitySlug(municipalityName, municipalityUf);
 
   const lat = input.lat;
   const lng = input.lng;
@@ -88,6 +91,13 @@ export function buildFlyerIaEventsCollectionDoc(
     ...(input.neighborhood?.trim() ? { neighborhood: input.neighborhood.trim() } : {}),
     ...(input.isOnline ? { isOnline: true } : {}),
     citySlug,
+    ...(municipalityIbgeId
+      ? {
+          municipalityIbgeId,
+          municipalityName,
+          municipalityUf,
+        }
+      : {}),
     ...(hasGeo
       ? {
           location: { type: 'Point', coordinates: [lng!, lat!] },

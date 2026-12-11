@@ -15,7 +15,10 @@ import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { enrichPrintExtractedEvent } from '../services/events/printImportEnrichment';
-import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
+import {
+  ensureMunicipalityOnRecord,
+  resolveMunicipalityCenterById,
+} from '../services/geo/municipalityResolver';
 import { dayDiffYmd, formatYmdInBahia, isValidYmd } from '../utils/eventSchedule';
 
 const router = Router();
@@ -180,20 +183,13 @@ async function persistFlyerAsPending(
   let geoPrecision = body.geoPrecision;
   let address = body.address?.trim();
 
-  const confidentPin =
-    body.geoPrecision === 'exact' ||
-    body.geoPrecision === 'approximate' ||
-    body.geoPrecision === 'neighborhood';
+  const hasFinitePin =
+    lat != null &&
+    lng != null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng);
 
-  const needsGeo =
-    !body.isOnline &&
-    (!confidentPin ||
-      lat == null ||
-      lng == null ||
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng));
-
-  if (needsGeo) {
+  if (!body.isOnline && !hasFinitePin) {
     const geo = await resolveFlyerIaGeo({
       suggestedAddress: body.suggestedAddress,
       venueName: body.venueName,
@@ -238,6 +234,27 @@ async function persistFlyerAsPending(
     }
   }
 
+  const municipalityIbgeId = String(body.municipalityIbgeId || '').trim();
+  const municipalityName = String(body.municipalityName || body.city || '').trim();
+  const municipalityUf = String(body.municipalityUf || body.state || 'BA')
+    .trim()
+    .toUpperCase()
+    .slice(0, 2);
+
+  const pinAfterVenue =
+    lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+  if (!body.isOnline && !pinAfterVenue) {
+    const ibgeForCenter = municipalityIbgeId;
+    if (ibgeForCenter) {
+      const center = resolveMunicipalityCenterById(ibgeForCenter);
+      if (center) {
+        lat = center.lat;
+        lng = center.lng;
+        geoPrecision = geoPrecision || 'city_center';
+      }
+    }
+  }
+
   const externalId = uuidv4();
   const doc = buildFlyerIaEventsCollectionDoc(
     {
@@ -248,6 +265,9 @@ async function persistFlyerAsPending(
       geoPrecision,
       address,
       incompleteFields,
+      municipalityIbgeId: municipalityIbgeId || undefined,
+      municipalityName: municipalityName || undefined,
+      municipalityUf: municipalityUf || undefined,
       status: body.publishNow ? 'published' : 'pending',
       source: body.source || 'flyer_ia',
     },
