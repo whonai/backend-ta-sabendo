@@ -39,6 +39,14 @@ describe('evaluateFlyerAutoPublishDecision', () => {
     }
   });
 
+  it('não pendencia missing_date com data válida alta confiança mesmo com date em incompleteFields', () => {
+    const d = evaluateFlyerAutoPublishDecision(
+      basePublishedDoc({ incompleteFields: ['date'] }),
+      { ...BASE_HINTS, dateInferred: true }
+    );
+    expect(d.autoPublish).toBe(true);
+  });
+
   it('auto-publica com data inferida e confiança alta do Gemini', () => {
     const d = evaluateFlyerAutoPublishDecision(
       basePublishedDoc({ incompleteFields: [] }),
@@ -79,6 +87,23 @@ describe('evaluateFlyerAutoPublishDecision', () => {
     if (!d.autoPublish) {
       expect(d.pendingReason).toBe(FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION);
     }
+  });
+
+  it('auto-publica largo nomeado em Salvador sem approximate_or_missing_location por coordinates', () => {
+    const d = evaluateFlyerAutoPublishDecision(
+      basePublishedDoc({
+        title: 'Roda de Samba',
+        venueName: 'Largo do Santo Antônio Além do Carmo',
+        municipalityName: 'Salvador',
+        citySlug: 'salvador-ba',
+        neighborhood: '',
+        geoPrecision: 'approximate',
+        coordinates: { lat: -12.9747, lng: -38.5082 },
+        incompleteFields: ['coordinates', 'address'],
+      }),
+      BASE_HINTS
+    );
+    expect(d.autoPublish).toBe(true);
   });
 
   it('permite approximate com venueId e sem incompletos de local', () => {

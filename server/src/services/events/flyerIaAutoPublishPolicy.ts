@@ -5,7 +5,9 @@ import {
   readCitySlugFromDocument,
 } from '../geo/ingestGeoValidation';
 import { isValidYmd } from '../../utils/eventSchedule';
+import { isFlyerNamedOpenSpaceVenue } from '../eventExtractor/flyerNamedOpenSpaceVenue';
 import { isDateBeyondPublicListHorizon } from './printImportEnrichment';
+import { isTrustedFlyerExtractedDate } from './flyerTrustedEventDate';
 
 /** Motivos estáveis para pendência na ingestão automática (auditoria / admin). */
 export const FLYER_PENDING_REASON = {
@@ -48,22 +50,81 @@ function isGenericOrWeakTitle(title: string): boolean {
   return false;
 }
 
-function locationIncompleteFields(incomplete: string[]): boolean {
-  return incomplete.some((f) =>
-    ['venueName', 'address', 'coordinates', 'municipalityName', 'neighborhood'].includes(f)
-  );
+function readMunicipalityLabel(doc: Record<string, unknown>): string {
+  return String(doc.municipalityName ?? doc.city ?? '').trim();
+}
+
+function incompleteFieldsBlockingAutoPublish(
+  incomplete: string[],
+  doc: Record<string, unknown>,
+  hints: FlyerExtractionHints | undefined,
+  dateYmd: string
+): string[] {
+  let remaining = [...incomplete];
+
+  if (
+    isTrustedFlyerExtractedDate({
+      dateYmd,
+      geminiConfidence: hints?.geminiConfidence,
+      dateInPast: hints?.dateInPast,
+    })
+  ) {
+    remaining = remaining.filter((f) => f !== 'date');
+  }
+
+  const venueName = String(doc.venueName ?? '').trim();
+  const municipality = readMunicipalityLabel(doc);
+  if (isFlyerNamedOpenSpaceVenue(venueName) && municipality.length >= 2) {
+    remaining = remaining.filter(
+      (f) => f !== 'coordinates' && f !== 'address' && f !== 'neighborhood'
+    );
+  }
+
+  return remaining;
+}
+
+function locationIncompleteFields(
+  incomplete: string[],
+  doc: Record<string, unknown>
+): boolean {
+  const venueName = String(doc.venueName ?? '').trim();
+  const municipality = readMunicipalityLabel(doc);
+  const openSpaceConfirmed =
+    isFlyerNamedOpenSpaceVenue(venueName) && municipality.length >= 2;
+
+  const locationKeys = ['venueName', 'address', 'coordinates', 'municipalityName', 'neighborhood'];
+
+  return incomplete.some((f) => {
+    if (!locationKeys.includes(f)) {
+      return false;
+    }
+    if (
+      openSpaceConfirmed &&
+      (f === 'coordinates' || f === 'address' || f === 'neighborhood')
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function geoPrecisionReliableForAutoPublish(
   precision: GeoPrecision | string | undefined,
   venueId: string | undefined,
   neighborhood: string | undefined,
-  isOnline: boolean
+  isOnline: boolean,
+  venueName: string,
+  municipality: string
 ): boolean {
   if (isOnline) return true;
   const p = String(precision || '').trim() as GeoPrecision;
   if (p === 'exact') return true;
-  if (p === 'approximate' && (venueId || neighborhood?.trim())) return true;
+  if (p === 'approximate') {
+    if (venueId || neighborhood?.trim()) return true;
+    if (isFlyerNamedOpenSpaceVenue(venueName) && municipality.length >= 2) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -74,7 +135,13 @@ export function evaluateFlyerAutoPublishDecision(
 ): FlyerAutoPublishDecision {
   const title = String(doc.title ?? '').trim();
   const dateYmd = String(doc.date ?? '').trim();
-  const incomplete = readIncompleteFields(doc);
+  const incompleteRaw = readIncompleteFields(doc);
+  const incomplete = incompleteFieldsBlockingAutoPublish(
+    incompleteRaw,
+    doc,
+    hints,
+    dateYmd
+  );
   const isOnline = Boolean(doc.isOnline);
   const venueName = String(doc.venueName ?? '').trim();
   const neighborhood = String(doc.neighborhood ?? '').trim();
@@ -94,7 +161,7 @@ export function evaluateFlyerAutoPublishDecision(
     };
   }
 
-  const dateMarkedIncomplete = incomplete.includes('date');
+  const dateMarkedIncomplete = incompleteRaw.includes('date');
   if (!isValidYmd(dateYmd)) {
     return {
       autoPublish: false,
@@ -104,9 +171,12 @@ export function evaluateFlyerAutoPublishDecision(
   }
 
   if (dateMarkedIncomplete) {
-    const highConfInferredDate =
-      hints?.geminiConfidence === 'high' && hints.dateInferred && !hints.dateInPast;
-    if (!highConfInferredDate) {
+    const trustedDate = isTrustedFlyerExtractedDate({
+      dateYmd,
+      geminiConfidence: hints?.geminiConfidence,
+      dateInPast: hints?.dateInPast,
+    });
+    if (!trustedDate) {
       const detail = hints?.dateInPast
         ? `data no passado (${dateYmd}) — revisar antes de publicar`
         : `data marcada incompleta (${dateYmd})`;
@@ -139,7 +209,7 @@ export function evaluateFlyerAutoPublishDecision(
   }
 
   if (incomplete.length > 0) {
-    if (locationIncompleteFields(incomplete)) {
+    if (locationIncompleteFields(incomplete, doc)) {
       return {
         autoPublish: false,
         pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
@@ -164,7 +234,18 @@ export function evaluateFlyerAutoPublishDecision(
     };
   }
 
-  if (!geoPrecisionReliableForAutoPublish(geoPrecision, venueId, neighborhood, isOnline)) {
+  const municipality = readMunicipalityLabel(doc);
+
+  if (
+    !geoPrecisionReliableForAutoPublish(
+      geoPrecision,
+      venueId,
+      neighborhood,
+      isOnline,
+      venueName,
+      municipality
+    )
+  ) {
     return {
       autoPublish: false,
       pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,

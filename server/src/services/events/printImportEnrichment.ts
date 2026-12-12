@@ -5,7 +5,9 @@ import { lookupVenueByName } from '../geo/resolveVenueByName';
 import { lookupValidatedVenueLocation } from '../geo/flyerValidatedLocationService';
 import { addDaysToYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from './publicEventsListPagination';
+import { isFlyerNamedOpenSpaceVenue } from '../eventExtractor/flyerNamedOpenSpaceVenue';
 import { inferFlyerMunicipalityWithGrounding } from '../eventExtractor/flyerLocationGrounding';
+import { isTrustedFlyerExtractedDate } from './flyerTrustedEventDate';
 
 export type PrintImportEnrichedRow = {
   extracted: GeminiFlyerExtractedFields;
@@ -51,32 +53,39 @@ function buildIncompleteAndInferred(input: {
     inferred.push('title');
   }
 
+  const trustedDate = isTrustedFlyerExtractedDate({
+    dateYmd: input.extracted.date,
+    geminiConfidence: input.extracted.confidence,
+    dateInPast: input.dateInPast,
+  });
+
   if (!isValidYmd(input.extracted.date)) {
     incomplete.push('date');
   } else if (input.dateInPast) {
     incomplete.push('date');
     inferred.push('date');
-  } else if (input.dateInferred) {
-    const trustInferredDate =
-      input.extracted.confidence === 'high' && !input.dateInPast;
-    if (trustInferredDate) {
-      inferred.push('date');
-    } else {
-      incomplete.push('date');
+  } else if (trustedDate) {
+    if (input.dateInferred) {
       inferred.push('date');
     }
+  } else if (input.dateInferred) {
+    incomplete.push('date');
+    inferred.push('date');
   } else if (isDateBeyondPublicListHorizon(input.extracted.date)) {
     incomplete.push('date');
     inferred.push('date');
   }
 
   const venue = input.extracted.venueName.trim();
+  const cityConfirmed = Boolean(input.extracted.city?.trim());
+  const openSpaceVenue = isFlyerNamedOpenSpaceVenue(venue);
+
   if (!venue || /^local a confirmar$/i.test(venue)) {
     incomplete.push('venueName');
   }
 
   const address = input.address.trim();
-  if (!input.extracted.isOnline && address.length < 4) {
+  if (!input.extracted.isOnline && address.length < 4 && !(openSpaceVenue && cityConfirmed)) {
     incomplete.push('address');
   }
 
@@ -85,8 +94,22 @@ function buildIncompleteAndInferred(input: {
   }
 
   if (!input.extracted.isOnline) {
+    const openSpaceGeoOk =
+      openSpaceVenue &&
+      cityConfirmed &&
+      venue.length >= 10 &&
+      input.geoFound;
+
     if (!input.geoFound) {
       incomplete.push('coordinates');
+    } else if (openSpaceGeoOk) {
+      if (
+        input.geoPrecision === 'approximate' ||
+        input.geoPrecision === 'city_center' ||
+        input.geoPrecision === 'neighborhood'
+      ) {
+        inferred.push('coordinates');
+      }
     } else if (input.geoPrecision === 'neighborhood' || input.geoPrecision === 'city_center') {
       incomplete.push('coordinates');
       inferred.push('coordinates');
