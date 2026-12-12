@@ -33,6 +33,9 @@ export type FlyerIaPublishInput = {
   externalLink?: string;
   status?: 'pending' | 'published';
   incompleteFields?: string[];
+  pendingReason?: string;
+  autoPublished?: boolean;
+  publishSource?: string;
   source?: string;
   organizerContact?: string;
   municipalityIbgeId?: string;
@@ -116,6 +119,9 @@ export function buildFlyerIaEventsCollectionDoc(
     externalLink: (input.externalLink || '').trim() || 'https://tarolando.app',
     status: input.status === 'published' ? 'published' : 'pending',
     ...(input.incompleteFields?.length ? { incompleteFields: input.incompleteFields } : {}),
+    ...(input.pendingReason?.trim() ? { pendingReason: input.pendingReason.trim() } : {}),
+    ...(input.autoPublished === true ? { autoPublished: true } : {}),
+    ...(input.publishSource?.trim() ? { publishSource: input.publishSource.trim() } : {}),
     ...(input.organizerContact?.trim()
       ? { organizerContact: input.organizerContact.trim() }
       : {}),

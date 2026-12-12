@@ -118,11 +118,7 @@ async function processImageWorkItem(
       '[Instagram][UrlFlyer]'
     );
 
-    const newlyCreated = Math.max(
-      0,
-      result.createdIds.length - result.updatedPendingDuplicates
-    );
-    aggregate.pendingCreated += newlyCreated;
+    aggregate.pendingCreated += result.pendingCreated;
     aggregate.skippedAlreadyRegistered += result.skippedAlreadyRegistered;
     aggregate.updatedPendingDuplicates += result.updatedPendingDuplicates;
     aggregate.createdEventIds.push(...result.createdIds);

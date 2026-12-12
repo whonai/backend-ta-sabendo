@@ -39,6 +39,8 @@ export type InstagramFlyerIngestParams = {
 
 export type InstagramFlyerIngestResult = {
   createdIds: string[];
+  autoPublishedCount: number;
+  pendingCreated: number;
   skippedAlreadyRegistered: number;
   updatedPendingDuplicates: number;
   eventsExtracted: number;
@@ -156,15 +158,17 @@ export async function ingestInstagramFlyerFromBuffer(
   // eslint-disable-next-line no-console
   console.log(
     `${logPrefix} resumo mídia=${provenance.instagramMediaId}: extraídos=${rows.length}` +
-      ` salvo=${batch.createdIds.length - batch.updatedPendingDuplicates}` +
+      ` auto_publicado=${batch.autoPublishedCount} pendente=${batch.pendingCreatedCount}` +
       ` atualizado=${batch.updatedPendingDuplicates}` +
-      ` pulado=${batch.skippedAlreadyRegistered}` +
+      ` pulado_duplicado=${batch.skippedAlreadyRegistered}` +
       ` descartado=${batch.discarded}` +
       ` erro=${batch.errors}`
   );
 
   return {
     createdIds: batch.createdIds,
+    autoPublishedCount: batch.autoPublishedCount,
+    pendingCreated: batch.pendingCreatedCount,
     skippedAlreadyRegistered: batch.skippedAlreadyRegistered,
     updatedPendingDuplicates: batch.updatedPendingDuplicates,
     eventsExtracted: rows.length,

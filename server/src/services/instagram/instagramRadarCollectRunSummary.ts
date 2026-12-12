@@ -5,7 +5,8 @@ import type { InstagramRadarOverrideUrlsBatchResult } from './instagramRadarOver
 export type InstagramRadarCollectConsolidatedTotals = {
   urlsProcessadas: number;
   imagensOuFramesProcessados: number;
-  salvos: number;
+  autoPublicados: number;
+  pendentes: number;
   atualizados: number;
   puladosDuplicados: number;
   descartados: number;
@@ -14,21 +15,23 @@ export type InstagramRadarCollectConsolidatedTotals = {
 
 function tallyItemLogs(logs: FlyerPersistItemLog[]): Pick<
   InstagramRadarCollectConsolidatedTotals,
-  'salvos' | 'atualizados' | 'puladosDuplicados' | 'descartados' | 'erros'
+  'autoPublicados' | 'pendentes' | 'atualizados' | 'puladosDuplicados' | 'descartados' | 'erros'
 > {
-  let salvos = 0;
+  let autoPublicados = 0;
+  let pendentes = 0;
   let atualizados = 0;
   let puladosDuplicados = 0;
   let descartados = 0;
   let erros = 0;
   for (const log of logs) {
-    if (log.action === 'SALVO') salvos += 1;
+    if (log.action === 'AUTO_PUBLICADO') autoPublicados += 1;
+    else if (log.action === 'PENDENTE') pendentes += 1;
     else if (log.action === 'ATUALIZADO') atualizados += 1;
-    else if (log.action === 'PULADO') puladosDuplicados += 1;
+    else if (log.action === 'PULADO_DUPLICADO') puladosDuplicados += 1;
     else if (log.action === 'DESCARTADO') descartados += 1;
     else if (log.action === 'ERRO') erros += 1;
   }
-  return { salvos, atualizados, puladosDuplicados, descartados, erros };
+  return { autoPublicados, pendentes, atualizados, puladosDuplicados, descartados, erros };
 }
 
 export function consolidateOverrideUrlBatch(
@@ -82,17 +85,21 @@ export function logInstagramRadarCollectFinalSummary(
     console.log(
       `[Instagram][Radar][OverrideUrls] urls=${totals.urlsProcessadas}/${overrideUrls.urlsRequested}` +
         ` imagens=${totals.imagensOuFramesProcessados}` +
-        ` salvo=${totals.salvos} atualizado=${totals.atualizados}` +
-        ` pulado=${totals.puladosDuplicados} descartado=${totals.descartados} erro=${totals.erros}` +
+        ` auto_publicado=${totals.autoPublicados} pendente=${totals.pendentes} atualizado=${totals.atualizados}` +
+        ` pulado_duplicado=${totals.puladosDuplicados} descartado=${totals.descartados} erro=${totals.erros}` +
         ` (inválidas=${overrideUrls.urlsInvalid} falha_url=${overrideUrls.urlsFailed})`
     );
     // eslint-disable-next-line no-console
     console.log(
-      `[Instagram][Radar][OverrideUrls] amostra salvo: ${formatShortItemList(overrideUrls.itemLogs, 'SALVO')}`
+      `[Instagram][Radar][OverrideUrls] amostra auto_publicado: ${formatShortItemList(overrideUrls.itemLogs, 'AUTO_PUBLICADO')}`
     );
     // eslint-disable-next-line no-console
     console.log(
-      `[Instagram][Radar][OverrideUrls] amostra pulado: ${formatShortItemList(overrideUrls.itemLogs, 'PULADO')}`
+      `[Instagram][Radar][OverrideUrls] amostra pendente: ${formatShortItemList(overrideUrls.itemLogs, 'PENDENTE')}`
+    );
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Instagram][Radar][OverrideUrls] amostra pulado_duplicado: ${formatShortItemList(overrideUrls.itemLogs, 'PULADO_DUPLICADO')}`
     );
   }
 

@@ -182,7 +182,7 @@ export async function finalizeInstagramRadarScraperRunReport(
       `### URLs do dispatch (override)`,
       `- Processadas: **${urlTotals.urlsProcessadas}/${overrideUrls.urlsRequested}**`,
       `- Imagens/frames: **${urlTotals.imagensOuFramesProcessados}**`,
-      `- Salvos: **${urlTotals.salvos}** · Atualizados: **${urlTotals.atualizados}**`,
+      `- Auto-publicados: **${urlTotals.autoPublicados}** · Pendentes: **${urlTotals.pendentes}** · Atualizados: **${urlTotals.atualizados}**`,
       `- Pulados (duplicado): **${urlTotals.puladosDuplicados}** · Descartados: **${urlTotals.descartados}**`,
       `- Erros: **${urlTotals.erros}** · Inválidas: **${overrideUrls.urlsInvalid}** · Falhas URL: **${overrideUrls.urlsFailed}**`
     );

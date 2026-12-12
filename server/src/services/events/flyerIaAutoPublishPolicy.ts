@@ -1,0 +1,188 @@
+import type { GeoPrecision } from '../geo/ingestGeoValidation';
+import {
+  isPlausibleEventCoordinate,
+  readCitySlugFromDocument,
+} from '../geo/ingestGeoValidation';
+import { isValidYmd } from '../../utils/eventSchedule';
+import { isDateBeyondPublicListHorizon } from './printImportEnrichment';
+
+/** Motivos estáveis para pendência na ingestão automática (auditoria / admin). */
+export const FLYER_PENDING_REASON = {
+  MISSING_DATE: 'missing_date',
+  APPROXIMATE_OR_MISSING_LOCATION: 'approximate_or_missing_location',
+  INCOMPLETE_FIELDS: 'incomplete_fields',
+  LOW_CONFIDENCE_EXTRACTION: 'low_confidence_extraction',
+} as const;
+
+export type FlyerPendingReason =
+  (typeof FLYER_PENDING_REASON)[keyof typeof FLYER_PENDING_REASON];
+
+export const FLYER_PUBLISH_SOURCE_AUTO = 'auto_high_confidence';
+
+const GENERIC_TITLE_RE =
+  /^(evento|programa[cç][aã]o|agenda|show|festa|apresenta[cç][aã]o|cultural)(\s|$|[:\-–])/i;
+
+export type FlyerExtractionHints = {
+  titleInferred?: boolean;
+  dateInferred?: boolean;
+};
+
+export type FlyerAutoPublishDecision =
+  | { autoPublish: true; criteriaSummary: string }
+  | { autoPublish: false; pendingReason: FlyerPendingReason; detail: string };
+
+function readIncompleteFields(doc: Record<string, unknown>): string[] {
+  const raw = doc.incompleteFields;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((v) => String(v).trim()).filter(Boolean);
+}
+
+function isGenericOrWeakTitle(title: string): boolean {
+  const t = title.trim();
+  if (t.length < 3) return true;
+  if (GENERIC_TITLE_RE.test(t)) return true;
+  return false;
+}
+
+function locationIncompleteFields(incomplete: string[]): boolean {
+  return incomplete.some((f) =>
+    ['venueName', 'address', 'coordinates', 'municipalityName', 'neighborhood'].includes(f)
+  );
+}
+
+function geoPrecisionReliableForAutoPublish(
+  precision: GeoPrecision | string | undefined,
+  venueId: string | undefined,
+  neighborhood: string | undefined,
+  isOnline: boolean
+): boolean {
+  if (isOnline) return true;
+  const p = String(precision || '').trim() as GeoPrecision;
+  if (p === 'exact') return true;
+  if (p === 'approximate' && (venueId || neighborhood?.trim())) return true;
+  return false;
+}
+
+/** Avalia alta confiança no documento já normalizado para geo (após `prepareFlyerPersistDoc`). */
+export function evaluateFlyerAutoPublishDecision(
+  doc: Record<string, unknown>,
+  hints?: FlyerExtractionHints
+): FlyerAutoPublishDecision {
+  const title = String(doc.title ?? '').trim();
+  const dateYmd = String(doc.date ?? '').trim();
+  const incomplete = readIncompleteFields(doc);
+  const isOnline = Boolean(doc.isOnline);
+  const venueName = String(doc.venueName ?? '').trim();
+  const neighborhood = String(doc.neighborhood ?? '').trim();
+  const venueId = String(doc.venueId ?? '').trim() || undefined;
+  const geoPrecision = doc.geoPrecision as GeoPrecision | string | undefined;
+
+  if (!isValidYmd(dateYmd) || incomplete.includes('date')) {
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.MISSING_DATE,
+      detail: `data inválida ou ausente (${dateYmd || '—'})`,
+    };
+  }
+  if (isDateBeyondPublicListHorizon(dateYmd)) {
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.MISSING_DATE,
+      detail: `data fora do horizonte público (${dateYmd})`,
+    };
+  }
+
+  if (
+    hints?.titleInferred ||
+    hints?.dateInferred ||
+    isGenericOrWeakTitle(title) ||
+    incomplete.includes('title')
+  ) {
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.LOW_CONFIDENCE_EXTRACTION,
+      detail: 'título/data inferidos ou título genérico — revisar extração',
+    };
+  }
+
+  if (incomplete.length > 0) {
+    if (locationIncompleteFields(incomplete)) {
+      return {
+        autoPublish: false,
+        pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
+        detail: `campos de local incompletos: ${incomplete.join(', ')}`,
+      };
+    }
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.INCOMPLETE_FIELDS,
+      detail: `campos incompletos: ${incomplete.join(', ')}`,
+    };
+  }
+
+  if (
+    !isOnline &&
+    (!venueName || /^local a confirmar$/i.test(venueName))
+  ) {
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
+      detail: 'nome do local ausente ou genérico',
+    };
+  }
+
+  if (!geoPrecisionReliableForAutoPublish(geoPrecision, venueId, neighborhood, isOnline)) {
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
+      detail: `geoPrecision não confiável (${geoPrecision || '—'})`,
+    };
+  }
+
+  if (!isOnline) {
+    const coords = doc.coordinates as { lat?: number; lng?: number } | undefined;
+    const lat = coords?.lat;
+    const lng = coords?.lng;
+    if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return {
+        autoPublish: false,
+        pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
+        detail: 'coordenadas ausentes',
+      };
+    }
+    const citySlug = readCitySlugFromDocument(doc);
+    if (!isPlausibleEventCoordinate(lat, lng, citySlug)) {
+      return {
+        autoPublish: false,
+        pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,
+        detail: `coordenadas inconsistentes com ${citySlug}`,
+      };
+    }
+  }
+
+  return {
+    autoPublish: true,
+    criteriaSummary:
+      'dados essenciais completos, localização confiável (exact/venue) e sem campos críticos incompletos',
+  };
+}
+
+export function applyFlyerAutoPublishDecisionToDoc(
+  doc: Record<string, unknown>,
+  decision: FlyerAutoPublishDecision
+): void {
+  if (decision.autoPublish) {
+    doc.status = 'published';
+    doc.autoPublished = true;
+    doc.publishSource = FLYER_PUBLISH_SOURCE_AUTO;
+    delete doc.pendingReason;
+    if (Array.isArray(doc.incompleteFields) && doc.incompleteFields.length === 0) {
+      delete doc.incompleteFields;
+    }
+    return;
+  }
+
+  doc.status = 'pending';
+  doc.autoPublished = false;
+  doc.pendingReason = decision.pendingReason;
+}

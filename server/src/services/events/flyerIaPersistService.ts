@@ -27,6 +27,12 @@ import {
   type FlyerPersistItemLog,
 } from './flyerPersistStructuredLog';
 import { flyerAlreadyRegisteredStatusHint } from '../../utils/flyerAlreadyRegistered';
+import {
+  applyFlyerAutoPublishDecisionToDoc,
+  evaluateFlyerAutoPublishDecision,
+  type FlyerExtractionHints,
+  type FlyerPendingReason,
+} from './flyerIaAutoPublishPolicy';
 
 const FLYER_REGISTRATION_LOOKUP_PROJECTION = { imageUrl: 0 } as const;
 
@@ -35,6 +41,8 @@ export type FlyerPersistOutcome = {
   httpStatus: 200 | 201;
   reusedPendingDuplicate?: boolean;
   persistMessage?: string;
+  autoPublished?: boolean;
+  pendingReason?: FlyerPendingReason;
 };
 
 export type FlyerPersistBody = FlyerIaPublishInput & {
@@ -43,9 +51,31 @@ export type FlyerPersistBody = FlyerIaPublishInput & {
   venueId?: string;
   incompleteFields?: string[];
   publishNow?: boolean;
+  /** Pipeline automático (Radar / Motor): aplica política de alta confiança quando true (default). */
+  ingestAutoPublishEnabled?: boolean;
+  extractionHints?: FlyerExtractionHints;
   /** Id fixo (ex. shortcode IG + índice no lote) em vez de UUID aleatório. */
   fixedExternalId?: string;
 };
+
+function shouldApplyIngestAutoPublishPolicy(body: FlyerPersistBody): boolean {
+  return !body.publishNow && body.ingestAutoPublishEnabled === true;
+}
+
+function applyIngestPublishPolicy(body: FlyerPersistBody, doc: Record<string, unknown>): {
+  autoPublished: boolean;
+  pendingReason?: FlyerPendingReason;
+} {
+  if (!shouldApplyIngestAutoPublishPolicy(body)) {
+    return { autoPublished: false };
+  }
+  const decision = evaluateFlyerAutoPublishDecision(doc, body.extractionHints);
+  applyFlyerAutoPublishDecisionToDoc(doc, decision);
+  if (decision.autoPublish) {
+    return { autoPublished: true };
+  }
+  return { autoPublished: false, pendingReason: decision.pendingReason };
+}
 
 export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
   doc: Record<string, unknown>;
@@ -195,8 +225,9 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
         status: body.publishNow ? 'published' : 'pending',
       };
       ensureMunicipalityOnRecord(mergedDoc, venueDoc);
+      const publishMeta = applyIngestPublishPolicy(body, mergedDoc);
       const normalized = normalizeEventPayload(mergedDoc, { preserveCuratorialStatus: false });
-      if (!body.publishNow) {
+      if (!body.publishNow && !publishMeta.autoPublished) {
         normalized.status = 'pending';
       }
       const upsert = flyerIaMongoUpsert(normalized);
@@ -209,14 +240,17 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
         reusedPendingDuplicate: true,
         persistMessage:
           'Este evento já estava na fila de revisão — o card existente foi atualizado (sem duplicata).',
+        autoPublished: publishMeta.autoPublished,
+        pendingReason: publishMeta.pendingReason,
       };
     }
 
     throw new FlyerAlreadyRegisteredError(existingStatus, match.existingEventId);
   }
 
+  const publishMeta = applyIngestPublishPolicy(body, doc);
   const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
-  if (!body.publishNow) {
+  if (!body.publishNow && !publishMeta.autoPublished) {
     normalized.status = 'pending';
   }
   const upsert = flyerIaMongoUpsert(normalized);
@@ -226,11 +260,15 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
   return {
     row: (saved || normalized) as Record<string, unknown>,
     httpStatus: 201,
+    autoPublished: publishMeta.autoPublished,
+    pendingReason: publishMeta.pendingReason,
   };
 }
 
 export type FlyerBatchPersistResult = {
   createdIds: string[];
+  autoPublishedCount: number;
+  pendingCreatedCount: number;
   skippedAlreadyRegistered: number;
   updatedPendingDuplicates: number;
   discarded: number;
@@ -277,6 +315,11 @@ export function enrichedFlyerRowToPersistBody(
     source: options.source || 'flyer_ia',
     fixedExternalId: options.fixedExternalId,
     publishNow: false,
+    ingestAutoPublishEnabled: true,
+    extractionHints: {
+      titleInferred: extracted.titleInferred,
+      dateInferred: extracted.dateInferred,
+    },
   };
 }
 
@@ -286,6 +329,8 @@ export async function persistFlyerRowsSkippingDuplicates(
   logPrefix = '[FlyerPipeline]'
 ): Promise<FlyerBatchPersistResult> {
   const createdIds: string[] = [];
+  let autoPublishedCount = 0;
+  let pendingCreatedCount = 0;
   let skippedAlreadyRegistered = 0;
   let updatedPendingDuplicates = 0;
   let discarded = 0;
@@ -317,32 +362,61 @@ export async function persistFlyerRowsSkippingDuplicates(
       if (id) createdIds.push(id);
       if (outcome.reusedPendingDuplicate) {
         updatedPendingDuplicates += 1;
-        logFlyerPersistLine(logPrefix, 'ATUALIZADO', `${ctx} — id=${id} (pending existente)`);
+        const statusNote = outcome.autoPublished ? 'publicado (auto)' : 'pending existente';
+        logFlyerPersistLine(logPrefix, 'ATUALIZADO', `${ctx} — id=${id} (${statusNote})`);
         appendFlyerPersistItemLog(itemLogs, {
           action: 'ATUALIZADO',
           eventId: id,
           title: body.title,
           date: body.date,
           locationLabel: body.venueName,
+          reason: outcome.autoPublished
+            ? 'alta confiança — pending existente atualizado e publicado'
+            : outcome.pendingReason,
         });
+        if (outcome.autoPublished) autoPublishedCount += 1;
       } else if (id) {
-        logFlyerPersistLine(logPrefix, 'SALVO', `${ctx} — id=${id} (pending)`);
-        appendFlyerPersistItemLog(itemLogs, {
-          action: 'SALVO',
-          eventId: id,
-          title: body.title,
-          date: body.date,
-          locationLabel: body.venueName,
-        });
+        if (outcome.autoPublished) {
+          autoPublishedCount += 1;
+          logFlyerPersistLine(
+            logPrefix,
+            'AUTO_PUBLICADO',
+            `${ctx} — id=${id} · critério=alta_confiança`
+          );
+          appendFlyerPersistItemLog(itemLogs, {
+            action: 'AUTO_PUBLICADO',
+            eventId: id,
+            title: body.title,
+            date: body.date,
+            locationLabel: body.venueName,
+            reason: 'alta confiança',
+          });
+        } else {
+          pendingCreatedCount += 1;
+          const pendingReason = outcome.pendingReason || 'incomplete_fields';
+          logFlyerPersistLine(
+            logPrefix,
+            'PENDENTE',
+            `${ctx} — id=${id} · motivo=${pendingReason}`
+          );
+          appendFlyerPersistItemLog(itemLogs, {
+            action: 'PENDENTE',
+            eventId: id,
+            title: body.title,
+            date: body.date,
+            locationLabel: body.venueName,
+            reason: pendingReason,
+          });
+        }
       }
     } catch (err: unknown) {
       if (err instanceof FlyerAlreadyRegisteredError) {
         skippedAlreadyRegistered += 1;
         const hint = flyerAlreadyRegisteredStatusHint(err.existingStatus);
         const reason = `${hint} · id=${err.existingEventId}`;
-        logFlyerPersistLine(logPrefix, 'PULADO', `${ctx} — ${reason}`);
+        logFlyerPersistLine(logPrefix, 'PULADO_DUPLICADO', `${ctx} — ${reason}`);
         appendFlyerPersistItemLog(itemLogs, {
-          action: 'PULADO',
+          action: 'PULADO_DUPLICADO',
           eventId: err.existingEventId,
           title: body.title,
           date: body.date,
@@ -364,8 +438,18 @@ export async function persistFlyerRowsSkippingDuplicates(
     }
   }
 
+  logFlyerPersistLine(
+    logPrefix,
+    'RESUMO',
+    `auto_publicado=${autoPublishedCount} pendente=${pendingCreatedCount}` +
+      ` atualizado=${updatedPendingDuplicates} pulado_duplicado=${skippedAlreadyRegistered}` +
+      ` descartado=${discarded} erro=${errors}`
+  );
+
   return {
     createdIds,
+    autoPublishedCount,
+    pendingCreatedCount,
     skippedAlreadyRegistered,
     updatedPendingDuplicates,
     discarded,

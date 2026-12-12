@@ -1,5 +1,12 @@
 /** Contexto curto para logs CloudWatch / Admin (título · data · local). */
-export type FlyerPersistLogAction = 'SALVO' | 'ATUALIZADO' | 'PULADO' | 'DESCARTADO' | 'ERRO';
+export type FlyerPersistLogAction =
+  | 'AUTO_PUBLICADO'
+  | 'PENDENTE'
+  | 'ATUALIZADO'
+  | 'PULADO_DUPLICADO'
+  | 'DESCARTADO'
+  | 'ERRO'
+  | 'RESUMO';
 
 export type FlyerPersistItemLog = {
   action: FlyerPersistLogAction;
