@@ -7,6 +7,10 @@ import {
   engagementCountsFromDoc,
 } from './eventEngagementCounters';
 import { invalidatePublicEventsListCache } from './events/publicEventsListCache';
+import {
+  buildConfirmedEventSnapshotFromRaw,
+  SNAPSHOT_EVENT_SELECT,
+} from './events/confirmedEventSnapshot';
 
 export type EngagementCounts = {
   confirmationsCount: number;
@@ -248,13 +252,22 @@ export async function setParticipation(
     const existing = await EventParticipationModel.findOne(filter).select('_id').lean();
     if (!existing) {
       try {
-        await EventParticipationModel.create({
+        const participationDoc: Record<string, unknown> = {
           id: uuidv4(),
           eventId,
           userId,
           kind,
           createdAt: new Date().toISOString(),
-        });
+        };
+        if (kind === 'going') {
+          const rawEvent = await EventModel.findOne({ id: eventId }).select(SNAPSHOT_EVENT_SELECT).lean();
+          if (rawEvent) {
+            participationDoc.confirmedSnapshot = buildConfirmedEventSnapshotFromRaw(
+              rawEvent as Record<string, unknown>
+            );
+          }
+        }
+        await EventParticipationModel.create(participationDoc);
         changed = true;
       } catch (err: unknown) {
         const code = (err as { code?: number })?.code;

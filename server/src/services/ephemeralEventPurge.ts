@@ -1,5 +1,9 @@
 import EventModel from '../models/event';
 import EventParticipationModel from '../models/eventParticipation';
+import {
+  buildConfirmedEventSnapshotFromAppEvent,
+  type ConfirmedEventSnapshot,
+} from './events/confirmedEventSnapshot';
 import ModerationFlagModel from '../models/moderationFlag';
 import InstagramStoryModel from '../models/instagramStory';
 import { CURATED_EVENT_IDS } from '../seedData';
@@ -14,10 +18,34 @@ import { isEphemeralEvent } from '../utils/ephemeralEvents';
 
 const ORPHAN_PARTICIPATION_BATCH = 500;
 
-export async function purgeEventById(eventId: string): Promise<void> {
+/** Garante snapshot em todas as confirmações “going” antes de apagar o evento. */
+export async function ensureGoingParticipationsSnapshot(
+  eventId: string,
+  event: AppEvent
+): Promise<void> {
+  const snapshot: ConfirmedEventSnapshot = buildConfirmedEventSnapshotFromAppEvent(event);
+  await EventParticipationModel.updateMany(
+    { eventId, kind: 'going', confirmedSnapshot: { $exists: false } },
+    { $set: { confirmedSnapshot: snapshot } }
+  );
+}
+
+export async function purgeEventById(eventId: string, eventForSnapshot?: AppEvent): Promise<void> {
   const nowIso = new Date().toISOString();
+
+  let event = eventForSnapshot;
+  if (!event) {
+    const raw = await EventModel.findOne({ id: eventId }).lean();
+    if (raw) {
+      event = toAppEvent(raw as Record<string, unknown>);
+    }
+  }
+  if (event) {
+    await ensureGoingParticipationsSnapshot(eventId, event);
+  }
+
   await Promise.all([
-    EventParticipationModel.deleteMany({ eventId }),
+    EventParticipationModel.deleteMany({ eventId, kind: { $ne: 'going' } }),
     ModerationFlagModel.deleteMany({ targetType: 'event', targetId: eventId }),
     InstagramStoryModel.updateMany(
       { linkedEventId: eventId },
@@ -69,7 +97,7 @@ export async function purgeExpiredEphemeralEvents(now = new Date()): Promise<str
   const expired = await findExpiredEphemeralEvents(now);
   const purged: string[] = [];
   for (const event of expired) {
-    await purgeEventById(event.id);
+    await purgeEventById(event.id, event);
     purged.push(event.id);
   }
   if (purged.length > 0) {
@@ -99,7 +127,10 @@ export async function purgeOrphanEventParticipations(
   let deleted = 0;
   for (let offset = 0; offset < orphanEventIds.length; offset += batchSize) {
     const chunk = orphanEventIds.slice(offset, offset + batchSize);
-    const result = await EventParticipationModel.deleteMany({ eventId: { $in: chunk } });
+    const result = await EventParticipationModel.deleteMany({
+      eventId: { $in: chunk },
+      $or: [{ kind: { $ne: 'going' } }, { confirmedSnapshot: { $exists: false } }],
+    });
     deleted += result.deletedCount ?? 0;
   }
 

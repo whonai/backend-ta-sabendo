@@ -32,6 +32,7 @@ import {
   listLiveConfirmationCandidates,
   parseLiveConfirmationCandidatesQuery,
 } from '../services/events/liveConfirmationCandidates';
+import { listUserConfirmedHistoryEvents } from '../services/events/userConfirmedHistory';
 import { buildFlyerIaEventsCollectionDoc, flyerIaMongoUpsert } from '../services/events/flyerIaEventsCollectionDoc';
 import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
@@ -71,6 +72,12 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
   invalidatePublicEventsListCache();
   return toAppEvent(persisted) as AppEvent;
 }
+
+router.get('/my-confirmed-history', requireAuth, async (req, res) => {
+  const userId = getRequestUserId(req)!;
+  const events = await listUserConfirmedHistoryEvents(userId);
+  res.json({ events });
+});
 
 router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
   const userId = getRequestUserId(req);

@@ -2,6 +2,21 @@ import mongoose from 'mongoose';
 
 export type ParticipationKind = 'confirm' | 'going' | 'interested' | 'check_in' | 'dispute';
 
+const ConfirmedEventSnapshotSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true },
+    date: { type: String, required: true },
+    startTime: { type: String },
+    endTime: { type: String },
+    timeTbd: { type: Boolean },
+    venueName: { type: String },
+    municipalityName: { type: String },
+    municipalityUf: { type: String },
+    category: { type: String },
+  },
+  { _id: false }
+);
+
 const EventParticipationSchema = new mongoose.Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
@@ -9,6 +24,8 @@ const EventParticipationSchema = new mongoose.Schema(
     userId: { type: String, required: true, index: true },
     kind: { type: String, required: true, enum: ['confirm', 'going', 'interested', 'check_in', 'dispute'] },
     createdAt: { type: String, required: true },
+    /** Snapshot textual ao confirmar “Tô dentro”; preservado após purge do evento. */
+    confirmedSnapshot: { type: ConfirmedEventSnapshotSchema, required: false },
   },
   { versionKey: false }
 );

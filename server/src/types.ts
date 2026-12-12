@@ -67,6 +67,8 @@ export type AppEvent = {
   hasUserRsvpInterested?: boolean;
   hasUserCheckedIn?: boolean;
   hasUserConfirmed?: boolean;
+  /** Perfil: item só via snapshot após purge do evento na coleção ativa. */
+  isArchivedConfirmedOnly?: boolean;
   createdBy: {
     id: string;
     name: string;
