@@ -28,6 +28,7 @@ import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { upsertValidatedVenueLocationFromPublishedEvent } from '../services/geo/flyerValidatedLocationService';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { purgeEventById } from '../services/ephemeralEventPurge';
+import { clearAllPendingEvents } from '../services/events/clearPendingEvents';
 import {
   ensureEventGeoOnPublish,
   syncEventLocationFromCoordinates,
@@ -63,6 +64,30 @@ router.get('/events/pending', async (req, res) => {
     limit,
     total,
     totalPages: Math.max(1, Math.ceil(total / limit)),
+  });
+});
+
+/** Remove todos os eventos `pending` (ou só `source`, se informado). Irreversível. */
+router.post('/events/pending/clear-all', async (req, res) => {
+  const body = (req.body ?? {}) as { confirm?: boolean };
+  if (body.confirm !== true) {
+    return res.status(400).json({
+      code: 'clear_pending_confirm_required',
+      message: 'Envie { "confirm": true } para apagar a fila pending.',
+    });
+  }
+  const source =
+    typeof req.query.source === 'string' ? req.query.source.trim() : '';
+  const result = await clearAllPendingEvents(source ? { source } : {});
+  invalidatePublicEventsListCache();
+  res.json({
+    ok: true,
+    deletedCount: result.deletedCount,
+    deletedIds: result.deletedIds,
+    message:
+      result.deletedCount === 0
+        ? 'Nenhum evento pendente para remover.'
+        : `${result.deletedCount} evento(s) pendente(s) removido(s) da fila.`,
   });
 });
 
