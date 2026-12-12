@@ -6,6 +6,8 @@ import { addDaysToYmd, formatYmdInBahia } from '../src/utils/eventSchedule';
 
 const SAMPLE_FUTURE_DATE = addDaysToYmd(formatYmdInBahia(), 20);
 
+const BASE_HINTS = { geminiConfidence: 'high' as const, reviewReason: 'Dados completos e claros' };
+
 function basePublishedDoc(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     title: 'Samba na Pedra',
@@ -22,13 +24,25 @@ function basePublishedDoc(overrides: Record<string, unknown> = {}): Record<strin
 
 describe('evaluateFlyerAutoPublishDecision', () => {
   it('auto-publica com dados completos e geo exact', () => {
-    const d = evaluateFlyerAutoPublishDecision(basePublishedDoc());
+    const d = evaluateFlyerAutoPublishDecision(basePublishedDoc(), BASE_HINTS);
     expect(d.autoPublish).toBe(true);
+  });
+
+  it('pendencia low_confidence_extraction sem confiança alta do Gemini', () => {
+    const d = evaluateFlyerAutoPublishDecision(basePublishedDoc(), {
+      geminiConfidence: 'medium',
+      reviewReason: 'Sem data explícita',
+    });
+    expect(d.autoPublish).toBe(false);
+    if (!d.autoPublish) {
+      expect(d.pendingReason).toBe(FLYER_PENDING_REASON.LOW_CONFIDENCE_EXTRACTION);
+    }
   });
 
   it('pendencia missing_date sem data válida', () => {
     const d = evaluateFlyerAutoPublishDecision(
-      basePublishedDoc({ date: 'invalid', incompleteFields: ['date'] })
+      basePublishedDoc({ date: 'invalid', incompleteFields: ['date'] }),
+      BASE_HINTS
     );
     expect(d.autoPublish).toBe(false);
     if (!d.autoPublish) {
@@ -37,7 +51,7 @@ describe('evaluateFlyerAutoPublishDecision', () => {
   });
 
   it('pendencia low_confidence_extraction para título genérico', () => {
-    const d = evaluateFlyerAutoPublishDecision(basePublishedDoc({ title: 'Evento' }));
+    const d = evaluateFlyerAutoPublishDecision(basePublishedDoc({ title: 'Evento' }), BASE_HINTS);
     expect(d.autoPublish).toBe(false);
     if (!d.autoPublish) {
       expect(d.pendingReason).toBe(FLYER_PENDING_REASON.LOW_CONFIDENCE_EXTRACTION);
@@ -46,7 +60,8 @@ describe('evaluateFlyerAutoPublishDecision', () => {
 
   it('pendencia approximate_or_missing_location para city_center', () => {
     const d = evaluateFlyerAutoPublishDecision(
-      basePublishedDoc({ geoPrecision: 'city_center', incompleteFields: ['coordinates'] })
+      basePublishedDoc({ geoPrecision: 'city_center', incompleteFields: ['coordinates'] }),
+      BASE_HINTS
     );
     expect(d.autoPublish).toBe(false);
     if (!d.autoPublish) {
@@ -61,7 +76,8 @@ describe('evaluateFlyerAutoPublishDecision', () => {
         venueId: 'venue-1',
         coordinates: { lat: -12.2575, lng: -38.9668 },
         citySlug: 'feira-de-santana-ba',
-      })
+      }),
+      BASE_HINTS
     );
     expect(d.autoPublish).toBe(true);
   });

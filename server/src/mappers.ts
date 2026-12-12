@@ -327,6 +327,11 @@ export function toAdminPendingEventListItem(
     incompleteFields: raw.incompleteFields as string[] | undefined,
     possibleDuplicateOf: raw.possibleDuplicateOf as string | undefined,
     detectedAt: raw.detectedAt as string | undefined,
+    flyerExtractConfidence: raw.flyerExtractConfidence as
+      | AdminPendingEventListItem['flyerExtractConfidence']
+      | undefined,
+    reviewReason: raw.reviewReason as string | undefined,
+    pendingReason: raw.pendingReason as string | undefined,
   };
 }
 

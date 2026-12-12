@@ -46,9 +46,22 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
     bairro: { type: 'string', nullable: true },
     cidade_inferida: { type: 'string', nullable: true },
     estado_inferido: { type: 'string', nullable: true, description: 'UF 2 letras' },
+    categoria_evento: {
+      type: 'string',
+      nullable: true,
+      description:
+        'Tipo da atração/evento (shows, samba, DJ, festival, teatro…) — priorize a programação, não o nome do espaço ou palavras no endereço.',
+    },
     confianca_extracao: {
       type: 'string',
       enum: ['ALTA', 'MEDIA', 'BAIXA'],
+      description:
+        'ALTA: data válida/atual, local identificável, evento real e texto legível. MEDIA: lacunas moderadas. BAIXA: ruído, retrospectiva, aviso genérico ou data/local incertos.',
+    },
+    motivo_revisao: {
+      type: 'string',
+      description:
+        'Frase curta em português explicando a confiança (ex.: "Dados completos e claros", "Sem data explícita", "Local indica apenas bairro").',
     },
   },
   required: [
@@ -65,7 +78,9 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
     'bairro',
     'cidade_inferida',
     'estado_inferido',
+    'categoria_evento',
     'confianca_extracao',
+    'motivo_revisao',
   ],
 } as const;
 
@@ -120,9 +135,10 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '   - Aspas duplas dentro de texto devem ser escapadas (\\"). Não use aspas “curvas” nem quebras de linha dentro de strings.',
     '   - Sem vírgula após o último item de array ou objeto.',
     '   - Em agendas longas, priorize JSON completo e válido; omita detalhes secundários em vez de truncar o JSON.',
-    '10. CATEGORIA (pós-processamento no app): o tipo da atração prevalece sobre palavras no endereço/local.',
-    '    - Roda de samba, pagode, show, DJ, festival → entretenimento/show — mesmo em pátio de igreja ou largo religioso.',
-    '    - Use o nome do evento e das atrações; não deduza fé/espiritualidade só porque local_nome cita igreja, templo ou santo.',
+    '10. CATEGORIA E CONFIANÇA ANALÍTICA:',
+    '    - "categoria_evento": tipo da atração (show, samba, pagode, DJ, festival, teatro, infantil…) — NUNCA deduza categoria só pelo logradouro ou porque local_nome cita igreja, praça ou santo.',
+    '    - "confianca_extracao": ALTA só se for evento futuro/atual com data coerente, local identificável (nome ou endereço útil) e cartaz legível; BAIXA para aviso genérico, post retrospectivo, agenda ilegível ou data/local incertos.',
+    '    - "motivo_revisao": uma frase objetiva em português (ex.: "Dados completos e claros", "Sem data explícita", "Agenda resumida com vários horários", "Local indica apenas bairro/região").',
     '',
     'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
   ].join('\n');

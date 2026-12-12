@@ -125,6 +125,12 @@ export type AdminInstagramEventFields = {
   artists?: string[];
   incompleteFields?: string[];
   possibleDuplicateOf?: string;
+  flyerExtractConfidence?: 'high' | 'medium' | 'low';
+  reviewReason?: string;
+  pendingReason?: string;
+  pendingReasons?: string[];
+  autoPublished?: boolean;
+  publishSource?: string;
 };
 
 export type AdminPendingEvent = AppEvent & AdminInstagramEventFields;
@@ -160,6 +166,10 @@ export type AdminPendingEventListItem = {
   incompleteFields?: string[];
   possibleDuplicateOf?: string;
   detectedAt?: string;
+  reviewReason?: string;
+  pendingReason?: string;
+  flyerExtractConfidence?: 'high' | 'medium' | 'low';
+  autoPublished?: boolean;
 };
 
 export type MonitoredInstagramProfile = {

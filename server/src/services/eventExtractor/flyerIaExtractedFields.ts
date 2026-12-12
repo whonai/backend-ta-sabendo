@@ -1,3 +1,5 @@
+import type { FlyerExtractConfidence } from './flyerIaGeminiConfidence';
+
 export type GeminiFlyerExtractedFields = {
   title: string;
   /** Line-up / contexto do cartaz quando há várias atrações na mesma sessão. */
@@ -20,4 +22,8 @@ export type GeminiFlyerExtractedFields = {
   dateInPast?: boolean;
   /** Título montado por heurística (grade/agenda densa) — revisar na fila. */
   titleInferred?: boolean;
+  /** Confiança analítica do Gemini sobre o bloco extraído. */
+  confidence?: FlyerExtractConfidence;
+  /** Justificativa curta em português (admin / logs). */
+  reviewReason?: string;
 };

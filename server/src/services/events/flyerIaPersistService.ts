@@ -7,8 +7,15 @@ import {
   flyerIaMongoUpsert,
   type FlyerIaPublishInput,
 } from './flyerIaEventsCollectionDoc';
-import { findExactContentDuplicate } from '../../utils/eventContentDuplicate';
 import { FlyerAlreadyRegisteredError } from '../../utils/flyerAlreadyRegistered';
+import {
+  dedupeFlyerPersistBodiesInBatch,
+  findFlyerRegistrationMatch,
+  mergeFlyerIngestIntoExistingDoc,
+} from './flyerIaIngestDuplicate';
+
+export { findFlyerRegistrationMatch } from './flyerIaIngestDuplicate';
+import { upsertValidatedVenueLocationFromPublishedEvent } from '../geo/flyerValidatedLocationService';
 import { normalizeEventPayload } from './normalizeEventPayload';
 import { invalidatePublicEventsListCache } from './publicEventsListCache';
 import {
@@ -34,8 +41,6 @@ import {
   type FlyerPendingReason,
 } from './flyerIaAutoPublishPolicy';
 
-const FLYER_REGISTRATION_LOOKUP_PROJECTION = { imageUrl: 0 } as const;
-
 export type FlyerPersistOutcome = {
   row: Record<string, unknown>;
   httpStatus: 200 | 201;
@@ -43,6 +48,7 @@ export type FlyerPersistOutcome = {
   persistMessage?: string;
   autoPublished?: boolean;
   pendingReason?: FlyerPendingReason;
+  mergeKind?: 'exact' | 'fuzzy';
 };
 
 export type FlyerPersistBody = FlyerIaPublishInput & {
@@ -70,7 +76,7 @@ function applyIngestPublishPolicy(body: FlyerPersistBody, doc: Record<string, un
     return { autoPublished: false };
   }
   const decision = evaluateFlyerAutoPublishDecision(doc, body.extractionHints);
-  applyFlyerAutoPublishDecisionToDoc(doc, decision);
+  applyFlyerAutoPublishDecisionToDoc(doc, decision, body.extractionHints);
   if (decision.autoPublish) {
     return { autoPublished: true };
   }
@@ -188,24 +194,6 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
   return { doc, venueDoc };
 }
 
-export async function findFlyerRegistrationMatch(doc: Record<string, unknown>): Promise<{
-  existingEventId: string;
-  existingStatus: string;
-  existing: Record<string, unknown>;
-} | null> {
-  const dup = await findExactContentDuplicate({ candidate: doc });
-  if (!dup.isDuplicate || !dup.existingEventId) return null;
-  const existingRaw = await EventModel.findOne({ id: dup.existingEventId })
-    .select(FLYER_REGISTRATION_LOOKUP_PROJECTION)
-    .lean();
-  const existing = (existingRaw || {}) as Record<string, unknown>;
-  return {
-    existingEventId: dup.existingEventId,
-    existingStatus: String(existing.status || ''),
-    existing,
-  };
-}
-
 export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<FlyerPersistOutcome> {
   const { doc, venueDoc } = await prepareFlyerPersistDoc(body);
   const match = await findFlyerRegistrationMatch(doc);
@@ -216,14 +204,11 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
 
     if (existingStatus === 'pending') {
       const mergedId = String(existing.id || match.existingEventId);
-      const mergedDoc: Record<string, unknown> = {
+      const mergedDoc = mergeFlyerIngestIntoExistingDoc(existing, {
         ...doc,
         id: mergedId,
-        externalId: existing.externalId ?? doc.externalId,
-        createdAt: existing.createdAt ?? doc.createdAt,
-        updatedAt: new Date().toISOString(),
         status: body.publishNow ? 'published' : 'pending',
-      };
+      });
       ensureMunicipalityOnRecord(mergedDoc, venueDoc);
       const publishMeta = applyIngestPublishPolicy(body, mergedDoc);
       const normalized = normalizeEventPayload(mergedDoc, { preserveCuratorialStatus: false });
@@ -234,14 +219,21 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
       await EventModel.findOneAndUpdate({ id: mergedId }, upsert);
       invalidatePublicEventsListCache();
       const saved = await EventModel.findOne({ id: mergedId }).lean();
+      const savedRow = (saved || normalized) as Record<string, unknown>;
+      if (publishMeta.autoPublished) {
+        await upsertValidatedVenueLocationFromPublishedEvent(savedRow);
+      }
       return {
-        row: (saved || normalized) as Record<string, unknown>,
+        row: savedRow,
         httpStatus: 200,
         reusedPendingDuplicate: true,
         persistMessage:
-          'Este evento já estava na fila de revisão — o card existente foi atualizado (sem duplicata).',
+          match.matchKind === 'fuzzy'
+            ? 'Evento semelhante já estava na fila — dados mesclados (carrossel/frame).'
+            : 'Este evento já estava na fila de revisão — o card existente foi atualizado (sem duplicata).',
         autoPublished: publishMeta.autoPublished,
         pendingReason: publishMeta.pendingReason,
+        mergeKind: match.matchKind,
       };
     }
 
@@ -257,8 +249,12 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
   await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
   invalidatePublicEventsListCache();
   const saved = await EventModel.findOne({ id: doc.id }).lean();
+  const savedRow = (saved || normalized) as Record<string, unknown>;
+  if (publishMeta.autoPublished) {
+    await upsertValidatedVenueLocationFromPublishedEvent(savedRow);
+  }
   return {
-    row: (saved || normalized) as Record<string, unknown>,
+    row: savedRow,
     httpStatus: 201,
     autoPublished: publishMeta.autoPublished,
     pendingReason: publishMeta.pendingReason,
@@ -319,6 +315,8 @@ export function enrichedFlyerRowToPersistBody(
     extractionHints: {
       titleInferred: extracted.titleInferred,
       dateInferred: extracted.dateInferred,
+      geminiConfidence: extracted.confidence,
+      reviewReason: extracted.reviewReason,
     },
   };
 }
@@ -328,6 +326,15 @@ export async function persistFlyerRowsSkippingDuplicates(
   bodies: FlyerPersistBody[],
   logPrefix = '[FlyerPipeline]'
 ): Promise<FlyerBatchPersistResult> {
+  const dedupedBodies = dedupeFlyerPersistBodiesInBatch(bodies);
+  if (dedupedBodies.length < bodies.length) {
+    logFlyerPersistLine(
+      logPrefix,
+      'RESUMO',
+      `dedup_lote frames=${bodies.length - dedupedBodies.length} removidos antes da persistência`
+    );
+  }
+
   const createdIds: string[] = [];
   let autoPublishedCount = 0;
   let pendingCreatedCount = 0;
@@ -337,9 +344,14 @@ export async function persistFlyerRowsSkippingDuplicates(
   let errors = 0;
   const itemLogs: FlyerPersistItemLog[] = [];
 
-  for (let index = 0; index < bodies.length; index += 1) {
-    const body = bodies[index]!;
+  for (let index = 0; index < dedupedBodies.length; index += 1) {
+    const body = dedupedBodies[index]!;
     const ctx = flyerEventLogContext(body);
+    const frameLabel = body.fixedExternalId ? `frame=${body.fixedExternalId}` : undefined;
+    const confidenceLabel = body.extractionHints?.geminiConfidence
+      ? `conf=${body.extractionHints.geminiConfidence}`
+      : undefined;
+    const logSuffix = [frameLabel, confidenceLabel].filter(Boolean).join(' · ');
 
     const eventDate = String(body.date || '').trim();
     if (eventDate && isDateBeyondPublicListHorizon(eventDate)) {
@@ -351,6 +363,8 @@ export async function persistFlyerRowsSkippingDuplicates(
         title: body.title,
         date: eventDate,
         locationLabel: body.venueName,
+        sourceFrame: body.fixedExternalId,
+        confidence: body.extractionHints?.geminiConfidence,
         reason,
       });
       continue;
@@ -362,17 +376,25 @@ export async function persistFlyerRowsSkippingDuplicates(
       if (id) createdIds.push(id);
       if (outcome.reusedPendingDuplicate) {
         updatedPendingDuplicates += 1;
+        const isFuzzyMerge = outcome.mergeKind === 'fuzzy';
+        const logAction = isFuzzyMerge ? 'MERGED' : 'ATUALIZADO';
         const statusNote = outcome.autoPublished ? 'publicado (auto)' : 'pending existente';
-        logFlyerPersistLine(logPrefix, 'ATUALIZADO', `${ctx} — id=${id} (${statusNote})`);
+        const detail = [logSuffix, `id=${id}`, `(${statusNote})`].filter(Boolean).join(' — ');
+        logFlyerPersistLine(logPrefix, logAction, `${ctx} — ${detail}`);
+        const mergeReason =
+          body.extractionHints?.reviewReason ||
+          (outcome.autoPublished
+            ? 'alta confiança — pending existente atualizado e publicado'
+            : outcome.pendingReason);
         appendFlyerPersistItemLog(itemLogs, {
-          action: 'ATUALIZADO',
+          action: logAction,
           eventId: id,
           title: body.title,
           date: body.date,
           locationLabel: body.venueName,
-          reason: outcome.autoPublished
-            ? 'alta confiança — pending existente atualizado e publicado'
-            : outcome.pendingReason,
+          sourceFrame: body.fixedExternalId,
+          confidence: body.extractionHints?.geminiConfidence,
+          reason: mergeReason,
         });
         if (outcome.autoPublished) autoPublishedCount += 1;
       } else if (id) {
@@ -381,7 +403,7 @@ export async function persistFlyerRowsSkippingDuplicates(
           logFlyerPersistLine(
             logPrefix,
             'AUTO_PUBLICADO',
-            `${ctx} — id=${id} · critério=alta_confiança`
+            `${ctx} — ${[logSuffix, `id=${id}`, 'critério=gemini_high+geo_ok'].filter(Boolean).join(' · ')}`
           );
           appendFlyerPersistItemLog(itemLogs, {
             action: 'AUTO_PUBLICADO',
@@ -389,15 +411,19 @@ export async function persistFlyerRowsSkippingDuplicates(
             title: body.title,
             date: body.date,
             locationLabel: body.venueName,
-            reason: 'alta confiança',
+            sourceFrame: body.fixedExternalId,
+            confidence: body.extractionHints?.geminiConfidence,
+            reason: body.extractionHints?.reviewReason || 'alta confiança',
           });
         } else {
           pendingCreatedCount += 1;
           const pendingReason = outcome.pendingReason || 'incomplete_fields';
+          const pendingDiag =
+            body.extractionHints?.reviewReason || pendingReason;
           logFlyerPersistLine(
             logPrefix,
             'PENDENTE',
-            `${ctx} — id=${id} · motivo=${pendingReason}`
+            `${ctx} — ${[logSuffix, `id=${id}`, `motivo=${pendingReason}`, pendingDiag !== pendingReason ? `diag=${pendingDiag}` : ''].filter(Boolean).join(' · ')}`
           );
           appendFlyerPersistItemLog(itemLogs, {
             action: 'PENDENTE',
@@ -405,7 +431,9 @@ export async function persistFlyerRowsSkippingDuplicates(
             title: body.title,
             date: body.date,
             locationLabel: body.venueName,
-            reason: pendingReason,
+            sourceFrame: body.fixedExternalId,
+            confidence: body.extractionHints?.geminiConfidence,
+            reason: pendingDiag,
           });
         }
       }
@@ -414,13 +442,15 @@ export async function persistFlyerRowsSkippingDuplicates(
         skippedAlreadyRegistered += 1;
         const hint = flyerAlreadyRegisteredStatusHint(err.existingStatus);
         const reason = `${hint} · id=${err.existingEventId}`;
-        logFlyerPersistLine(logPrefix, 'PULADO_DUPLICADO', `${ctx} — ${reason}`);
+        logFlyerPersistLine(logPrefix, 'DUPLICADO', `${ctx} — ${reason}`);
         appendFlyerPersistItemLog(itemLogs, {
-          action: 'PULADO_DUPLICADO',
+          action: 'DUPLICADO',
           eventId: err.existingEventId,
           title: body.title,
           date: body.date,
           locationLabel: body.venueName,
+          sourceFrame: body.fixedExternalId,
+          confidence: body.extractionHints?.geminiConfidence,
           reason,
         });
         continue;

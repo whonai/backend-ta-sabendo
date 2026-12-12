@@ -2,6 +2,7 @@ import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtrac
 import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
 import { buildFlyerIaGeoPreview, type FlyerIaResolvedGeo } from '../geo/flyerIaGeocode';
 import { lookupVenueByName } from '../geo/resolveVenueByName';
+import { lookupValidatedVenueLocation } from '../geo/flyerValidatedLocationService';
 import { addDaysToYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from './publicEventsListPagination';
 
@@ -119,6 +120,54 @@ export async function enrichPrintExtractedEvent(
   let venueFromDb = false;
 
   if (!draft.isOnline) {
+    const validatedMatch = await lookupValidatedVenueLocation({
+      venueName: draft.venueName,
+      municipalityName: draft.city,
+    });
+    if (validatedMatch) {
+      venueFromDb = true;
+      venueId = validatedMatch.venueId;
+      draft.venueName = validatedMatch.canonicalName;
+      if (validatedMatch.address) address = validatedMatch.address;
+      if (validatedMatch.neighborhood) draft.neighborhood = validatedMatch.neighborhood;
+      if (validatedMatch.municipalityName) draft.city = validatedMatch.municipalityName;
+      if (validatedMatch.municipalityUf) draft.state = validatedMatch.municipalityUf;
+
+      const geo = geoToRow(
+        {
+          lat: validatedMatch.lat,
+          lng: validatedMatch.lng,
+          geoPrecision: 'exact',
+          citySlug: '',
+          location: {
+            type: 'Point',
+            coordinates: [validatedMatch.lng, validatedMatch.lat],
+          },
+          resolvedAddress: address || validatedMatch.address,
+        },
+        true
+      );
+
+      const flags = buildIncompleteAndInferred({
+        extracted: draft,
+        address,
+        geoFound: true,
+        geoPrecision: 'exact',
+        venueFromDb,
+        dateInferred,
+        dateInPast,
+        titleInferred,
+      });
+
+      return {
+        extracted: draft,
+        geo,
+        venueId,
+        address,
+        ...flags,
+      };
+    }
+
     const venueMatch = await lookupVenueByName(draft.venueName, draft.city);
     if (venueMatch) {
       venueFromDb = true;

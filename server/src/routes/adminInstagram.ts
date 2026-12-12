@@ -25,6 +25,7 @@ import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/w
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
 import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
+import { upsertValidatedVenueLocationFromPublishedEvent } from '../services/geo/flyerValidatedLocationService';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { purgeEventById } from '../services/ephemeralEventPurge';
 import {
@@ -489,6 +490,9 @@ router.post('/events/:id/approve', async (req, res) => {
   await EventModel.findOneAndUpdate({ id: req.params.id }, normalizedPublish);
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
+  if (updated) {
+    await upsertValidatedVenueLocationFromPublishedEvent(updated as Record<string, unknown>);
+  }
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const published = {
     ...toAppEvent((updated || normalizedPublish) as Record<string, unknown>),

@@ -3,6 +3,8 @@ export type FlyerPersistLogAction =
   | 'AUTO_PUBLICADO'
   | 'PENDENTE'
   | 'ATUALIZADO'
+  | 'MERGED'
+  | 'DUPLICADO'
   | 'PULADO_DUPLICADO'
   | 'DESCARTADO'
   | 'ERRO'
@@ -14,6 +16,8 @@ export type FlyerPersistItemLog = {
   title?: string;
   date?: string;
   locationLabel?: string;
+  sourceFrame?: string;
+  confidence?: 'high' | 'medium' | 'low';
   reason?: string;
 };
 

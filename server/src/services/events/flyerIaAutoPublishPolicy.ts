@@ -1,3 +1,4 @@
+import type { FlyerExtractConfidence } from '../eventExtractor/flyerIaGeminiConfidence';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
 import {
   isPlausibleEventCoordinate,
@@ -25,6 +26,8 @@ const GENERIC_TITLE_RE =
 export type FlyerExtractionHints = {
   titleInferred?: boolean;
   dateInferred?: boolean;
+  geminiConfidence?: FlyerExtractConfidence;
+  reviewReason?: string;
 };
 
 export type FlyerAutoPublishDecision =
@@ -76,6 +79,19 @@ export function evaluateFlyerAutoPublishDecision(
   const neighborhood = String(doc.neighborhood ?? '').trim();
   const venueId = String(doc.venueId ?? '').trim() || undefined;
   const geoPrecision = doc.geoPrecision as GeoPrecision | string | undefined;
+
+  if (hints?.geminiConfidence !== 'high') {
+    const detail =
+      hints?.reviewReason?.trim() ||
+      (hints?.geminiConfidence
+        ? `confiança Gemini=${hints.geminiConfidence}`
+        : 'confiança Gemini ausente ou abaixo de alta');
+    return {
+      autoPublish: false,
+      pendingReason: FLYER_PENDING_REASON.LOW_CONFIDENCE_EXTRACTION,
+      detail,
+    };
+  }
 
   if (!isValidYmd(dateYmd) || incomplete.includes('date')) {
     return {
@@ -169,13 +185,22 @@ export function evaluateFlyerAutoPublishDecision(
 
 export function applyFlyerAutoPublishDecisionToDoc(
   doc: Record<string, unknown>,
-  decision: FlyerAutoPublishDecision
+  decision: FlyerAutoPublishDecision,
+  hints?: FlyerExtractionHints
 ): void {
+  if (hints?.geminiConfidence) {
+    doc.flyerExtractConfidence = hints.geminiConfidence;
+  }
+  if (hints?.reviewReason?.trim()) {
+    doc.reviewReason = hints.reviewReason.trim();
+  }
+
   if (decision.autoPublish) {
     doc.status = 'published';
     doc.autoPublished = true;
     doc.publishSource = FLYER_PUBLISH_SOURCE_AUTO;
     delete doc.pendingReason;
+    delete doc.pendingReasons;
     if (Array.isArray(doc.incompleteFields) && doc.incompleteFields.length === 0) {
       delete doc.incompleteFields;
     }
@@ -185,4 +210,9 @@ export function applyFlyerAutoPublishDecisionToDoc(
   doc.status = 'pending';
   doc.autoPublished = false;
   doc.pendingReason = decision.pendingReason;
+  doc.pendingReasons = [decision.pendingReason];
+  if (decision.detail?.trim()) {
+    const existingReview = String(doc.reviewReason || '').trim();
+    doc.reviewReason = existingReview || decision.detail.trim();
+  }
 }

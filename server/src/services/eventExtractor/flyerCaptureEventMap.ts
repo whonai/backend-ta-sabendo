@@ -1,5 +1,9 @@
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
+import {
+  mapGeminiConfiancaExtracao,
+  normalizeFlyerReviewReason,
+} from './flyerIaGeminiConfidence';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import { resolveFlyerEventDate } from './flyerResolveEventDate';
 import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
@@ -75,6 +79,21 @@ function hasPhysicalVenueHint(localNome: string, bairro: string, logradouro: str
   return localNome.length >= 2 || bairro.length >= 2 || logradouro.length >= 4;
 }
 
+function readGeminiAnalyticsFields(data: Record<string, unknown>): {
+  confidence?: GeminiFlyerExtractedFields['confidence'];
+  reviewReason?: string;
+  rawCategory?: string;
+} {
+  const confidence = mapGeminiConfiancaExtracao(data.confianca_extracao);
+  const reviewReason = normalizeFlyerReviewReason(data.motivo_revisao);
+  const rawCategory = nullIfBlank(data.categoria_evento) || undefined;
+  return {
+    ...(confidence ? { confidence } : {}),
+    ...(reviewReason ? { reviewReason } : {}),
+    ...(rawCategory ? { rawCategory } : {}),
+  };
+}
+
 export function mapCaptureEventToFlyerFields(
   data: Record<string, unknown>,
   referenceYmd: string,
@@ -134,12 +153,13 @@ export function mapCaptureEventToFlyerFields(
   const isOnline = venueLooksOnline || !physical;
 
   const suggestedAddress = buildSuggestedAddress(logradouro, '');
+  const analytics = readGeminiAnalyticsFields(data);
 
   return {
     title,
     ...(description ? { description } : {}),
     artists,
-    category: normalizeFlyerIaGeminiCategory('shows', {
+    category: normalizeFlyerIaGeminiCategory(analytics.rawCategory || 'shows', {
       title,
       description,
       venueName: localNome || undefined,
@@ -157,6 +177,8 @@ export function mapCaptureEventToFlyerFields(
     ...(dateResolved.inferred ? { dateInferred: true } : {}),
     ...(dateResolved.inPast ? { dateInPast: true } : {}),
     ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
+    ...(analytics.confidence ? { confidence: analytics.confidence } : {}),
+    ...(analytics.reviewReason ? { reviewReason: analytics.reviewReason } : {}),
   };
 }
 

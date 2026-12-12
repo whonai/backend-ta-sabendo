@@ -7,6 +7,10 @@ import {
 } from '../../utils/eventSchedule';
 import { normalizeFlyerIaGeminiCategory } from './flyerIaCategory';
 import {
+  mapGeminiConfiancaExtracao,
+  normalizeFlyerReviewReason,
+} from './flyerIaGeminiConfidence';
+import {
   buildFlyerCaptureVisionPrompt,
   FLYER_CAPTURE_RESPONSE_SCHEMA,
 } from './flyerCaptureGeminiSchema';
@@ -90,15 +94,20 @@ export function coerceFlyerEventItem(
   }
 
   const descriptionRaw = data.description != null ? String(data.description).trim() : '';
+  const confidence = mapGeminiConfiancaExtracao(data.confianca_extracao ?? data.confidence);
+  const reviewReason = normalizeFlyerReviewReason(data.motivo_revisao ?? data.reviewReason);
   return {
     title,
     ...(descriptionRaw.length >= 2 ? { description: descriptionRaw } : {}),
     artists,
-    category: normalizeFlyerIaGeminiCategory(String(data.category || 'shows'), {
-      title,
-      description: descriptionRaw.length >= 2 ? descriptionRaw : undefined,
-      venueName: String(data.venueName || '').trim() || undefined,
-    }),
+    category: normalizeFlyerIaGeminiCategory(
+      String(data.categoria_evento || data.category || 'shows'),
+      {
+        title,
+        description: descriptionRaw.length >= 2 ? descriptionRaw : undefined,
+        venueName: String(data.venueName || '').trim() || undefined,
+      }
+    ),
     date,
     startTime,
     venueName: String(data.venueName || '').trim() || (isOnline ? 'Online' : 'Local a confirmar'),
@@ -110,6 +119,8 @@ export function coerceFlyerEventItem(
     price: isFree ? 'Gratuito' : price || '',
     isFree,
     ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
+    ...(confidence ? { confidence } : {}),
+    ...(reviewReason ? { reviewReason } : {}),
   };
 }
 

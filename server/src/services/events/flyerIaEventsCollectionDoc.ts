@@ -34,6 +34,9 @@ export type FlyerIaPublishInput = {
   status?: 'pending' | 'published';
   incompleteFields?: string[];
   pendingReason?: string;
+  pendingReasons?: string[];
+  reviewReason?: string;
+  flyerExtractConfidence?: 'high' | 'medium' | 'low';
   autoPublished?: boolean;
   publishSource?: string;
   source?: string;
@@ -120,6 +123,11 @@ export function buildFlyerIaEventsCollectionDoc(
     status: input.status === 'published' ? 'published' : 'pending',
     ...(input.incompleteFields?.length ? { incompleteFields: input.incompleteFields } : {}),
     ...(input.pendingReason?.trim() ? { pendingReason: input.pendingReason.trim() } : {}),
+    ...(input.pendingReasons?.length ? { pendingReasons: input.pendingReasons } : {}),
+    ...(input.reviewReason?.trim() ? { reviewReason: input.reviewReason.trim() } : {}),
+    ...(input.flyerExtractConfidence
+      ? { flyerExtractConfidence: input.flyerExtractConfidence }
+      : {}),
     ...(input.autoPublished === true ? { autoPublished: true } : {}),
     ...(input.publishSource?.trim() ? { publishSource: input.publishSource.trim() } : {}),
     ...(input.organizerContact?.trim()
