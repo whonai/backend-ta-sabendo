@@ -5,6 +5,7 @@ import { lookupVenueByName } from '../geo/resolveVenueByName';
 import { lookupValidatedVenueLocation } from '../geo/flyerValidatedLocationService';
 import { addDaysToYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import { PUBLIC_EVENTS_TAB_HORIZON_DAYS } from './publicEventsListPagination';
+import { inferFlyerMunicipalityWithGrounding } from '../eventExtractor/flyerLocationGrounding';
 
 export type PrintImportEnrichedRow = {
   extracted: GeminiFlyerExtractedFields;
@@ -56,8 +57,14 @@ function buildIncompleteAndInferred(input: {
     incomplete.push('date');
     inferred.push('date');
   } else if (input.dateInferred) {
-    incomplete.push('date');
-    inferred.push('date');
+    const trustInferredDate =
+      input.extracted.confidence === 'high' && !input.dateInPast;
+    if (trustInferredDate) {
+      inferred.push('date');
+    } else {
+      incomplete.push('date');
+      inferred.push('date');
+    }
   } else if (isDateBeyondPublicListHorizon(input.extracted.date)) {
     incomplete.push('date');
     inferred.push('date');
@@ -114,6 +121,27 @@ export async function enrichPrintExtractedEvent(
   });
   draft.venueName = feiraHints.venueName || draft.venueName;
   draft.neighborhood = feiraHints.neighborhood || draft.neighborhood;
+
+  if (!draft.isOnline && !draft.city?.trim()) {
+    try {
+      const grounded = await inferFlyerMunicipalityWithGrounding({
+        venueName: draft.venueName,
+        suggestedAddress: draft.suggestedAddress,
+        neighborhood: draft.neighborhood,
+        stateHint: draft.state,
+        cityHint: draft.city,
+      });
+      if (grounded) {
+        draft.city = grounded.city;
+        draft.state = grounded.state;
+        if (!draft.neighborhood?.trim() && grounded.neighborhood) {
+          draft.neighborhood = grounded.neighborhood;
+        }
+      }
+    } catch {
+      /* grounding opcional — segue geocode padrão */
+    }
+  }
 
   let venueId: string | undefined;
   let address = draft.suggestedAddress.trim();

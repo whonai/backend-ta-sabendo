@@ -26,6 +26,7 @@ const GENERIC_TITLE_RE =
 export type FlyerExtractionHints = {
   titleInferred?: boolean;
   dateInferred?: boolean;
+  dateInPast?: boolean;
   geminiConfidence?: FlyerExtractConfidence;
   reviewReason?: string;
 };
@@ -93,12 +94,28 @@ export function evaluateFlyerAutoPublishDecision(
     };
   }
 
-  if (!isValidYmd(dateYmd) || incomplete.includes('date')) {
+  const dateMarkedIncomplete = incomplete.includes('date');
+  if (!isValidYmd(dateYmd)) {
     return {
       autoPublish: false,
       pendingReason: FLYER_PENDING_REASON.MISSING_DATE,
       detail: `data inválida ou ausente (${dateYmd || '—'})`,
     };
+  }
+
+  if (dateMarkedIncomplete) {
+    const highConfInferredDate =
+      hints?.geminiConfidence === 'high' && hints.dateInferred && !hints.dateInPast;
+    if (!highConfInferredDate) {
+      const detail = hints?.dateInPast
+        ? `data no passado (${dateYmd}) — revisar antes de publicar`
+        : `data marcada incompleta (${dateYmd})`;
+      return {
+        autoPublish: false,
+        pendingReason: FLYER_PENDING_REASON.MISSING_DATE,
+        detail,
+      };
+    }
   }
   if (isDateBeyondPublicListHorizon(dateYmd)) {
     return {
@@ -110,7 +127,7 @@ export function evaluateFlyerAutoPublishDecision(
 
   if (
     hints?.titleInferred ||
-    hints?.dateInferred ||
+    (hints?.dateInferred && hints.geminiConfidence !== 'high') ||
     isGenericOrWeakTitle(title) ||
     incomplete.includes('title')
   ) {

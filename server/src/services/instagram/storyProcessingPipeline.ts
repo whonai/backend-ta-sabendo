@@ -91,15 +91,27 @@ export class StoryProcessingPipeline {
 
   private async runFlyerTechnicalVenueStructuredExtraction(
     story: StoryPipelineInput,
-    localImagePath: string,
+    localImagePaths: string[],
     groupMediaIds: string[]
   ): Promise<StoryProcessOutcome> {
+    const primaryPath = localImagePaths[0]!;
     const outcome = await ingestInstagramFlyerFromLocalImage({
-      localImagePath,
-      mimeType: mimeTypeFromImagePath(localImagePath),
+      localImagePath: primaryPath,
+      localImagePaths,
+      mimeType: mimeTypeFromImagePath(primaryPath),
       story,
       groupMediaIds,
     });
+
+    if (outcome.status === 'not_event') {
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'IGNORED',
+        extractionConfidence: 0.2,
+        processedAt: new Date().toISOString(),
+        lastErrorStage: 'NOT_EVENT',
+      });
+      return outcome;
+    }
 
     const nowIso = new Date().toISOString();
 
@@ -749,12 +761,13 @@ export class StoryProcessingPipeline {
           (prefetchedFrames.length > 1 ? ` · ${prefetchedFrames.length} frames do reel` : '')
       );
 
-      const imagePathForFlyer = prefetchedFrames[0] ?? localPath;
+      const flyerFramePaths =
+        prefetchedFrames.length > 0 ? prefetchedFrames : [localPath];
       if (isFlyerTechnicalVenueId(story.venueId)) {
         try {
           return await this.runFlyerTechnicalVenueStructuredExtraction(
             story,
-            imagePathForFlyer,
+            flyerFramePaths,
             [mediaId]
           );
         } catch (flyerErr: unknown) {

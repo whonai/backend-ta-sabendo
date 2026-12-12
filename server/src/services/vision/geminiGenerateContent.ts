@@ -43,10 +43,16 @@ export type GeminiGenerationConfig = {
   responseSchema?: Record<string, unknown>;
 };
 
+export type GeminiGoogleSearchTool = {
+  google_search?: Record<string, never>;
+};
+
 export type GeminiGenerateContentOptions = {
   generationConfig?: GeminiGenerationConfig;
   /** Coleta Instagram: fila ~5,5s. Flyer IA manual: sem espera artificial. */
   throttleMode?: 'batch' | 'interactive';
+  /** Grounding (ex.: confirmar endereço / município). */
+  tools?: GeminiGoogleSearchTool[];
 };
 
 export async function geminiGenerateContent(
@@ -67,6 +73,7 @@ export async function geminiGenerateContent(
   const body = JSON.stringify({
     contents: [{ parts }],
     generationConfig,
+    ...(options?.tools && options.tools.length > 0 ? { tools: options.tools } : {}),
   });
 
   const GEMINI_FETCH_TIMEOUT_MS = 90_000;

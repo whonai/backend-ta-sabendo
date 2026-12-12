@@ -7,6 +7,7 @@ import {
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import { resolveFlyerEventDate } from './flyerResolveEventDate';
 import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
+import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 
 export { resolveDayMonthToYmd } from './flyerResolveEventDate';
@@ -243,7 +244,7 @@ function collectMappedCaptureEvents(
   if (rows.length === 0) {
     throw new Error('Flyer IA: nenhum evento identificado na imagem');
   }
-  return consolidateSameSessionFlyerEvents(rows);
+  return propagateFlyerSessionDates(consolidateSameSessionFlyerEvents(rows));
 }
 
 export function coerceCaptureEventsPayload(

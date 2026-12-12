@@ -315,6 +315,7 @@ export function enrichedFlyerRowToPersistBody(
     extractionHints: {
       titleInferred: extracted.titleInferred,
       dateInferred: extracted.dateInferred,
+      dateInPast: extracted.dateInPast,
       geminiConfidence: extracted.confidence,
       reviewReason: extracted.reviewReason,
     },

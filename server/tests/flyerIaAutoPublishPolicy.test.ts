@@ -39,6 +39,18 @@ describe('evaluateFlyerAutoPublishDecision', () => {
     }
   });
 
+  it('auto-publica com data inferida e confiança alta do Gemini', () => {
+    const d = evaluateFlyerAutoPublishDecision(
+      basePublishedDoc({ incompleteFields: [] }),
+      {
+        ...BASE_HINTS,
+        dateInferred: true,
+        dateInPast: false,
+      }
+    );
+    expect(d.autoPublish).toBe(true);
+  });
+
   it('pendencia missing_date sem data válida', () => {
     const d = evaluateFlyerAutoPublishDecision(
       basePublishedDoc({ date: 'invalid', incompleteFields: ['date'] }),

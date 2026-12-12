@@ -21,12 +21,21 @@ import {
 } from './flyerGeminiJsonParse';
 import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
+import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
+import { partitionFlyerExtractRows } from './flyerGenericNoticeFilter';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 
 /** Alinhado ao default de geminiGenerateContent e limite típico dos modelos vision. */
 const FLYER_GEMINI_MAX_OUTPUT_TOKENS = 8192;
+
+const FLYER_SEQUENCE_FRAMES_SUFFIX = `
+
+SEQUÊNCIA DE QUADROS:
+- As imagens seguintes são quadros diferentes do MESMO post/reel, em ordem cronológica.
+- Se o primeiro quadro tiver data (DD/MM ou dia da semana) e quadros seguintes listarem apenas atrações/horários do MESMO dia, repita a mesma data para todos os eventos desse dia.
+- Não duplique o mesmo evento em quadros repetidos; extraia o conjunto consolidado.`;
 
 const FLYER_JSON_RETRY_PROMPT_SUFFIX = `
 
@@ -131,7 +140,7 @@ function collectCoercedEvents(
   if (events.length === 0) {
     throw new Error('Flyer IA: nenhum evento identificado na imagem');
   }
-  return consolidateSameSessionFlyerEvents(events);
+  return propagateFlyerSessionDates(consolidateSameSessionFlyerEvents(events));
 }
 
 function coerceFlyerEventsPayload(
@@ -169,8 +178,7 @@ function coerceFlyerEventsPayload(
 }
 
 async function requestFlyerGeminiJson(input: {
-  mimeType: string;
-  base64: string;
+  images: Array<{ mimeType: string; base64: string }>;
   caption?: string;
   todayYmd: string;
   promptSuffix?: string;
@@ -185,7 +193,9 @@ async function requestFlyerGeminiJson(input: {
       text: `Texto complementar / legenda (uso secundário):\n${caption.slice(0, 4000)}`,
     });
   }
-  parts.push({ inline_data: { mime_type: input.mimeType, data: input.base64 } });
+  for (const image of input.images) {
+    parts.push({ inline_data: { mime_type: image.mimeType, data: image.base64 } });
+  }
 
   const payload = await geminiGenerateContent(parts, {
     throttleMode: 'interactive',
@@ -212,47 +222,95 @@ function coerceFromGeminiRaw(
   return coerceFlyerEventsPayload(parseFlyerGeminiJsonPayload(raw), referenceYmd, captionHint);
 }
 
-export async function extractFlyerEventsWithGemini(input: {
-  imageBuffer: Buffer;
+export type ExtractFlyerEventsWithGeminiInput = {
+  imageBuffer?: Buffer;
+  imageBuffers?: Buffer[];
   mimeType?: string;
+  mimeTypes?: Array<string | undefined>;
   caption?: string;
-}): Promise<GeminiFlyerExtractedFields[]> {
+};
+
+function selectFlyerGeminiBuffers(input: ExtractFlyerEventsWithGeminiInput): Buffer[] {
+  if (input.imageBuffers && input.imageBuffers.length > 0) {
+    return input.imageBuffers;
+  }
+  if (input.imageBuffer) {
+    return [input.imageBuffer];
+  }
+  throw new Error('Flyer IA: nenhuma imagem fornecida');
+}
+
+async function inlineImagesFromBuffers(
+  buffers: Buffer[],
+  mimeType?: string,
+  mimeTypes?: Array<string | undefined>
+): Promise<Array<{ mimeType: string; base64: string }>> {
+  const out: Array<{ mimeType: string; base64: string }> = [];
+  for (let i = 0; i < buffers.length; i += 1) {
+    const part = await bufferAsGeminiInlinePart(
+      buffers[i]!,
+      mimeTypes?.[i] ?? mimeType
+    );
+    out.push(part);
+  }
+  return out;
+}
+
+export async function extractFlyerEventsWithGemini(
+  input: ExtractFlyerEventsWithGeminiInput
+): Promise<GeminiFlyerExtractedFields[]> {
   const todayYmd = formatYmdInBahia(new Date());
-  const { mimeType, base64 } = await bufferAsGeminiInlinePart(input.imageBuffer, input.mimeType);
+  const buffers = selectFlyerGeminiBuffers(input);
+  const images = await inlineImagesFromBuffers(buffers, input.mimeType, input.mimeTypes);
   const captionHint = (input.caption || '').trim() || undefined;
 
+  const sequenceSuffix =
+    images.length > 1 ? FLYER_SEQUENCE_FRAMES_SUFFIX : '';
+
   const visionInput = {
-    mimeType,
-    base64,
+    images,
     caption: input.caption,
     todayYmd,
+    promptSuffix: sequenceSuffix,
   };
 
   let lastParseError: unknown;
+  const coerceOrThrow = (raw: string): GeminiFlyerExtractedFields[] =>
+    coerceFromGeminiRaw(raw, todayYmd, captionHint);
+
+  let events: GeminiFlyerExtractedFields[];
   try {
     const raw = await requestFlyerGeminiJson(visionInput);
-    return coerceFromGeminiRaw(raw, todayYmd, captionHint);
+    events = coerceOrThrow(raw);
   } catch (err: unknown) {
     lastParseError = err;
     if (!isFlyerGeminiJsonParseFailure(err)) {
       throw err;
     }
+    const rawRetry = await requestFlyerGeminiJson({
+      ...visionInput,
+      promptSuffix: sequenceSuffix + FLYER_JSON_RETRY_PROMPT_SUFFIX,
+    });
+    try {
+      events = coerceOrThrow(rawRetry);
+    } catch (retryErr: unknown) {
+      if (isFlyerGeminiJsonParseFailure(retryErr) || isFlyerGeminiJsonParseFailure(lastParseError)) {
+        throw new Error(
+          'Flyer IA: não foi possível ler a programação deste print. Recorte a imagem ou envie partes menores da agenda.'
+        );
+      }
+      throw retryErr;
+    }
   }
 
-  const rawRetry = await requestFlyerGeminiJson({
-    ...visionInput,
-    promptSuffix: FLYER_JSON_RETRY_PROMPT_SUFFIX,
-  });
-  try {
-    return coerceFromGeminiRaw(rawRetry, todayYmd, captionHint);
-  } catch (retryErr: unknown) {
-    if (isFlyerGeminiJsonParseFailure(retryErr) || isFlyerGeminiJsonParseFailure(lastParseError)) {
-      throw new Error(
-        'Flyer IA: não foi possível ler a programação deste print. Recorte a imagem ou envie partes menores da agenda.'
-      );
+  const { events: kept, genericDiscarded } = partitionFlyerExtractRows(events);
+  if (kept.length === 0) {
+    if (genericDiscarded.length > 0) {
+      throw new Error('Flyer IA: aviso genérico — sem evento para ingestão');
     }
-    throw retryErr;
+    throw new Error('Flyer IA: nenhum evento identificado na imagem');
   }
+  return kept;
 }
 
 /** Mantido para chamadas legadas — retorna o primeiro evento. */

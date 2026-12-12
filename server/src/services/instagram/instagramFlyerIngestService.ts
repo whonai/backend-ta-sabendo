@@ -32,6 +32,7 @@ export type InstagramFlyerProvenance = {
 
 export type InstagramFlyerIngestParams = {
   localImagePath: string;
+  localImagePaths?: string[];
   mimeType?: string;
   story: StoryPipelineInput;
   groupMediaIds: string[];
@@ -47,6 +48,7 @@ export type InstagramFlyerIngestResult = {
   discarded: number;
   persistErrors: number;
   itemLogs: FlyerPersistItemLog[];
+  genericNoticeDiscarded?: boolean;
 };
 
 function normalizeStoryInstagramUsername(raw: string): string {
@@ -109,25 +111,53 @@ async function applyInstagramProvenance(
  * e grava cada evento inédito como `pending`.
  */
 export async function ingestInstagramFlyerFromBuffer(
-  buffer: Buffer,
+  buffer: Buffer | Buffer[],
   mimeType: string | undefined,
   provenance: InstagramFlyerProvenance,
-  logPrefix = '[Instagram][FlyerIA]'
+  logPrefix = '[Instagram][FlyerIA]',
+  mimeTypes?: Array<string | undefined>
 ): Promise<InstagramFlyerIngestResult> {
   const permalink = provenance.permalink;
   const captionParts = [(provenance.captionHint || '').trim()].filter(Boolean);
   const caption = captionParts.length ? captionParts.join('\n') : undefined;
+  const buffers = Array.isArray(buffer) ? buffer : [buffer];
+  const coverBuffer = buffers[0]!;
 
-  const rows: EnrichedFlyerExtractRow[] = await extractAndEnrichFlyerRowsFromImage(
-    buffer,
-    mimeType,
-    caption,
-    permalink
-  );
+  let rows: EnrichedFlyerExtractRow[];
+  try {
+    rows = await extractAndEnrichFlyerRowsFromImage(
+      buffers,
+      mimeType,
+      caption,
+      permalink,
+      mimeTypes
+    );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/aviso gen[eé]rico/i.test(message)) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `${logPrefix} mídia=${provenance.instagramMediaId}: descartado (aviso genérico / sem evento)`
+      );
+      return {
+        createdIds: [],
+        autoPublishedCount: 0,
+        pendingCreated: 0,
+        skippedAlreadyRegistered: 0,
+        updatedPendingDuplicates: 0,
+        eventsExtracted: 0,
+        discarded: 1,
+        persistErrors: 0,
+        itemLogs: [],
+        genericNoticeDiscarded: true,
+      };
+    }
+    throw err;
+  }
 
   const { buffer: persistBuffer, mimeType: persistMime } = await optimizeFlyerImageBufferForPersist(
-    buffer,
-    mimeType
+    coverBuffer,
+    mimeType ?? mimeTypes?.[0]
   );
   const persistedImageUrl = flyerImageBufferToDataUrl(persistBuffer, persistMime);
 
@@ -182,11 +212,20 @@ export async function ingestInstagramFlyerFromLocalImage(
   params: InstagramFlyerIngestParams
 ): Promise<StoryProcessOutcome> {
   const { localImagePath, story } = params;
-  const buffer = await fs.readFile(localImagePath);
-  const mimeType = params.mimeType || mimeTypeFromImagePath(localImagePath);
+  const pathList =
+    params.localImagePaths && params.localImagePaths.length > 0
+      ? params.localImagePaths
+      : [localImagePath];
+  const buffers = await Promise.all(pathList.map((p) => fs.readFile(p)));
+  const mimeTypes = pathList.map((p) => mimeTypeFromImagePath(p));
+  const mimeType = params.mimeType || mimeTypes[0];
   const provenance = provenanceFromStory(story);
 
-  const result = await ingestInstagramFlyerFromBuffer(buffer, mimeType, provenance);
+  const result = await ingestInstagramFlyerFromBuffer(buffers, mimeType, provenance, undefined, mimeTypes);
+
+  if (result.genericNoticeDiscarded) {
+    return { status: 'not_event' };
+  }
 
   if (result.createdIds.length === 0) {
     return {

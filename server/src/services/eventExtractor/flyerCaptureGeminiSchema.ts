@@ -118,7 +118,7 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '   - "logradouro": Rua, avenida ou estrada, se estiver explícita no cartaz. Caso contrário, null.',
     '   - "bairro": Nome do bairro explícito; null se o cartaz não citar — nunca assuma "Centro".',
     '   - Em Feira de Santana: não misture estádios (Galdino Leite Filho = Subaé; Joia da Princesa = Centro).',
-    '   - "cidade_inferida": Se a cidade não estiver escrita, deduza pelo contexto dos bairros ou nomes de eventos. Se não houver pista segura, null.',
+    '   - "cidade_inferida": Se a cidade não estiver escrita, deduza pelo contexto (bairro conhecido, logradouro + estabelecimento, legenda). Endereço único de rua/bar costuma permitir inferir o município; se não houver pista segura, null.',
     '   - "estado_inferido": Sigla UF (2 letras). Se não houver pista segura, null.',
     '4. PADRONIZAÇÃO DE DATA E HORA:',
     '   - "data_dia_mes": Formato "DD/MM" quando o cartaz mostrar dia e mês numéricos; null se só houver dia da semana.',

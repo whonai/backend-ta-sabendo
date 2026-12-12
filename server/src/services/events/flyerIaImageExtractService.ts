@@ -48,16 +48,21 @@ function mapEnrichedGeoToJson(geo: FlyerIaResolvedGeo & { found: boolean; resolv
 }
 
 export async function extractAndEnrichFlyerRowsFromImage(
-  buffer: Buffer,
+  buffers: Buffer | Buffer[],
   mimeType: string | undefined,
   caption: string | undefined,
-  externalLink: string
+  externalLink: string,
+  mimeTypes?: Array<string | undefined>
 ): Promise<EnrichedFlyerExtractRow[]> {
-  assertFlyerImageBufferSize(buffer);
+  const imageBuffers = Array.isArray(buffers) ? buffers : [buffers];
+  for (const buf of imageBuffers) {
+    assertFlyerImageBufferSize(buf);
+  }
 
   const extractedList = await extractFlyerEventsWithGemini({
-    imageBuffer: buffer,
+    imageBuffers,
     mimeType,
+    mimeTypes,
     caption,
   });
 
