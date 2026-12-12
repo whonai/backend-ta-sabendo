@@ -132,14 +132,27 @@ export async function enrichPrintExtractedEvent(
         cityHint: draft.city,
       });
       if (grounded) {
+        // eslint-disable-next-line no-console
+        console.log(
+          `[FlyerEnrich] grounding cidade=${grounded.city} UF=${grounded.state} venue=${draft.venueName.slice(0, 48)}`
+        );
         draft.city = grounded.city;
         draft.state = grounded.state;
         if (!draft.neighborhood?.trim() && grounded.neighborhood) {
           draft.neighborhood = grounded.neighborhood;
         }
+        draft.fieldProvenance = {
+          ...(draft.fieldProvenance || {}),
+          cityState: {
+            source: 'inferred',
+            note: 'Município via Google Search grounding',
+          },
+        };
       }
-    } catch {
-      /* grounding opcional — segue geocode padrão */
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // eslint-disable-next-line no-console
+      console.warn(`[FlyerEnrich] grounding falhou: ${msg.slice(0, 120)}`);
     }
   }
 
@@ -272,7 +285,7 @@ export async function enrichPrintExtractedEvent(
     suggestedAddress: draft.suggestedAddress,
     venueName: draft.venueName,
     neighborhood: draft.neighborhood,
-    city: draft.city || 'Feira de Santana',
+    city: draft.city || '',
     state: draft.state || 'BA',
   });
 

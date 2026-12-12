@@ -52,7 +52,12 @@ export async function extractAndEnrichFlyerRowsFromImage(
   mimeType: string | undefined,
   caption: string | undefined,
   externalLink: string,
-  mimeTypes?: Array<string | undefined>
+  mimeTypes?: Array<string | undefined>,
+  options?: {
+    postTimestamp?: string | Date;
+    referenceYmd?: string;
+    logPrefix?: string;
+  }
 ): Promise<EnrichedFlyerExtractRow[]> {
   const imageBuffers = Array.isArray(buffers) ? buffers : [buffers];
   for (const buf of imageBuffers) {
@@ -64,6 +69,9 @@ export async function extractAndEnrichFlyerRowsFromImage(
     mimeType,
     mimeTypes,
     caption,
+    postTimestamp: options?.postTimestamp,
+    referenceYmd: options?.referenceYmd,
+    logPrefix: options?.logPrefix,
   });
 
   const events: EnrichedFlyerExtractRow[] = [];

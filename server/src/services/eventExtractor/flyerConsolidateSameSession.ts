@@ -6,7 +6,11 @@ function sessionGroupKey(row: GeminiFlyerExtractedFields): string {
   const city = row.city.trim().toLowerCase();
   const date = row.date.trim();
   const time = row.startTime.trim();
-  return `${date}|${time}|${venue}|${city}`;
+  const dateKey =
+    date.length > 0
+      ? date
+      : `_sem_data_${row.title.trim().toLowerCase().slice(0, 48)}_${row.artists.join('+').slice(0, 48)}`;
+  return `${dateKey}|${time}|${venue}|${city}`;
 }
 
 function stripPalcoSuffix(artist: string): string {

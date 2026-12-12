@@ -63,6 +63,40 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
       description:
         'Frase curta em português explicando a confiança (ex.: "Dados completos e claros", "Sem data explícita", "Local indica apenas bairro").',
     },
+    fonte_data: {
+      type: 'string',
+      enum: ['LITERAL', 'INFERIDO', 'AUSENTE'],
+      description: 'Se a data veio do texto/imagem, foi calculada (dia da semana/hoje) ou ficou sem base.',
+    },
+    texto_data_literal: {
+      type: 'string',
+      nullable: true,
+      description: 'Trecho original da data (ex. "15/12", "essa sexta", "amanhã") quando legível.',
+    },
+    motivo_data_ausente: {
+      type: 'string',
+      nullable: true,
+      description: 'Por que a data ficou vazia (ilegível, ambígua, ausente no cartaz e legenda).',
+    },
+    fonte_horario: {
+      type: 'string',
+      enum: ['LITERAL', 'INFERIDO', 'AUSENTE'],
+    },
+    texto_horario_literal: { type: 'string', nullable: true },
+    motivo_horario_ausente: { type: 'string', nullable: true },
+    fonte_local: { type: 'string', enum: ['LITERAL', 'INFERIDO', 'AUSENTE'] },
+    motivo_local_ausente: { type: 'string', nullable: true },
+    fonte_endereco: { type: 'string', enum: ['LITERAL', 'INFERIDO', 'AUSENTE'] },
+    motivo_endereco_ausente: { type: 'string', nullable: true },
+    fonte_cidade_uf: { type: 'string', enum: ['LITERAL', 'INFERIDO', 'AUSENTE'] },
+    motivo_cidade_ausente: { type: 'string', nullable: true },
+    fonte_preco: { type: 'string', enum: ['LITERAL', 'INFERIDO', 'AUSENTE'] },
+    motivo_preco_ausente: { type: 'string', nullable: true },
+    preco_texto: {
+      type: 'string',
+      nullable: true,
+      description: 'Faixa de preço ou "Gratuito" como aparece no material; null se não houver.',
+    },
   },
   required: [
     'titulo_evento',
@@ -81,6 +115,12 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
     'categoria_evento',
     'confianca_extracao',
     'motivo_revisao',
+    'fonte_data',
+    'fonte_horario',
+    'fonte_local',
+    'fonte_endereco',
+    'fonte_cidade_uf',
+    'fonte_preco',
   ],
 } as const;
 
@@ -100,12 +140,24 @@ export const FLYER_CAPTURE_RESPONSE_SCHEMA = {
   },
 } as const;
 
-export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
+export type FlyerCapturePromptContext = {
+  referenceYmd: string;
+  /** Quando a coleta é de um post/Reel, preferir timestamp da publicação para "hoje/amanhã". */
+  postPublishedYmd?: string;
+};
+
+export function buildFlyerCaptureVisionPrompt(ctx: FlyerCapturePromptContext | string): string {
+  const referenceYmd = typeof ctx === 'string' ? ctx : ctx.referenceYmd;
+  const postPublishedYmd = typeof ctx === 'string' ? undefined : ctx.postPublishedYmd?.trim();
+
   return [
     'Você é um sistema de extração de dados estruturados de eventos culturais a partir de capturas de tela (prints) de celulares.',
-    `Data de referência (hoje, America/Bahia): ${todayYmd}.`,
+    `Data de referência para resolver dias relativos (America/Bahia): ${referenceYmd}.`,
+    postPublishedYmd && postPublishedYmd !== referenceYmd
+      ? `Data da publicação do post/Reel (use como âncora para "hoje"/"amanhã" na legenda): ${postPublishedYmd}.`
+      : '',
     '',
-    'Analise a imagem fornecida e extraia todos os eventos encontrados.',
+    'Analise TODAS as imagens e, se houver bloco de legenda, cruze visual + legenda: data, horário, local, endereço e preço podem estar só na legenda ou só no cartaz.',
     '',
     'REGRAS ESTRITAS DE EXTRAÇÃO:',
     '1. LIMPEZA DE INTERFACE (ANTI-LIXO): Ignore completamente elementos da tela do smartphone (hora do celular, ícones de bateria/wi-fi, botões de curtir, comentar, compartilhar, barra de navegação ou arrobas de perfis que apenas repostaram o conteúdo).',
@@ -118,15 +170,20 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '   - "logradouro": Rua, avenida ou estrada, se estiver explícita no cartaz. Caso contrário, null.',
     '   - "bairro": Nome do bairro explícito; null se o cartaz não citar — nunca assuma "Centro".',
     '   - Em Feira de Santana: não misture estádios (Galdino Leite Filho = Subaé; Joia da Princesa = Centro).',
-    '   - "cidade_inferida": Se a cidade não estiver escrita, deduza pelo contexto (bairro conhecido, logradouro + estabelecimento, legenda). Endereço único de rua/bar costuma permitir inferir o município; se não houver pista segura, null.',
+    '   - "cidade_inferida": Só preencha com inferência segura (cidade explícita na legenda, UF+município no endereço, contexto inequívoco). Para o restante do Brasil, não assuma Feira de Santana nem Salvador sem pista.',
     '   - "estado_inferido": Sigla UF (2 letras). Se não houver pista segura, null.',
     '4. PADRONIZAÇÃO DE DATA E HORA:',
     '   - "data_dia_mes": Formato "DD/MM" quando o cartaz mostrar dia e mês numéricos; null se só houver dia da semana.',
     '   - "dia_semana": Nome do dia (ex: Sexta, Sábado) quando NÃO houver data numérica no bloco do evento.',
     '   - "proxima_semana": true se aparecer "próxima semana" ou "próximo [dia da semana]" (ocorrência na semana seguinte).',
-    '   - Use a data de referência do prompt para eventos só com dia da semana na mesma semana do flyer.',
+    '   - Use a data de referência do prompt para eventos só com dia da semana, "hoje", "amanhã", "essa sexta", "este sábado" etc.',
     '   - "horario_inicio": Formato "HH:MM" 24h. Se não houver, null.',
-    '5. INTEGRIDADE: Nunca invente informações. Campos ausentes devem ser null. Mantenha a grafia original dos artistas.',
+    '5. INTEGRIDADE (OBRIGATÓRIO):',
+    '   - PROIBIDO inventar datas, horários, locais, logradouros, bairros, cidades ou preços sem base no visual ou na legenda.',
+    '   - Se um campo não existir ou for ambíguo: use null no valor e preencha fonte_* = AUSENTE + motivo_*_ausente objetivo.',
+    '   - Quando inferir (dia da semana, cidade pelo contexto): fonte_* = INFERIDO e confianca_extracao no máximo MEDIA salvo evidência forte.',
+    '   - Preencha fonte_data/fonte_horario/fonte_local/fonte_endereco/fonte_cidade_uf/fonte_preco em cada evento.',
+    '   - Mantenha a grafia original dos artistas.',
     '6. "titulo_evento": nome do festival ou evento-mãe quando existir; null se a arte listar só a atração.',
     '7. "atracao" / "atracoes": uma atração isolada em "atracao"; várias no mesmo slot em "atracoes" (e "atracao" como atalho da principal). Não duplique o mesmo show em vários objetos só porque há mais de um artista.',
     '8. TEXTO PARA O APP (quando houver título composto): use Title Case em português, não CAIXA ALTA; preserve siglas (DJ, MPB, SESC). Não repita data/hora no título — use os campos estruturados.',
@@ -140,6 +197,10 @@ export function buildFlyerCaptureVisionPrompt(todayYmd: string): string {
     '    - "confianca_extracao": ALTA só se for evento futuro/atual com data coerente, local identificável (nome ou endereço útil) e cartaz legível; BAIXA para aviso genérico, post retrospectivo, agenda ilegível ou data/local incertos.',
     '    - "motivo_revisao": uma frase objetiva em português (ex.: "Dados completos e claros", "Sem data explícita", "Agenda resumida com vários horários", "Local indica apenas bairro/região").',
     '',
+    '11. PREÇO: gratuito=true só com evidência; preco_texto com o texto do cartaz/legenda; se desconhecido, null e fonte_preco=AUSENTE.',
+    '',
     'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }

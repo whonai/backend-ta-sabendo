@@ -1,5 +1,6 @@
 import { geminiGenerateContent, extractGeminiResponseText } from '../vision/geminiGenerateContent';
 import { parseFlyerGeminiJsonPayload } from './flyerGeminiJsonParse';
+import { shouldInferFlyerMunicipalityWithGrounding } from './flyerLocationGroundingPolicy';
 
 export type FlyerGroundedLocation = {
   city: string;
@@ -7,17 +8,10 @@ export type FlyerGroundedLocation = {
   neighborhood?: string;
 };
 
-function hasUsefulAddressHint(venueName: string, suggestedAddress: string, neighborhood: string): boolean {
-  if (neighborhood.trim().length >= 2) return true;
-  if (suggestedAddress.trim().length >= 6) return true;
-  if (venueName.trim().length >= 4 && !/^local a confirmar$/i.test(venueName.trim())) return true;
-  return false;
-}
-
 const GROUNDING_PROMPT = `Você ajuda a geolocalizar eventos culturais no Brasil.
 Com base no nome do local e no endereço/rua fornecidos, identifique o município (cidade), a UF (2 letras) e o bairro quando possível.
-Priorize Feira de Santana e região metropolitana da Bahia quando o endereço for compatível.
-Use a ferramenta de busca Google quando precisar confirmar onde fica um logradouro ou estabelecimento.
+Priorize a Bahia quando o endereço ou contexto indicar esse estado; não assuma município sem confirmação.
+Use a ferramenta de busca Google SOMENTE se precisar confirmar em qual cidade/UF fica o logradouro ou estabelecimento.
 Responda APENAS JSON válido: {"cidade":"","estado":"BA","bairro":null}
 Campos ausentes ou incertos: null (não invente).`;
 
@@ -37,10 +31,15 @@ export async function inferFlyerMunicipalityWithGrounding(input: {
   const cityHint = input.cityHint?.trim() || '';
   const stateHint = (input.stateHint || 'BA').trim().toUpperCase().slice(0, 2);
 
-  if (cityHint.length >= 2) {
-    return null;
-  }
-  if (!hasUsefulAddressHint(venueName, suggestedAddress, neighborhood)) {
+  const eligibility = shouldInferFlyerMunicipalityWithGrounding({
+    city: cityHint,
+    state: stateHint,
+    venueName,
+    suggestedAddress,
+    neighborhood,
+    isOnline: false,
+  });
+  if (!eligibility.eligible) {
     return null;
   }
 
@@ -53,18 +52,26 @@ export async function inferFlyerMunicipalityWithGrounding(input: {
     `uf_pista: ${stateHint}`,
   ];
 
-  const payload = await geminiGenerateContent([{ text: lines.join('\n') }], {
-    throttleMode: 'interactive',
-    tools: [{ google_search: {} }],
-    generationConfig: {
-      temperature: 0.08,
-      maxOutputTokens: 512,
-      responseMimeType: 'application/json',
-    },
-  });
+  let raw = '';
+  try {
+    const payload = await geminiGenerateContent([{ text: lines.join('\n') }], {
+      throttleMode: 'interactive',
+      tools: [{ google_search: {} }],
+      generationConfig: {
+        temperature: 0.08,
+        maxOutputTokens: 512,
+        responseMimeType: 'application/json',
+      },
+    });
+    raw = extractGeminiResponseText(payload);
+  } catch (err: unknown) {
+  }
 
-  const raw = extractGeminiResponseText(payload);
   if (!raw) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[FlyerGrounding] sem resposta (${eligibility.reason}) — venue=${venueName.slice(0, 40)}`
+    );
     return null;
   }
 

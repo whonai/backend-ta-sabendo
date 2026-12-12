@@ -21,6 +21,7 @@ import { sanitizeEventDescription, sanitizeEventTitle } from './utils/sanitizePu
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
 import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
 import { normalizeEventArtistsFromDocument } from './utils/normalizeEventArtists';
+import { flyerFieldProvenanceForAdmin } from './services/eventExtractor/flyerFieldProvenance';
 import {
   readCitySlugFromDocument,
   sanitizeEventCoordinatesForApi,
@@ -332,6 +333,7 @@ export function toAdminPendingEventListItem(
       | undefined,
     reviewReason: raw.reviewReason as string | undefined,
     pendingReason: raw.pendingReason as string | undefined,
+    fieldProvenance: flyerFieldProvenanceForAdmin(raw.fieldProvenance),
   };
 }
 

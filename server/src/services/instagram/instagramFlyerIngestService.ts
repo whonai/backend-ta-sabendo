@@ -20,6 +20,7 @@ import { invalidatePublicEventsListCache } from '../events/publicEventsListCache
 import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
+import { formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 
 export type InstagramFlyerProvenance = {
   username: string;
@@ -28,6 +29,8 @@ export type InstagramFlyerProvenance = {
   venueId: string;
   ingestOrigin?: string;
   captionHint?: string;
+  /** ISO da publicação — ancora datas relativas na legenda. */
+  postTimestamp?: string;
 };
 
 export type InstagramFlyerIngestParams = {
@@ -65,6 +68,7 @@ function provenanceFromStory(story: StoryPipelineInput): InstagramFlyerProvenanc
     venueId: story.venueId,
     ingestOrigin: story.ingestOrigin,
     captionHint: story.captionHint,
+    postTimestamp: story.timestamp,
   };
 }
 
@@ -125,12 +129,22 @@ export async function ingestInstagramFlyerFromBuffer(
 
   let rows: EnrichedFlyerExtractRow[];
   try {
+    const postTimestamp = provenance.postTimestamp?.trim();
+    const referenceFromPost =
+      postTimestamp && !Number.isNaN(Date.parse(postTimestamp))
+        ? formatYmdInBahia(new Date(postTimestamp))
+        : undefined;
     rows = await extractAndEnrichFlyerRowsFromImage(
       buffers,
       mimeType,
       caption,
       permalink,
-      mimeTypes
+      mimeTypes,
+      {
+        postTimestamp: referenceFromPost ? postTimestamp : undefined,
+        referenceYmd: referenceFromPost && isValidYmd(referenceFromPost) ? referenceFromPost : undefined,
+        logPrefix,
+      }
     );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

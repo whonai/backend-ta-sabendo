@@ -1,5 +1,6 @@
 import EventModel from '../../models/event';
 import { findExactContentDuplicate } from '../../utils/eventContentDuplicate';
+import { sanitizeFlyerFieldProvenance } from '../eventExtractor/flyerFieldProvenance';
 
 const ACTIVE_STATUSES = ['pending', 'published', 'unconfirmed', 'confirmed', 'high_confidence', 'active'];
 
@@ -111,11 +112,20 @@ export async function findFlyerRegistrationMatch(
   return null;
 }
 
-function preferLongerString(a: string, b: string): string {
-  const ta = a.trim();
-  const tb = b.trim();
-  if (tb.length > ta.length) return tb;
+function preferStrongerString(existing: string, incoming: string): string {
+  const ta = existing.trim();
+  const tb = incoming.trim();
+  if (!ta) return tb;
+  if (!tb) return ta;
+  if (tb.length > ta.length + 2) return tb;
   return ta;
+}
+
+function preferNonGenericVenue(existing: string, incoming: string): string {
+  const generic = (v: string) => /^local a confirmar$/i.test(v.trim()) || v.trim().length < 2;
+  if (generic(existing) && !generic(incoming)) return incoming.trim();
+  if (!generic(existing) && generic(incoming)) return existing.trim();
+  return preferStrongerString(existing, incoming);
 }
 
 /** Enriquece pending/publicado com campos complementares do novo ingest (sem sobrescrever dados fortes). */
@@ -132,20 +142,61 @@ export function mergeFlyerIngestIntoExistingDoc(
     updatedAt: new Date().toISOString(),
   };
 
-  merged.title = preferLongerString(String(existing.title || ''), String(incoming.title || ''));
-  merged.description = preferLongerString(
+  merged.title = preferStrongerString(String(existing.title || ''), String(incoming.title || ''));
+  merged.description = preferStrongerString(
     String(existing.description || ''),
     String(incoming.description || '')
   );
-  merged.address = preferLongerString(String(existing.address || ''), String(incoming.address || ''));
-  merged.neighborhood = preferLongerString(
+  merged.address = preferStrongerString(String(existing.address || ''), String(incoming.address || ''));
+  merged.neighborhood = preferStrongerString(
     String(existing.neighborhood || ''),
     String(incoming.neighborhood || '')
   );
-  merged.venueName = preferLongerString(
+  merged.venueName = preferNonGenericVenue(
     String(existing.venueName || ''),
     String(incoming.venueName || '')
   );
+
+  const existingDate = String(existing.date || '').trim();
+  const incomingDate = String(incoming.date || '').trim();
+  if (existingDate && !incomingDate) {
+    merged.date = existingDate;
+  } else if (!existingDate && incomingDate) {
+    merged.date = incomingDate;
+  } else {
+    merged.date = existingDate || incomingDate;
+  }
+
+  const existingCity = String(existing.municipalityName || existing.city || '').trim();
+  const incomingCity = String(incoming.municipalityName || incoming.city || '').trim();
+  if (existingCity && !incomingCity) {
+    merged.municipalityName = existingCity;
+    merged.city = existingCity;
+  }
+
+  const existingGeo = String(existing.geoPrecision || '').trim();
+  const incomingGeo = String(incoming.geoPrecision || '').trim();
+  const geoRank: Record<string, number> = {
+    exact: 4,
+    approximate: 3,
+    neighborhood: 2,
+    city_center: 1,
+    pending: 0,
+  };
+  if ((geoRank[existingGeo] ?? 0) >= (geoRank[incomingGeo] ?? 0)) {
+    merged.geoPrecision = existing.geoPrecision ?? incoming.geoPrecision;
+    merged.coordinates = existing.coordinates ?? incoming.coordinates;
+    merged.lat = existing.lat ?? incoming.lat;
+    merged.lng = existing.lng ?? incoming.lng;
+  }
+
+  const existingFp = sanitizeFlyerFieldProvenance(existing.fieldProvenance);
+  const incomingFp = sanitizeFlyerFieldProvenance(incoming.fieldProvenance);
+  if (incomingFp) {
+    merged.fieldProvenance = existingFp ? { ...existingFp, ...incomingFp } : incomingFp;
+  } else if (existingFp) {
+    merged.fieldProvenance = existingFp;
+  }
 
   const existingArtists = Array.isArray(existing.artists) ? existing.artists.map(String) : [];
   const incomingArtists = Array.isArray(incoming.artists) ? incoming.artists.map(String) : [];
@@ -189,6 +240,7 @@ export function dedupeFlyerPersistBodiesInBatch<
   for (const body of bodies) {
     const duplicateInBatch = kept.some((prev) => {
       if (String(prev.date || '') !== String(body.date || '')) return false;
+      if (String(prev.startTime || '') !== String(body.startTime || '')) return false;
       if (!venuesCompatible(prev as Record<string, unknown>, body as Record<string, unknown>)) {
         return false;
       }

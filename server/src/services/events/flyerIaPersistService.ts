@@ -319,6 +319,7 @@ export function enrichedFlyerRowToPersistBody(
       geminiConfidence: extracted.confidence,
       reviewReason: extracted.reviewReason,
     },
+    ...(extracted.fieldProvenance ? { fieldProvenance: extracted.fieldProvenance } : {}),
   };
 }
 

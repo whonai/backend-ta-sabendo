@@ -158,6 +158,24 @@ function detectProximaSemanaHint(...parts: string[]): boolean {
   return false;
 }
 
+/** Resolve "hoje", "amanhã", "essa sexta" etc. em YYYY-MM-DD a partir da referência. */
+export function resolveRelativeDatePhrase(raw: string, referenceYmd: string): string {
+  if (!isValidYmd(referenceYmd)) return '';
+  const token = normalizeToken(raw).replace(/^nesta?\s+/, '').replace(/^essa?\s+/, '');
+  if (!token) return '';
+
+  if (/^hoje\b/.test(token)) return referenceYmd;
+  if (/^amanha\b/.test(token)) return addDaysToYmd(referenceYmd, 1);
+  if (/^depois de amanha\b/.test(token)) return addDaysToYmd(referenceYmd, 2);
+
+  const wd = parseWeekdayToken(token);
+  if (wd != null) {
+    const nextWeek = detectProximaSemanaHint(raw);
+    return resolveWeekdayToYmd(wd, referenceYmd, nextWeek);
+  }
+  return '';
+}
+
 function parseDayOfMonthText(text: string, referenceYmd: string): string {
   const match = text.trim().match(DAY_OF_MONTH_RE);
   if (!match) return '';
@@ -201,14 +219,20 @@ export function resolveFlyerEventDate(
   if (dataDiaMes && DAY_MONTH_RE.test(dataDiaMes)) {
     ymd = resolveDayMonthToYmd(dataDiaMes, ref);
   } else if (dataDiaMes) {
-    const fromText = parseDayOfMonthText(dataDiaMes, ref);
-    if (fromText) {
-      ymd = fromText;
+    const fromRelative = resolveRelativeDatePhrase(dataDiaMes, ref);
+    if (fromRelative) {
+      ymd = fromRelative;
+      inferred = true;
     } else {
-      const wd = parseWeekdayToken(dataDiaMes);
-      if (wd != null) {
-        ymd = resolveWeekdayToYmd(wd, ref, proximaSemana);
-        inferred = true;
+      const fromText = parseDayOfMonthText(dataDiaMes, ref);
+      if (fromText) {
+        ymd = fromText;
+      } else {
+        const wd = parseWeekdayToken(dataDiaMes);
+        if (wd != null) {
+          ymd = resolveWeekdayToYmd(wd, ref, proximaSemana);
+          inferred = true;
+        }
       }
     }
   }

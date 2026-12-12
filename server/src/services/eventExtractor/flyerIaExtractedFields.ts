@@ -1,4 +1,5 @@
 import type { FlyerExtractConfidence } from './flyerIaGeminiConfidence';
+import type { FlyerExtractFieldProvenance } from './flyerFieldProvenance';
 
 export type GeminiFlyerExtractedFields = {
   title: string;
@@ -26,4 +27,8 @@ export type GeminiFlyerExtractedFields = {
   confidence?: FlyerExtractConfidence;
   /** Justificativa curta em português (admin / logs). */
   reviewReason?: string;
+  /** Horário não legível no material — não inventar default. */
+  startTimeMissing?: boolean;
+  /** Proveniência por campo (literal vs inferido vs ausente). */
+  fieldProvenance?: FlyerExtractFieldProvenance;
 };

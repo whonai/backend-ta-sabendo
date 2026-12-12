@@ -23,6 +23,7 @@ import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
 import { partitionFlyerExtractRows } from './flyerGenericNoticeFilter';
+import { logFlyerGeminiExtractionSummary } from './flyerGeminiExtractionLog';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
@@ -35,6 +36,7 @@ const FLYER_SEQUENCE_FRAMES_SUFFIX = `
 SEQUÊNCIA DE QUADROS:
 - As imagens seguintes são quadros diferentes do MESMO post/reel, em ordem cronológica.
 - Se o primeiro quadro tiver data (DD/MM ou dia da semana) e quadros seguintes listarem apenas atrações/horários do MESMO dia, repita a mesma data para todos os eventos desse dia.
+- Horários diferentes no mesmo dia = eventos SEPARADOS. Locais diferentes = eventos SEPARADOS.
 - Não duplique o mesmo evento em quadros repetidos; extraia o conjunto consolidado.`;
 
 const FLYER_JSON_RETRY_PROMPT_SUFFIX = `
@@ -84,12 +86,17 @@ export function coerceFlyerEventItem(
     date = '';
   }
 
-  let startTime = normalizeHm(String(data.startTime || '20:00'));
-  if (!/^\d{2}:\d{2}$/.test(startTime)) {
-    startTime = '20:00';
+  let startTime = '';
+  let startTimeMissing = true;
+  if (data.startTime != null && String(data.startTime).trim() !== '') {
+    const normalized = normalizeHm(String(data.startTime));
+    if (/^\d{2}:\d{2}$/.test(normalized)) {
+      startTime = normalized;
+      startTimeMissing = false;
+    }
   }
 
-  const state = String(data.state || 'BA')
+  const state = String(data.state || '')
     .trim()
     .toUpperCase()
     .slice(0, 2);
@@ -121,8 +128,8 @@ export function coerceFlyerEventItem(
     startTime,
     venueName: String(data.venueName || '').trim() || (isOnline ? 'Online' : 'Local a confirmar'),
     neighborhood: String(data.neighborhood || '').trim(),
-    city: String(data.city || '').trim() || 'Feira de Santana',
-    state: state || 'BA',
+    city: String(data.city || '').trim(),
+    state,
     suggestedAddress: String(data.suggestedAddress || '').trim(),
     isOnline,
     price: isFree ? 'Gratuito' : price || '',
@@ -130,6 +137,7 @@ export function coerceFlyerEventItem(
     ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
     ...(confidence ? { confidence } : {}),
     ...(reviewReason ? { reviewReason } : {}),
+    ...(startTimeMissing ? { startTimeMissing: true } : {}),
   };
 }
 
@@ -180,17 +188,21 @@ function coerceFlyerEventsPayload(
 async function requestFlyerGeminiJson(input: {
   images: Array<{ mimeType: string; base64: string }>;
   caption?: string;
-  todayYmd: string;
+  referenceYmd: string;
+  postPublishedYmd?: string;
   promptSuffix?: string;
 }): Promise<string> {
   const promptText =
-    buildFlyerCaptureVisionPrompt(input.todayYmd) + (input.promptSuffix ?? '');
+    buildFlyerCaptureVisionPrompt({
+      referenceYmd: input.referenceYmd,
+      postPublishedYmd: input.postPublishedYmd,
+    }) + (input.promptSuffix ?? '');
 
   const parts: object[] = [{ text: promptText }];
   const caption = (input.caption || '').trim();
   if (caption) {
     parts.push({
-      text: `Texto complementar / legenda (uso secundário):\n${caption.slice(0, 4000)}`,
+      text: `Legenda do post/Reel (cruzar com o visual — mesma prioridade para data, horário, local, endereço e preço):\n${caption.slice(0, 4000)}`,
     });
   }
   for (const image of input.images) {
@@ -228,6 +240,11 @@ export type ExtractFlyerEventsWithGeminiInput = {
   mimeType?: string;
   mimeTypes?: Array<string | undefined>;
   caption?: string;
+  /** YYYY-MM-DD — default: hoje em Bahia; ingestão IG deve passar data do post quando houver. */
+  referenceYmd?: string;
+  /** ISO ou Date do post — ancora "hoje/amanhã" na legenda. */
+  postTimestamp?: string | Date;
+  logPrefix?: string;
 };
 
 function selectFlyerGeminiBuffers(input: ExtractFlyerEventsWithGeminiInput): Buffer[] {
@@ -256,13 +273,34 @@ async function inlineImagesFromBuffers(
   return out;
 }
 
+function resolveFlyerExtractionReferenceYmd(input: ExtractFlyerEventsWithGeminiInput): {
+  referenceYmd: string;
+  postPublishedYmd?: string;
+} {
+  const postDate =
+    input.postTimestamp != null
+      ? input.postTimestamp instanceof Date
+        ? input.postTimestamp
+        : new Date(input.postTimestamp)
+      : null;
+  const postPublishedYmd =
+    postDate && !Number.isNaN(postDate.getTime()) ? formatYmdInBahia(postDate) : undefined;
+
+  let referenceYmd = (input.referenceYmd || '').trim();
+  if (!isValidYmd(referenceYmd)) {
+    referenceYmd = postPublishedYmd || formatYmdInBahia(new Date());
+  }
+  return { referenceYmd, postPublishedYmd };
+}
+
 export async function extractFlyerEventsWithGemini(
   input: ExtractFlyerEventsWithGeminiInput
 ): Promise<GeminiFlyerExtractedFields[]> {
-  const todayYmd = formatYmdInBahia(new Date());
+  const { referenceYmd, postPublishedYmd } = resolveFlyerExtractionReferenceYmd(input);
   const buffers = selectFlyerGeminiBuffers(input);
   const images = await inlineImagesFromBuffers(buffers, input.mimeType, input.mimeTypes);
   const captionHint = (input.caption || '').trim() || undefined;
+  const logPrefix = input.logPrefix || '[FlyerGemini]';
 
   const sequenceSuffix =
     images.length > 1 ? FLYER_SEQUENCE_FRAMES_SUFFIX : '';
@@ -270,13 +308,15 @@ export async function extractFlyerEventsWithGemini(
   const visionInput = {
     images,
     caption: input.caption,
-    todayYmd,
+    referenceYmd,
+    postPublishedYmd,
     promptSuffix: sequenceSuffix,
   };
 
   let lastParseError: unknown;
+  let parseRetried = false;
   const coerceOrThrow = (raw: string): GeminiFlyerExtractedFields[] =>
-    coerceFromGeminiRaw(raw, todayYmd, captionHint);
+    coerceFromGeminiRaw(raw, referenceYmd, captionHint);
 
   let events: GeminiFlyerExtractedFields[];
   try {
@@ -287,6 +327,7 @@ export async function extractFlyerEventsWithGemini(
     if (!isFlyerGeminiJsonParseFailure(err)) {
       throw err;
     }
+    parseRetried = true;
     const rawRetry = await requestFlyerGeminiJson({
       ...visionInput,
       promptSuffix: sequenceSuffix + FLYER_JSON_RETRY_PROMPT_SUFFIX,
@@ -304,6 +345,20 @@ export async function extractFlyerEventsWithGemini(
   }
 
   const { events: kept, genericDiscarded } = partitionFlyerExtractRows(events);
+
+  logFlyerGeminiExtractionSummary(
+    logPrefix,
+    {
+      eventCount: kept.length,
+      frameCount: images.length,
+      referenceYmd,
+      hadCaption: Boolean(captionHint),
+      genericDiscarded: genericDiscarded.length,
+      parseRetried,
+    },
+    kept
+  );
+
   if (kept.length === 0) {
     if (genericDiscarded.length > 0) {
       throw new Error('Flyer IA: aviso genérico — sem evento para ingestão');

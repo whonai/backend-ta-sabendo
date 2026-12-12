@@ -27,6 +27,7 @@ import {
   enqueueInstagramUrlQueueItems,
   listInstagramUrlQueueItems,
 } from '../services/instagram/instagramUrlQueueService';
+import { formatYmdInBahia, isValidYmd } from '../utils/eventSchedule';
 
 const router = Router();
 
@@ -38,7 +39,34 @@ type ExtractBody = {
   mimeType?: string;
   caption?: string;
   externalLink?: string;
+  /** ISO da publicação do post (opcional). Sem valor: usa o instante da extração (America/Bahia). */
+  postTimestamp?: string;
+  /** YYYY-MM-DD — override explícito da data de referência para dias relativos. */
+  referenceYmd?: string;
 };
+
+/** Âncora temporal para "hoje/amanhã/essa sexta" no upload manual. */
+function resolveManualFlyerExtractTiming(body: ExtractBody): {
+  postTimestamp?: string;
+  referenceYmd: string;
+} {
+  const postTimestamp = String(body.postTimestamp ?? '').trim();
+  if (postTimestamp && !Number.isNaN(Date.parse(postTimestamp))) {
+    return {
+      postTimestamp,
+      referenceYmd: formatYmdInBahia(new Date(postTimestamp)),
+    };
+  }
+  const referenceYmd = String(body.referenceYmd ?? '').trim();
+  if (isValidYmd(referenceYmd)) {
+    return { referenceYmd };
+  }
+  const now = new Date();
+  return {
+    postTimestamp: now.toISOString(),
+    referenceYmd: formatYmdInBahia(now),
+  };
+}
 
 type BatchExtractBody = ExtractBody & {
   images?: { imageBase64: string; mimeType?: string }[];
@@ -67,12 +95,17 @@ async function buildExtractRowsForImage(
   buffer: Buffer,
   mimeType: string | undefined,
   caption: string | undefined,
-  externalLink: string
+  externalLink: string,
+  timing?: ReturnType<typeof resolveManualFlyerExtractTiming>
 ) {
   if (buffer.length > FLYER_IMAGE_MAX_BYTES) {
     throw new Error('Imagem muito grande (máx. ~12 MB)');
   }
-  return extractAndEnrichFlyerRowsFromImage(buffer, mimeType, caption, externalLink);
+  return extractAndEnrichFlyerRowsFromImage(buffer, mimeType, caption, externalLink, undefined, {
+    postTimestamp: timing?.postTimestamp,
+    referenceYmd: timing?.referenceYmd,
+    logPrefix: '[AdminFlyerIa]',
+  });
 }
 
 async function previewOneFlyerRegistration(
@@ -185,8 +218,9 @@ router.post('/events/extract-flyer', jsonLarge, async (req, res) => {
     }
     const caption = captionParts.filter(Boolean).join('\n') || undefined;
     const externalLink = body.externalLink?.trim() || '';
+    const timing = resolveManualFlyerExtractTiming(body);
 
-    const events = await buildExtractRowsForImage(buffer, mimeType, caption, externalLink);
+    const events = await buildExtractRowsForImage(buffer, mimeType, caption, externalLink, timing);
     const first = events[0];
     if (!first) {
       return res.status(422).json({ message: 'Nenhum evento identificado na imagem' });
@@ -213,6 +247,7 @@ router.post('/events/extract-from-images', jsonLarge, async (req, res) => {
     const captionParts = [(body.caption || '').trim()];
     if (externalLink) captionParts.push(`Link informado: ${externalLink}`);
     const caption = captionParts.filter(Boolean).join('\n') || undefined;
+    const timing = resolveManualFlyerExtractTiming(body);
 
     const images: { buffer: Buffer; mimeType?: string }[] = [];
     if (Array.isArray(body.images) && body.images.length > 0) {
@@ -232,7 +267,13 @@ router.post('/events/extract-from-images', jsonLarge, async (req, res) => {
 
     for (let imageIndex = 0; imageIndex < images.length; imageIndex += 1) {
       const { buffer, mimeType } = images[imageIndex]!;
-      const events = await buildExtractRowsForImage(buffer, mimeType, caption, externalLink);
+      const events = await buildExtractRowsForImage(
+        buffer,
+        mimeType,
+        caption,
+        externalLink,
+        timing
+      );
       batches.push({ imageIndex, events });
     }
 

@@ -1,5 +1,9 @@
 /** Alinhado a ta-sabendo/src/types/index.ts */
 
+import type { AdminFlyerFieldProvenanceRow } from './services/eventExtractor/flyerFieldProvenance';
+
+export type { AdminFlyerFieldProvenanceRow };
+
 export type Coordinates = { lat: number; lng: number; accuracy?: number };
 
 export type EventCategory =
@@ -170,6 +174,7 @@ export type AdminPendingEventListItem = {
   pendingReason?: string;
   flyerExtractConfidence?: 'high' | 'medium' | 'low';
   autoPublished?: boolean;
+  fieldProvenance?: AdminFlyerFieldProvenanceRow[];
 };
 
 export type MonitoredInstagramProfile = {

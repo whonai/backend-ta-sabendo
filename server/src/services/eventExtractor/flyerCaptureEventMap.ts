@@ -9,6 +9,7 @@ import { resolveFlyerEventDate } from './flyerResolveEventDate';
 import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession';
 import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
+import { readFlyerFieldProvenanceFromCaptureRow } from './flyerFieldProvenance';
 
 export { resolveDayMonthToYmd } from './flyerResolveEventDate';
 
@@ -138,11 +139,20 @@ export function mapCaptureEventToFlyerFields(
 
   const horarioRaw = data.horario_inicio;
   let startTime = '';
+  let startTimeMissing = false;
   if (horarioRaw != null && String(horarioRaw).trim() !== '') {
-    startTime = normalizeHm(String(horarioRaw));
+    const normalized = normalizeHm(String(horarioRaw));
+    if (/^\d{2}:\d{2}$/.test(normalized)) {
+      startTime = normalized;
+    } else {
+      startTimeMissing = true;
+    }
+  } else {
+    startTimeMissing = true;
   }
 
   const gratuito = Boolean(data.gratuito);
+  const precoTexto = nullIfBlank(data.preco_texto);
   const localNome = nullIfBlank(data.local_nome);
   const logradouro = nullIfBlank(data.logradouro);
   const bairro = nullIfBlank(data.bairro);
@@ -155,6 +165,16 @@ export function mapCaptureEventToFlyerFields(
 
   const suggestedAddress = buildSuggestedAddress(logradouro, '');
   const analytics = readGeminiAnalyticsFields(data);
+  const fieldProvenance = readFlyerFieldProvenanceFromCaptureRow(data);
+  if (dateResolved.inferred && fieldProvenance.date?.source !== 'literal') {
+    fieldProvenance.date = {
+      source: 'inferred',
+      literalHint: fieldProvenance.date?.literalHint,
+      note: fieldProvenance.date?.note || 'Resolvido por dia da semana ou expressão relativa',
+    };
+  }
+
+  const priceLabel = gratuito ? 'Gratuito' : precoTexto;
 
   return {
     title,
@@ -166,15 +186,17 @@ export function mapCaptureEventToFlyerFields(
       venueName: localNome || undefined,
     }),
     date,
-    startTime: startTime || '20:00',
+    startTime: startTime || (startTimeMissing ? '' : '20:00'),
     venueName: localNome || (isOnline ? 'Online' : 'Local a confirmar'),
     neighborhood: bairro,
     city,
     state,
     suggestedAddress,
     isOnline,
-    price: gratuito ? 'Gratuito' : '',
+    price: priceLabel,
     isFree: gratuito,
+    ...(startTimeMissing ? { startTimeMissing: true } : {}),
+    ...(Object.keys(fieldProvenance).length > 0 ? { fieldProvenance } : {}),
     ...(dateResolved.inferred ? { dateInferred: true } : {}),
     ...(dateResolved.inPast ? { dateInPast: true } : {}),
     ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
@@ -227,8 +249,8 @@ function mapLegacyEnglishFlyerItem(
     startTime: normalizeHm(String(data.startTime || '20:00')),
     venueName: localNome || (isOnline ? 'Online' : 'Local a confirmar'),
     neighborhood: bairro,
-    city: city || 'Feira de Santana',
-    state: state || 'BA',
+    city,
+    state,
     suggestedAddress: buildSuggestedAddress(logradouro, ''),
     isOnline,
     price: gratuito ? 'Gratuito' : String(data.price || ''),

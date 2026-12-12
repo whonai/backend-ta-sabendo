@@ -8,6 +8,10 @@ import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { instagramIngestMongoUpdate } from './instagramEventsCollectionDoc';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
+import {
+  sanitizeFlyerFieldProvenance,
+  type FlyerExtractFieldProvenance,
+} from '../eventExtractor/flyerFieldProvenance';
 
 export type FlyerIaPublishInput = {
   title: string;
@@ -44,6 +48,7 @@ export type FlyerIaPublishInput = {
   municipalityIbgeId?: string;
   municipalityName?: string;
   municipalityUf?: string;
+  fieldProvenance?: FlyerExtractFieldProvenance;
 };
 
 export function buildFlyerIaEventsCollectionDoc(
@@ -132,6 +137,9 @@ export function buildFlyerIaEventsCollectionDoc(
     ...(input.publishSource?.trim() ? { publishSource: input.publishSource.trim() } : {}),
     ...(input.organizerContact?.trim()
       ? { organizerContact: input.organizerContact.trim() }
+      : {}),
+    ...(sanitizeFlyerFieldProvenance(input.fieldProvenance)
+      ? { fieldProvenance: sanitizeFlyerFieldProvenance(input.fieldProvenance) }
       : {}),
     createdAt: nowIso,
     updatedAt: nowIso,

@@ -1,6 +1,7 @@
 import {
   resolveDayMonthToYmd,
   resolveFlyerEventDate,
+  resolveRelativeDatePhrase,
   resolveWeekdayToYmd,
 } from '../src/services/eventExtractor/flyerResolveEventDate';
 import { mapCaptureEventToFlyerFields } from '../src/services/eventExtractor/flyerCaptureEventMap';
@@ -61,6 +62,15 @@ describe('resolveFlyerEventDate', () => {
     const r = resolveFlyerEventDate({ dataDiaMes: '10 de dezembro' }, '2026-12-11');
     expect(r.ymd).toBe('2026-12-10');
     expect(r.inPast).toBe(true);
+  });
+
+  it('resolve hoje e amanhã', () => {
+    const ref = '2026-12-10';
+    expect(resolveRelativeDatePhrase('hoje', ref)).toBe('2026-12-10');
+    expect(resolveRelativeDatePhrase('amanhã', ref)).toBe('2026-12-11');
+    const r = resolveFlyerEventDate({ dataDiaMes: 'essa sexta' }, ref);
+    expect(r.ymd).toBe('2026-12-11');
+    expect(r.inferred).toBe(true);
   });
 });
 
