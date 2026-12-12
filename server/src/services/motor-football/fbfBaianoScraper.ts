@@ -21,6 +21,8 @@ export type ParsedFbfGameDetail = {
   venueName: string;
   dateYmd: string;
   timeHm: string;
+  /** Texto do card na home da FBF (ex.: "Baianão Feminino 2026 - Sub-20"). */
+  homeCompetitionLabel?: string;
 };
 
 function parseBrazilianDateToYmd(raw: string): string | null {
@@ -100,6 +102,9 @@ export function mapFbfGameToFixture(
   leagueName: string,
   season: number
 ): ApiFootballFixtureResponseItem {
+  const leagueDisplayName =
+    detail.homeCompetitionLabel?.trim() ||
+    leagueName;
   const venue = normalizeFbfBaianoVenue(detail.venueName);
   const startIso = `${detail.dateYmd}T${detail.timeHm}:00-03:00`;
   const startMs = Date.parse(startIso);
@@ -111,7 +116,7 @@ export function mapFbfGameToFixture(
       status: { short: 'NS' },
       venue: { name: venue.stadiumName, city: venue.venueCity },
     },
-    league: { id: leagueId, name: leagueName, season },
+    league: { id: leagueId, name: leagueDisplayName, season },
     teams: {
       home: { id: 0, name: detail.homeTeam },
       away: { id: 0, name: detail.awayTeam },
@@ -155,15 +160,50 @@ async function fetchHtmlWithRetry(url: string): Promise<{ html: string; apiReque
   throw lastError ?? new Error(`FBF falha ao buscar ${url}`);
 }
 
-function extractFbfGameIdsFromHtml(html: string): number[] {
-  const ids = new Set<number>();
+export function parseFbfHomeCompetitionLabelFromCardText(raw: string): string | undefined {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) return undefined;
+  const withoutDate = text.replace(/\d{2}\/\d{2}\/\d{4}.*$/, '').trim();
+  return withoutDate.replace(/\s+[-–]\s*$/, '').trim() || undefined;
+}
+
+export function extractFbfGamesFromHomeHtml(
+  html: string
+): Array<{ gameId: number; homeCompetitionLabel?: string }> {
+  const $ = cheerio.load(html);
+  const byId = new Map<number, { gameId: number; homeCompetitionLabel?: string }>();
+
+  $('a[href*="/jogo/detalhes/"]').each((_, el) => {
+    const href = $(el).attr('href') ?? '';
+    const match = href.match(/\/jogo\/detalhes\/(\d+)/);
+    if (!match) return;
+    const gameId = Number(match[1]);
+    if (!Number.isFinite(gameId) || gameId <= 0) return;
+
+    const grid = $(el).closest('.grid-item');
+    const labelRaw = grid.find('.data-hora-card-jogo span.text-bold').first().text();
+    const homeCompetitionLabel = parseFbfHomeCompetitionLabelFromCardText(labelRaw);
+
+    const existing = byId.get(gameId);
+    if (!existing) {
+      byId.set(gameId, { gameId, homeCompetitionLabel });
+      return;
+    }
+    if (!existing.homeCompetitionLabel && homeCompetitionLabel) {
+      byId.set(gameId, { gameId, homeCompetitionLabel });
+    }
+  });
+
   const re = /\/jogo\/detalhes\/(\d+)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
-    const id = Number(m[1]);
-    if (Number.isFinite(id) && id > 0) ids.add(Math.floor(id));
+    const gameId = Math.floor(Number(m[1]));
+    if (Number.isFinite(gameId) && gameId > 0 && !byId.has(gameId)) {
+      byId.set(gameId, { gameId });
+    }
   }
-  return [...ids];
+
+  return [...byId.values()];
 }
 
 export type FetchFbfBaianoFixturesResult = {
@@ -178,15 +218,24 @@ export async function fetchFbfBaianoFixturesInRange(params: {
   fromYmd: string;
   toYmd: string;
 }): Promise<FetchFbfBaianoFixturesResult> {
-  const gameIds = new Set<number>();
+  const homeLabelsByGameId = new Map<number, string | undefined>();
   let apiRequests = 0;
 
   for (const path of FBF_HOME_PATHS) {
     const { html, apiRequests: reqs } = await fetchHtmlWithRetry(`${FBF_BASE}${path}`);
     apiRequests += reqs;
-    for (const id of extractFbfGameIdsFromHtml(html)) gameIds.add(id);
+    for (const entry of extractFbfGamesFromHomeHtml(html)) {
+      const current = homeLabelsByGameId.get(entry.gameId);
+      if (entry.homeCompetitionLabel) {
+        homeLabelsByGameId.set(entry.gameId, entry.homeCompetitionLabel);
+      } else if (current === undefined) {
+        homeLabelsByGameId.set(entry.gameId, undefined);
+      }
+    }
     await sleepMs(FOOTBALL_FBF_INTER_GAME_DELAY_MS);
   }
+
+  const gameIds = new Set(homeLabelsByGameId.keys());
 
   const fixtures: ApiFootballFixtureResponseItem[] = [];
 
@@ -196,6 +245,10 @@ export async function fetchFbfBaianoFixturesInRange(params: {
 
     const parsed = parseFbfGameDetailHtml(html, gameId);
     if (!parsed) continue;
+    const homeCompetitionLabel = homeLabelsByGameId.get(gameId);
+    if (homeCompetitionLabel) {
+      parsed.homeCompetitionLabel = homeCompetitionLabel;
+    }
     if (parsed.dateYmd < params.fromYmd || parsed.dateYmd > params.toYmd) continue;
 
     const fixture = mapFbfGameToFixture(parsed, params.leagueId, params.leagueName, params.season);

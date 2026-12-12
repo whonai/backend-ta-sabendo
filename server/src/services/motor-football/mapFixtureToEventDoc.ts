@@ -10,6 +10,10 @@ import { resolveFixtureLocation } from './stadiums';
 import type { ApiFootballFixtureResponseItem } from './apiFootballTypes';
 import { attachPublicListScheduleFields } from './apiFootballIngestSchedule';
 import { API_FOOTBALL_LEAGUE_LABELS } from './apiFootballLeagues';
+import {
+  buildSportMatchContextFields,
+  parseFbfHomeCompetitionLabel,
+} from './sportMatchContext';
 
 const API_FOOTBALL_PUBLIC_CATEGORY = 'Esporte';
 
@@ -44,6 +48,14 @@ export function mapFixtureToEventDraft(
 
   const leagueId = item.league?.id;
   const leagueName = item.league?.name?.trim() || API_FOOTBALL_LEAGUE_LABELS[leagueId] || 'Futebol';
+  const fbfParsed =
+    leagueId === 606 ? parseFbfHomeCompetitionLabel(leagueName) : {};
+  const competitionForContext = fbfParsed.competition ?? leagueName;
+  const sportContext = buildSportMatchContextFields({
+    competitionName: competitionForContext,
+    round: item.league?.round,
+    extraModalityTexts: fbfParsed.modalityNote ? [fbfParsed.modalityNote] : [],
+  });
   const title = formatEventTitle(home, away);
 
   const venue = item.fixture.venue;
@@ -92,8 +104,9 @@ export function mapFixtureToEventDraft(
     status: location.kind === 'exact' ? 'published' : 'pending_location',
     vibeTags,
     apiFootballLeagueId: leagueId,
-    apiFootballLeagueName: leagueName,
+    apiFootballLeagueName: competitionForContext,
     apiFootballRound: item.league?.round ?? undefined,
+    ...sportContext,
     createdAt: nowIso,
     updatedAt: nowIso,
   };

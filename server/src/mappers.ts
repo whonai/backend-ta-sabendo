@@ -26,6 +26,7 @@ import {
   readCitySlugFromDocument,
   sanitizeEventCoordinatesForApi,
 } from './services/geo/ingestGeoValidation';
+import { readSportMatchContextFromEventDoc } from './services/motor-football/sportMatchContext';
 
 function coerceEventDateYmd(raw: unknown, fallback: string): string {
   if (isValidYmd(raw)) return raw;
@@ -214,6 +215,7 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     title,
   );
   const artists = normalizeEventArtistsFromDocument(raw);
+  const sportMatch = readSportMatchContextFromEventDoc(raw);
 
   return {
     id,
@@ -268,6 +270,8 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
         : undefined,
     ...(geoPrecision ? { geoPrecision } : {}),
     ...(artists ? { artists } : {}),
+    ...(sportMatch.sportCompetition ? { sportCompetition: sportMatch.sportCompetition } : {}),
+    ...(sportMatch.sportMatchNote ? { sportMatchNote: sportMatch.sportMatchNote } : {}),
   };
 }
 
