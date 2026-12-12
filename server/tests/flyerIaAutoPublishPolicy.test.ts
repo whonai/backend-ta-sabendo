@@ -118,4 +118,49 @@ describe('evaluateFlyerAutoPublishDecision', () => {
     );
     expect(d.autoPublish).toBe(true);
   });
+
+  it('auto-publica praça/largo em Salvador só com citySlug (sem municipalityName no doc)', () => {
+    const salvadorBatch = [
+      {
+        title: 'Viva o Samba',
+        date: SAMPLE_FUTURE_DATE,
+        venueName: 'Praça Mestre Neguinho das Artes',
+      },
+      {
+        title: 'Tributo a Gonzagão',
+        date: SAMPLE_FUTURE_DATE,
+        venueName: 'Largo do Santo Antônio Além do Carmo',
+      },
+    ];
+
+    for (const row of salvadorBatch) {
+      const d = evaluateFlyerAutoPublishDecision(
+        {
+          title: row.title,
+          date: row.date,
+          venueName: row.venueName,
+          citySlug: 'salvador-ba',
+          geoPrecision: 'city_center',
+          coordinates: { lat: -12.9747, lng: -38.5082 },
+          incompleteFields: ['coordinates', 'address', 'date'],
+        },
+        { ...BASE_HINTS, dateInPast: false }
+      );
+      expect(d.autoPublish).toBe(true);
+    }
+  });
+
+  it('não pendencia missing_date com data no passo, confiança alta e YMD válido', () => {
+    const pastYmd = addDaysToYmd(formatYmdInBahia(), -1);
+    const d = evaluateFlyerAutoPublishDecision(
+      basePublishedDoc({
+        date: pastYmd,
+        venueName: 'Praça Municipal',
+        municipalityName: 'Salvador',
+        incompleteFields: ['date'],
+      }),
+      { ...BASE_HINTS, dateInPast: true }
+    );
+    expect(d.autoPublish).toBe(true);
+  });
 });

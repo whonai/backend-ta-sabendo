@@ -216,7 +216,9 @@ export function resolveFlyerEventDate(
   let ymd = '';
   let inferred = false;
 
-  if (dataDiaMes && DAY_MONTH_RE.test(dataDiaMes)) {
+  if (dataDiaMes && isValidYmd(dataDiaMes)) {
+    ymd = dataDiaMes;
+  } else if (dataDiaMes && DAY_MONTH_RE.test(dataDiaMes)) {
     ymd = resolveDayMonthToYmd(dataDiaMes, ref);
   } else if (dataDiaMes) {
     const fromRelative = resolveRelativeDatePhrase(dataDiaMes, ref);

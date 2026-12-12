@@ -7,7 +7,8 @@ import {
 import { isValidYmd } from '../../utils/eventSchedule';
 import { isFlyerNamedOpenSpaceVenue } from '../eventExtractor/flyerNamedOpenSpaceVenue';
 import { isDateBeyondPublicListHorizon } from './printImportEnrichment';
-import { isTrustedFlyerExtractedDate } from './flyerTrustedEventDate';
+import { isHighConfidenceValidFlyerDateYmd } from './flyerTrustedEventDate';
+import { resolveMunicipalityByCitySlug } from '../geo/municipalityResolver';
 
 /** Motivos estáveis para pendência na ingestão automática (auditoria / admin). */
 export const FLYER_PENDING_REASON = {
@@ -51,7 +52,16 @@ function isGenericOrWeakTitle(title: string): boolean {
 }
 
 function readMunicipalityLabel(doc: Record<string, unknown>): string {
-  return String(doc.municipalityName ?? doc.city ?? '').trim();
+  const direct = String(doc.municipalityName ?? doc.city ?? '').trim();
+  if (direct.length >= 2) {
+    return direct;
+  }
+  const slug = String(doc.citySlug ?? doc.city_slug ?? '').trim().toLowerCase();
+  if (!slug) {
+    return '';
+  }
+  const resolved = resolveMunicipalityByCitySlug(slug);
+  return String(resolved?.municipalityName ?? '').trim();
 }
 
 function incompleteFieldsBlockingAutoPublish(
@@ -62,13 +72,7 @@ function incompleteFieldsBlockingAutoPublish(
 ): string[] {
   let remaining = [...incomplete];
 
-  if (
-    isTrustedFlyerExtractedDate({
-      dateYmd,
-      geminiConfidence: hints?.geminiConfidence,
-      dateInPast: hints?.dateInPast,
-    })
-  ) {
+  if (isHighConfidenceValidFlyerDateYmd(dateYmd, hints?.geminiConfidence)) {
     remaining = remaining.filter((f) => f !== 'date');
   }
 
@@ -76,8 +80,16 @@ function incompleteFieldsBlockingAutoPublish(
   const municipality = readMunicipalityLabel(doc);
   if (isFlyerNamedOpenSpaceVenue(venueName) && municipality.length >= 2) {
     remaining = remaining.filter(
-      (f) => f !== 'coordinates' && f !== 'address' && f !== 'neighborhood'
+      (f) =>
+        f !== 'coordinates' &&
+        f !== 'address' &&
+        f !== 'neighborhood' &&
+        f !== 'municipalityName'
     );
+  }
+
+  if (municipality.length >= 2) {
+    remaining = remaining.filter((f) => f !== 'municipalityName');
   }
 
   return remaining;
@@ -119,7 +131,7 @@ function geoPrecisionReliableForAutoPublish(
   if (isOnline) return true;
   const p = String(precision || '').trim() as GeoPrecision;
   if (p === 'exact') return true;
-  if (p === 'approximate') {
+  if (p === 'approximate' || p === 'city_center' || p === 'neighborhood') {
     if (venueId || neighborhood?.trim()) return true;
     if (isFlyerNamedOpenSpaceVenue(venueName) && municipality.length >= 2) {
       return true;
@@ -171,11 +183,10 @@ export function evaluateFlyerAutoPublishDecision(
   }
 
   if (dateMarkedIncomplete) {
-    const trustedDate = isTrustedFlyerExtractedDate({
+    const trustedDate = isHighConfidenceValidFlyerDateYmd(
       dateYmd,
-      geminiConfidence: hints?.geminiConfidence,
-      dateInPast: hints?.dateInPast,
-    });
+      hints?.geminiConfidence
+    );
     if (!trustedDate) {
       const detail = hints?.dateInPast
         ? `data no passado (${dateYmd}) — revisar antes de publicar`

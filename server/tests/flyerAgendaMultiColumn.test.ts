@@ -3,7 +3,8 @@ import { coerceCaptureEventsPayload } from '../src/services/eventExtractor/flyer
 import {
   resolveDayMonthToYmd,
 } from '../src/services/eventExtractor/flyerCaptureEventMap';
-import { formatYmdInBahia } from '../src/utils/eventSchedule';
+import { formatYmdInBahia, isValidYmd } from '../src/utils/eventSchedule';
+import { resolveFlyerEventDate } from '../src/services/eventExtractor/flyerResolveEventDate';
 
 function captureEventRow(partial: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -42,6 +43,14 @@ describe('flyer agenda duas colunas', () => {
     expect(prompt).toContain('coluna da ESQUERDA');
     expect(prompt).toContain('SÁBADO (12/12)');
     expect(prompt).toContain('fonte_data=LITERAL');
+  });
+
+  it('aceita data_dia_mes já em YYYY-MM-DD (resposta do Gemini)', () => {
+    const ymd = '2026-12-12';
+    expect(isValidYmd(ymd)).toBe(true);
+    const resolved = resolveFlyerEventDate({ dataDiaMes: ymd }, referenceYmd);
+    expect(resolved.ymd).toBe(ymd);
+    expect(resolved.inferred).toBe(false);
   });
 
   it('propaga DOMINGO (13/12) da coluna esquerda para eventos sem data na coluna direita', () => {

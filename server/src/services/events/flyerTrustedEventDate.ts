@@ -13,3 +13,11 @@ export function isTrustedFlyerExtractedDate(input: {
   }
   return input.geminiConfidence === 'high';
 }
+
+/** Data explícita válida com confiança ALTA do Gemini — suficiente para auto-publish (independe de inPast na fila). */
+export function isHighConfidenceValidFlyerDateYmd(
+  dateYmd: string,
+  geminiConfidence?: FlyerExtractConfidence
+): boolean {
+  return isValidYmd(dateYmd.trim()) && geminiConfidence === 'high';
+}
