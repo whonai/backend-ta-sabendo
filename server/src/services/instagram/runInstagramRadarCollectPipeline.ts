@@ -3,7 +3,11 @@ import { runInstagramRadarCollectBatch } from './instagramRadarCollectRunner';
 import { aggregateRadarBatchRunMetrics, type RadarBatchRunMetrics } from './aggregateRadarBatchRunMetrics';
 import { finalizeInstagramRadarScraperRunReport } from './instagramRadarScraperRunReport';
 import { persistRadarRunLog } from './persistRadarRunLog';
-import { processInstagramUrlQueueForRadarCron } from './instagramUrlQueueService';
+import {
+  emptyInstagramUrlQueueCronBatchResult,
+  processInstagramUrlQueueForRadarCron,
+} from './instagramUrlQueueService';
+import { isInstagramRadarCronOverrideUrlsMode } from './instagramUrlQueueInput';
 import {
   processInstagramRadarOverrideUrlsFromEnv,
   type InstagramRadarOverrideUrlsBatchResult,
@@ -52,9 +56,20 @@ export async function runInstagramRadarCollectPipeline(): Promise<InstagramRadar
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();
 
+  const urlsOnlyCron = isInstagramRadarCronOverrideUrlsMode(process.env);
+
   const batch = await runInstagramRadarCollectBatch();
   const overrideUrls = await processInstagramRadarOverrideUrlsFromEnv();
-  const urlQueue = await processInstagramUrlQueueForRadarCron();
+  const urlQueue = urlsOnlyCron
+    ? emptyInstagramUrlQueueCronBatchResult()
+    : await processInstagramUrlQueueForRadarCron();
+
+  if (urlsOnlyCron) {
+    // eslint-disable-next-line no-console
+    console.log(
+      '[Instagram][Radar] Modo URLs exclusivas — fila instagram-url-queue omitida.'
+    );
+  }
 
   const finishedAt = new Date();
   const durationMs = finishedAt.getTime() - startedAtMs;

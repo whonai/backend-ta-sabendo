@@ -13,7 +13,7 @@ on:
         required: false
         default: ''
       instagram_urls:
-        description: 'URLs Instagram post/reel/carrossel (linha ou vírgula) — com handles vazio, só processa URLs'
+        description: 'URLs Instagram post/reel/carrossel (linha ou vírgula) — se preenchido, só essas URLs (ignora handles e fila)'
         required: false
         default: ''
 

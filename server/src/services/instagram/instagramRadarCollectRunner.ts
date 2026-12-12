@@ -6,8 +6,7 @@ import {
   mergeCollectionCycleSummaries,
   type CollectionCycleSummary,
 } from './collectionCycleTypes';
-import { parseInstagramTestHandlesEnv } from './normalizeInstagramRadarHandle';
-import { parseInstagramRadarOverrideUrlsEnv } from './instagramUrlQueueInput';
+import { resolveInstagramRadarProfileCollectGate } from './instagramUrlQueueInput';
 import {
   instagramRadarLookbackDays,
   instagramRadarPostsLimit,
@@ -75,9 +74,8 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
   fromEnvOverride: boolean;
   skippedForUrlsOnly: boolean;
 }> {
-  const envOverrideUrls = parseInstagramRadarOverrideUrlsEnv(process.env.INSTAGRAM_RADAR_OVERRIDE_URLS);
-  const envHandles = parseInstagramTestHandlesEnv(process.env.INSTAGRAM_TEST_HANDLES);
-  if (envOverrideUrls.length > 0 && envHandles.length === 0) {
+  const gate = resolveInstagramRadarProfileCollectGate(process.env);
+  if (gate.skipProfiles) {
     return {
       handles: [],
       profiles: [],
@@ -86,11 +84,11 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
     };
   }
 
-  if (envHandles.length > 0) {
+  if (gate.envHandles.length > 0) {
     return {
-      handles: envHandles,
-      profiles: envHandles.map((handle) => ({ id: `env:${handle}`, handle })),
-      fromEnvOverride: true,
+      handles: gate.envHandles,
+      profiles: gate.envHandles.map((handle) => ({ id: `env:${handle}`, handle })),
+      fromEnvOverride: gate.fromEnvOverride,
       skippedForUrlsOnly: false,
     };
   }
@@ -125,7 +123,7 @@ export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBat
   if (skippedForUrlsOnly) {
     // eslint-disable-next-line no-console
     console.log(
-      '[Instagram][Radar] INSTAGRAM_RADAR_OVERRIDE_URLS preenchido e handles vazio — varredura de perfis active omitida.'
+      '[Instagram][Radar] INSTAGRAM_RADAR_OVERRIDE_URLS preenchido — varredura de perfis omitida (modo URLs exclusivas).'
     );
   }
   const reelsLimit = instagramRadarReelsLimit();

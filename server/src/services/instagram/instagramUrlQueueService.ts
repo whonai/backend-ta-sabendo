@@ -233,6 +233,10 @@ export type InstagramUrlQueueCronBatchResult = {
   remainingQueued: number;
 };
 
+export function emptyInstagramUrlQueueCronBatchResult(): InstagramUrlQueueCronBatchResult {
+  return { staleReleased: 0, processed: [], remainingQueued: 0 };
+}
+
 export async function processInstagramUrlQueueForRadarCron(): Promise<InstagramUrlQueueCronBatchResult> {
   const staleReleased = await releaseStaleProcessingJobs();
   const processed: InstagramUrlQueueCronItemResult[] = [];
