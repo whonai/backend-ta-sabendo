@@ -14,6 +14,7 @@ import {
 } from '../services/instagram/instagramRadarUrlCollectJobRunner';
 import { assertApifyCollectAllowed, ApifyCollectBlockedError } from '../services/instagram/instagramStoredPostCollection';
 import EventModel from '../models/event';
+import { toAdminPendingEventListItem } from '../mappers';
 import { findLatestRadarRunLog } from '../services/instagram/persistRadarRunLog';
 import { dispatchInstagramRadarGithubWorkflow } from '../services/instagram/dispatchInstagramRadarGithubWorkflow';
 import { runInstagramRadarCollectPipeline } from '../services/instagram/runInstagramRadarCollectPipeline';
@@ -66,15 +67,26 @@ function finishedAtFromDoc(doc: unknown): string | null {
 }
 
 router.get('/instagram-radar/post-run-summary', async (_req, res) => {
-  const [lastRun, pendingCount] = await Promise.all([
+  const pendingFilter = { status: 'pending' as const };
+  const [lastRun, pendingCount, pendingPreview] = await Promise.all([
     findLatestRadarRunLog(),
-    EventModel.countDocuments({ status: 'pending' }),
+    EventModel.countDocuments(pendingFilter),
+    EventModel.find(pendingFilter)
+      .sort({ startDate: -1, createdAt: -1 })
+      .limit(20)
+      .lean(),
   ]);
   res.json({
     lastRun,
-    /** @deprecated use GET /admin/events/pending — mantido vazio para compat. */
+    /** @deprecated use GET /admin/events/pending — mantido para compat. com painéis antigos. */
     pendingEvents: [],
     pendingCount,
+    pendingPreviewPage: {
+      items: pendingPreview.map((r) =>
+        toAdminPendingEventListItem(r as Record<string, unknown>)
+      ),
+      total: pendingCount,
+    },
   });
 });
 

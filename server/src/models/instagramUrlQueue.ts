@@ -10,6 +10,8 @@ export type InstagramUrlQueueResultSummary = {
   framesSampled?: number;
   framesAfterDedupe?: number;
   pendingCreated: number;
+  /** IDs novos gravados como `status: pending` nesta ingestão (subset de createdEventIds). */
+  pendingEventIds?: string[];
   skippedAlreadyRegistered: number;
   updatedPendingDuplicates: number;
   createdEventIds: string[];

@@ -72,10 +72,32 @@ export type CollectionCycleSummary = {
 };
 
 /** Combina resumos de reels + posts na mesma rodada Radar IG. */
+function dedupePendingEventIds(ids: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of ids) {
+    const id = String(raw ?? '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 export function mergeCollectionCycleSummaries(
   left: CollectionCycleSummary,
   right: CollectionCycleSummary
 ): CollectionCycleSummary {
+  const createdPendingEventIds = dedupePendingEventIds([
+    ...left.createdPendingEventIds,
+    ...right.createdPendingEventIds,
+  ]);
+  const pendingFromIds = createdPendingEventIds.length;
+  const pendingEventsCreated =
+    pendingFromIds > 0
+      ? pendingFromIds
+      : left.pendingEventsCreated + right.pendingEventsCreated;
+
   return {
     targetUsername: left.targetUsername ?? right.targetUsername,
     apifyGemini: right.apifyGemini ?? left.apifyGemini,
@@ -86,8 +108,8 @@ export function mergeCollectionCycleSummaries(
     storiesFromApi: left.storiesFromApi + right.storiesFromApi,
     storiesNew: left.storiesNew + right.storiesNew,
     storiesProcessed: left.storiesProcessed + right.storiesProcessed,
-    pendingEventsCreated: left.pendingEventsCreated + right.pendingEventsCreated,
-    createdPendingEventIds: [...left.createdPendingEventIds, ...right.createdPendingEventIds],
+    pendingEventsCreated,
+    createdPendingEventIds,
     storiesIgnoredNotEvent: left.storiesIgnoredNotEvent + right.storiesIgnoredNotEvent,
     storiesIgnoredLowConfidence:
       left.storiesIgnoredLowConfidence + right.storiesIgnoredLowConfidence,

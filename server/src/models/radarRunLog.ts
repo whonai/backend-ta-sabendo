@@ -8,6 +8,7 @@ const RadarRunLogSchema = new mongoose.Schema(
     totalCollected: { type: Number, required: true },
     alreadyInDb: { type: Number, required: true },
     pendingCreated: { type: Number, required: true },
+    createdPendingEventIds: { type: [String], default: [] },
     trigger: { type: String, default: 'cron' },
     handleCount: { type: Number, default: 0 },
     createdAt: { type: Date, required: true },

@@ -13,10 +13,12 @@ export function aggregateRadarBatchRunMetrics(
   let alreadyInDb = 0;
   let pendingCreated = 0;
 
+  const pendingIds: string[] = [];
+
   for (const result of batch.results) {
     const summary = result.summary;
     totalCollected += summary.storiesFromApi ?? 0;
-    pendingCreated += summary.pendingEventsCreated ?? 0;
+    pendingIds.push(...(summary.createdPendingEventIds ?? []));
     alreadyInDb += summary.storiesSkippedDuplicate ?? 0;
 
     const reels = summary.reelsGemini;
@@ -33,6 +35,17 @@ export function aggregateRadarBatchRunMetrics(
         (posts.postsSkippedAlreadyKnown ?? 0) +
         (posts.postsSkippedDedupeInBatch ?? 0) +
         (posts.postsSkippedCrossType ?? 0);
+    }
+  }
+
+  const uniquePendingIds = [
+    ...new Set(pendingIds.map((id) => String(id).trim()).filter(Boolean)),
+  ];
+  if (uniquePendingIds.length > 0) {
+    pendingCreated = uniquePendingIds.length;
+  } else {
+    for (const result of batch.results) {
+      pendingCreated += result.summary.pendingEventsCreated ?? 0;
     }
   }
 

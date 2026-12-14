@@ -73,7 +73,21 @@ function toListItem(row: Record<string, unknown>): InstagramUrlQueueListItem {
   };
 }
 
+function pendingEventIdsFromIngest(res: InstagramUrlFlyerIngestResponse): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const log of res.itemLogs) {
+    if (log.action !== 'PENDENTE') continue;
+    const id = String(log.eventId ?? '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 function resultSummaryFromIngest(res: InstagramUrlFlyerIngestResponse): InstagramUrlQueueResultSummary {
+  const pendingEventIds = pendingEventIdsFromIngest(res);
   return {
     mediaKind: res.mediaKind,
     shortcode: res.shortcode,
@@ -82,6 +96,7 @@ function resultSummaryFromIngest(res: InstagramUrlFlyerIngestResponse): Instagra
     framesSampled: res.framesSampled,
     framesAfterDedupe: res.framesAfterDedupe,
     pendingCreated: res.pendingCreated,
+    pendingEventIds,
     skippedAlreadyRegistered: res.skippedAlreadyRegistered,
     updatedPendingDuplicates: res.updatedPendingDuplicates,
     createdEventIds: res.createdEventIds,
