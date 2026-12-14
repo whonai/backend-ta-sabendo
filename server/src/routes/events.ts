@@ -33,6 +33,7 @@ import {
   parseLiveConfirmationCandidatesQuery,
 } from '../services/events/liveConfirmationCandidates';
 import { listUserConfirmedHistoryEvents } from '../services/events/userConfirmedHistory';
+import { listUserProfileRoleEvents } from '../services/events/userProfileRoleEvents';
 import { buildFlyerIaEventsCollectionDoc, flyerIaMongoUpsert } from '../services/events/flyerIaEventsCollectionDoc';
 import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
@@ -76,6 +77,12 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
 router.get('/my-confirmed-history', requireAuth, async (req, res) => {
   const userId = getRequestUserId(req)!;
   const events = await listUserConfirmedHistoryEvents(userId);
+  res.json({ events });
+});
+
+router.get('/my-profile-roles', requireAuth, async (req, res) => {
+  const userId = getRequestUserId(req)!;
+  const events = await listUserProfileRoleEvents(userId);
   res.json({ events });
 });
 

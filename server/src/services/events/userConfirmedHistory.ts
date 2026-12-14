@@ -33,10 +33,17 @@ export async function listUserConfirmedHistoryEvents(userId: string): Promise<Ap
     if (existingIds.has(eventId)) continue;
 
     const snapshot = row.confirmedSnapshot as ConfirmedEventSnapshot | undefined;
-    if (!snapshot?.title || !snapshot?.date) continue;
+    if (!snapshot?.date) continue;
 
     history.push(
-      appEventFromConfirmedSnapshot(eventId, snapshot, String(row.createdAt || ''))
+      appEventFromConfirmedSnapshot(
+        eventId,
+        {
+          ...snapshot,
+          title: snapshot.title?.trim() || 'Evento',
+        },
+        String(row.createdAt || '')
+      )
     );
   }
 
