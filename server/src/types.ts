@@ -88,6 +88,8 @@ export type AppEvent = {
   geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center' | 'pending';
   /** Atrações / artistas (detalhe do evento; omitido na listagem enxuta). */
   artists?: string[];
+  /** Contexto de 1 linha no card (listagem pública). */
+  cardContextPreview?: string;
   /** Competição esportiva (jogos api_football; detalhe do evento). */
   sportCompetition?: string;
   /** Rodada, fase ou categoria (Sub-20, Feminino…). */

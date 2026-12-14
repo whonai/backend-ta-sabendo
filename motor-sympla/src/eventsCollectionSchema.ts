@@ -1,6 +1,7 @@
 import type { GeoPrecision } from './ingestGeoValidation.js';
 import { normalizeEventIngestPayload } from './normalizeEventPayload.js';
 import type { NormalizedSymplaEvent } from './types.js';
+import { extractAttractionNamesFromEventTitle } from './extractAttractionFromEventTitle.js';
 
 /** Campos legados/telemetria removidos na ingestão (Instagram e Sympla). */
 export const EVENTS_INGEST_LEGACY_UNSET: string[] = [
@@ -203,11 +204,16 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
   const now = event.scraped_at;
   const appId = `sympla-${event.external_id}`;
 
+  const description = (event.description || '').trim();
+  const artistsFromTitle = extractAttractionNamesFromEventTitle(event.title);
+
   const draft: Record<string, unknown> = {
     id: appId,
     externalId: event.external_id,
     source: 'sympla',
     title: event.title,
+    ...(description ? { description } : {}),
+    ...(artistsFromTitle.length ? { artists: artistsFromTitle } : {}),
     category: event.app_category,
     startDate,
     expiresAt,
@@ -242,4 +248,16 @@ export function legacyUnsetPayload(): Record<string, ''> {
     out[key] = '';
   }
   return out;
+}
+
+export function symplaIngestMongoUpdate(
+  doc: Record<string, unknown>
+): { $set: Record<string, unknown>; $unset: Record<string, ''> } {
+  const unset = legacyUnsetPayload();
+  for (const key of Object.keys(doc)) {
+    if (key in unset) {
+      delete unset[key];
+    }
+  }
+  return { $set: doc, $unset: unset };
 }

@@ -1,4 +1,7 @@
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
+import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
+import { extractAttractionNamesFromEventTitle } from '../../utils/extractAttractionFromEventTitle';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
 import { classifySescEventCategory } from './sescCategory';
@@ -39,11 +42,19 @@ export function mapSescEventToEventDraft(
   const expiresAt = computeExpiresAtFromStart(event.date);
   const appId = `sesc-${externalId.replace(':', '-').toLowerCase()}`;
 
+  const title = sanitizeEventTitle(event.title);
+  const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
+  const artists = normalizeEventArtistsFromValues(
+    extractAttractionNamesFromEventTitle(title)
+  );
+
   const baseDraft: Record<string, unknown> = {
     id: appId,
     externalId,
     source: 'sesc',
-    title: event.title,
+    title,
+    ...(description ? { description } : {}),
+    ...(artists ? { artists } : {}),
     category,
     startDate: event.date,
     timeTbd: event.timeTbd,

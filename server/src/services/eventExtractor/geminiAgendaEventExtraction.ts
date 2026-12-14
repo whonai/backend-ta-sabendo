@@ -33,9 +33,9 @@ Regras:
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
 - title: português claro em Title Case (não CAIXA ALTA), SEM emojis, hashtags, data ou horário no título — isso vai em date/startTime.
-- artists: array com nomes de bandas, DJs, grupos ou apresentadores identificáveis para aquele item (shows, sarau, DJ set, etc.). null ou [] quando for atividade sem atração nomeada (missa, procissão, oficina genérica).
-- NÃO repita a lista de artists dentro de description quando artists estiver preenchido.
-- description: 1–2 frases sobre proposta do rolê (sem listar artistas já em artists); SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
+- artists: nomes LIMPOS de bandas/DJs/grupos/apresentadores (sem prefixos tipo "Show de", "Roda de Samba do"). Extraia do título quando for "Show com Banda X" → artists: ["Banda X"]. null ou [] em missa, procissão, oficina sem atração nomeada.
+- NÃO repita artists dentro de description nem use o título inteiro como único artist.
+- description: 1–2 frases sobre proposta/contexto do evento (público, estilo, o que esperar); SEM nomes que já estão em artists; SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
 - Use APENAS o bloco "TEXTO OCR" (flyer/imagem). NÃO use @ do perfil, músicas citadas na legenda nem "ouça no Spotify" como artista, venue ou título.
 - Máximo 25 eventos.`;
 

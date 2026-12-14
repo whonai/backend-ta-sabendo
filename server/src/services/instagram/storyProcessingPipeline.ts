@@ -171,6 +171,7 @@ export class StoryProcessingPipeline {
       neighborhood: string;
       coordinates: { lat: number; lng: number };
       artists?: string[];
+      description?: string;
       citySlugHint?: string | null;
       municipalityName?: string | null;
       municipalityUf?: string | null;
@@ -235,6 +236,7 @@ export class StoryProcessingPipeline {
       id: eventId,
       externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
       title,
+      description: input.description,
       artists: input.artists,
       dateYmd,
       startTimeHm: input.startTime || '',
@@ -376,6 +378,7 @@ export class StoryProcessingPipeline {
       neighborhood,
       coordinates: coords,
       artists: item.artists,
+      description: item.description || undefined,
       citySlugHint,
       municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
       municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
@@ -551,6 +554,7 @@ export class StoryProcessingPipeline {
         neighborhood: venueHints.neighborhood,
         coordinates: defaultCoords,
         artists: extraction.event.artists,
+        description: extraction.event.description || undefined,
         citySlugHint: citySlugHintExtraction,
         municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
         municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),

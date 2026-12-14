@@ -13,6 +13,7 @@ export type BuildInstagramIngestDocInput = {
   id: string;
   externalId: string;
   title: string;
+  description?: string;
   artists?: string[];
   dateYmd: string;
   startTimeHm: string;
@@ -76,6 +77,7 @@ export function buildInstagramEventsCollectionDoc(
     externalId: input.externalId,
     source: 'instagram',
     title: input.title,
+    ...(input.description?.trim() ? { description: input.description.trim().slice(0, 4000) } : {}),
     ...(artists ? { artists } : {}),
     category: 'shows',
     startDate,

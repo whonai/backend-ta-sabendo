@@ -1,4 +1,5 @@
 import type { AppEvent } from '../../types';
+import { buildCardContextPreview } from './cardContextPreview';
 
 /** Capa padrão na listagem — evita trafegar `data:image/...;base64` no GET /events. */
 export const PUBLIC_EVENTS_LIST_PLACEHOLDER_IMAGE =
@@ -16,9 +17,11 @@ export function imageUrlForPublicEventsList(raw: string | undefined): string {
 
 /** Remove campos pesados ou redundantes antes de serializar a listagem pública. */
 export function slimAppEventForPublicList(event: AppEvent): AppEvent {
+  const cardContextPreview = buildCardContextPreview(event.description, event.title);
   return {
     ...event,
     description: '',
+    ...(cardContextPreview ? { cardContextPreview } : {}),
     imageUrl: imageUrlForPublicEventsList(event.imageUrl),
   };
 }

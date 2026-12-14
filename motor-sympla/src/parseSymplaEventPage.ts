@@ -231,10 +231,17 @@ export async function parseSymplaEventPage(
   const coordinates: [number, number] | null =
     lat != null && lng != null ? [lng, lat] : null;
 
+  const descriptionRaw = asString(jsonLd?.description);
+  const description =
+    descriptionRaw && descriptionRaw.length >= 8
+      ? descriptionRaw.replace(/\s+/g, ' ').trim().slice(0, 4000)
+      : null;
+
   return {
     external_id,
     source: 'sympla',
     title,
+    description,
     start_date,
     end_date,
     venue_name,

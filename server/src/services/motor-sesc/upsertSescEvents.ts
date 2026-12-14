@@ -91,6 +91,12 @@ export async function upsertSescEventsToMongo(
         createdAt: doc.createdAt,
       };
       const { id: _id, createdAt: _createdAt, ...setFields } = doc;
+      const unsetForDoc = { ...unsetLegacy, filterReason: '', vibeTags: '' };
+      for (const key of Object.keys(setFields)) {
+        if (key in unsetForDoc) {
+          delete unsetForDoc[key as keyof typeof unsetForDoc];
+        }
+      }
 
       ops.push({
         updateOne: {
@@ -98,7 +104,7 @@ export async function upsertSescEventsToMongo(
           update: {
             $set: setFields as Document,
             $setOnInsert: insertOnly,
-            $unset: { ...unsetLegacy, filterReason: '', vibeTags: '' },
+            $unset: unsetForDoc,
           },
           upsert: true,
         },

@@ -5,8 +5,8 @@ import {
   EVENTS_EXPIRES_TTL_INDEX,
   EVENTS_EXPIRES_TTL_SECONDS,
   SOURCE_EXTERNAL_ID_INDEX,
-  legacyUnsetPayload,
   symplaEventToEventsCollectionDoc,
+  symplaIngestMongoUpdate,
   symplaEventToFilteredOutDoc,
 } from './eventsCollectionSchema.js';
 import { enrichSymplaEventGeo } from './symplaGeocodeEnrich.js';
@@ -137,7 +137,6 @@ export async function upsertSymplaEventsToMongo(
     let savedPendingLocation = 0;
     let savedFilteredOut = 0;
 
-    const unsetLegacy = legacyUnsetPayload();
     const bulkOps: SymplaMongoBulkOp[] = [];
 
     for (const event of events) {
@@ -150,6 +149,7 @@ export async function upsertSymplaEventsToMongo(
         createdAt: doc.createdAt,
       };
       const { id: _id, createdAt: _createdAt, ...setFields } = doc;
+      const mongoUpdate = symplaIngestMongoUpdate(setFields as Record<string, unknown>);
       bulkOps.push({
         updateOne: {
           filter: {
@@ -157,9 +157,9 @@ export async function upsertSymplaEventsToMongo(
             $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
           },
           update: {
-            $set: setFields as Document,
+            $set: mongoUpdate.$set as Document,
             $setOnInsert: insertOnly,
-            $unset: { ...unsetLegacy, filterReason: '' },
+            $unset: { ...mongoUpdate.$unset, filterReason: '' },
           },
           upsert: true,
         },
@@ -174,6 +174,7 @@ export async function upsertSymplaEventsToMongo(
         createdAt: doc.createdAt,
       };
       const { id: _id, createdAt: _createdAt, ...setFields } = doc;
+      const mongoUpdate = symplaIngestMongoUpdate(setFields as Record<string, unknown>);
       bulkOps.push({
         updateOne: {
           filter: {
@@ -181,9 +182,9 @@ export async function upsertSymplaEventsToMongo(
             $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
           },
           update: {
-            $set: setFields as Document,
+            $set: mongoUpdate.$set as Document,
             $setOnInsert: insertOnly,
-            $unset: { ...unsetLegacy, location: '', coordinates: '' },
+            $unset: { ...mongoUpdate.$unset, location: '', coordinates: '' },
           },
           upsert: true,
         },

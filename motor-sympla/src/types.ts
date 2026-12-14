@@ -6,6 +6,8 @@ export type NormalizedSymplaEvent = {
   external_id: string;
   source: 'sympla';
   title: string;
+  /** Texto da página Sympla (JSON-LD / metadados), quando disponível. */
+  description?: string | null;
   start_date: string;
   end_date: string | null;
   venue_name: string | null;
