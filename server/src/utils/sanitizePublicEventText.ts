@@ -186,6 +186,108 @@ export function formatEventTitle(title: string): string {
   return normalizeTimeMarkersInTitle(joined);
 }
 
+const BR_UF_CODES = new Set([
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT',
+  'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+]);
+
+const VENUE_MAJOR_SEGMENT_SPLIT = /(\s*(?:\+|\/|\|)\s*|\s+[–—|-]\s+)/u;
+
+const ADDRESS_CEP_TOKEN_RE = /^\d{5}[\s–—-]?\d{3}$/;
+
+function isBrazilianUfToken(word: string): boolean {
+  const upper = word.toLocaleUpperCase('pt-BR');
+  return word.length === 2 && BR_UF_CODES.has(upper);
+}
+
+function fixEmbeddedAllCapsTokens(text: string): string {
+  return text.replace(/\b([\p{L}\p{M}]+)\b/gu, (word) => {
+    if (!isAllUppercaseLetters(word)) return word;
+    if (isBrazilianUfToken(word)) return word.toLocaleUpperCase('pt-BR');
+    const acronym = acronymForToken(word);
+    if (acronym) return acronym;
+    if (word.length <= 1) return word;
+    return formatAllCapsToTitleCase(word);
+  });
+}
+
+function normalizeLocationWhitespace(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Nome do local — trata trechos unidos por `+`, `/` ou travessão como no título. */
+export function formatEventVenueName(raw: string): string {
+  const pieces = raw.split(VENUE_MAJOR_SEGMENT_SPLIT);
+  const joined = pieces
+    .map((piece) => {
+      if (/^\s*(?:\+|\/|\||[–—|-])\s*$/u.test(piece)) return piece;
+      return normalizeCapsHeavyFragment(piece);
+    })
+    .join('');
+  return fixEmbeddedAllCapsTokens(joined);
+}
+
+/** Endereço postal — corrige palavras soltas em CAPS (ex. bairro) e preserva UF/CEP. */
+export function formatEventAddress(raw: string): string {
+  const parts = raw.split(/(\s*,\s*)/);
+  const out: string[] = [];
+
+  for (const part of parts) {
+    if (/^\s*,\s*$/.test(part)) {
+      out.push(part);
+      continue;
+    }
+    const core = part.trim();
+    if (!core) {
+      out.push(part);
+      continue;
+    }
+    if (ADDRESS_CEP_TOKEN_RE.test(core.replace(/\s/g, ''))) {
+      out.push(part);
+      continue;
+    }
+    if (isBrazilianUfToken(core)) {
+      out.push(part.replace(core, core.toLocaleUpperCase('pt-BR')));
+      continue;
+    }
+
+    let normalized = core;
+    if (shouldNormalizeToReadableCase(core)) {
+      normalized = formatAllCapsToTitleCase(core);
+    } else {
+      normalized = fixEmbeddedAllCapsTokens(core);
+    }
+    normalized = fixEmbeddedAllCapsTokens(normalized);
+    out.push(part.replace(core, normalized));
+  }
+
+  return out.join('');
+}
+
+export function sanitizeEventVenueName(raw: string): string {
+  let text = stripEmojis(raw ?? '');
+  text = normalizeLocationWhitespace(text);
+  if (!text) return '';
+  return formatEventVenueName(text);
+}
+
+export function sanitizeEventAddress(raw: string): string {
+  let text = stripEmojis(raw ?? '');
+  text = normalizeLocationWhitespace(text);
+  if (!text) return '';
+  return formatEventAddress(text);
+}
+
+export function sanitizeEventNeighborhood(raw: string): string {
+  let text = stripEmojis(raw ?? '');
+  text = normalizeLocationWhitespace(text);
+  if (!text) return '';
+  if (shouldNormalizeToReadableCase(text)) {
+    return formatAllCapsToTitleCase(text);
+  }
+  return fixEmbeddedAllCapsTokens(text);
+}
+
 /** Remove emojis e pictogramas — título escaneável no app. */
 export function stripEmojis(text: string): string {
   return text

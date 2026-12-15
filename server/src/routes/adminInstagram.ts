@@ -20,6 +20,13 @@ import { MANUAL_EVENT_PUSH_BLOCKED_STATUSES } from '../constants/manualEventPush
 import { notifyOnPublishTransition } from '../services/eventPublish';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
+import {
+  sanitizeEventAddress,
+  sanitizeEventDescription,
+  sanitizeEventNeighborhood,
+  sanitizeEventTitle,
+  sanitizeEventVenueName,
+} from '../utils/sanitizePublicEventText';
 import { recordEventPushDispatch } from '../services/push/recordEventPushDispatch';
 import { isWebPushConfigured, notifyNewPublishedEvent } from '../services/push/webPushService';
 import { getCollectOutcomeForEventIds } from '../services/instagram/collectOutcomeStatus';
@@ -384,6 +391,23 @@ router.patch('/events/:id', async (req, res) => {
         message: `Não foi possível geocodificar antes de salvar: ${message}`,
       });
     }
+  }
+
+  if (typeof patch.title === 'string' && patch.title.trim()) {
+    const title = sanitizeEventTitle(patch.title);
+    patch.title = title;
+    if (typeof patch.description === 'string') {
+      patch.description = sanitizeEventDescription(patch.description, title);
+    }
+  }
+  if (typeof patch.venueName === 'string' && patch.venueName.trim()) {
+    patch.venueName = sanitizeEventVenueName(patch.venueName);
+  }
+  if (typeof patch.address === 'string' && patch.address.trim()) {
+    patch.address = sanitizeEventAddress(patch.address);
+  }
+  if (typeof patch.neighborhood === 'string' && patch.neighborhood.trim()) {
+    patch.neighborhood = sanitizeEventNeighborhood(patch.neighborhood);
   }
 
   patch.updatedAt = new Date().toISOString();

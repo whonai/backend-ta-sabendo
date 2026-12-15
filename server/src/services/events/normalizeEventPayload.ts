@@ -4,8 +4,11 @@ import {
 } from '@ta-rolando/motor-sympla';
 import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
 import {
+  sanitizeEventAddress,
   sanitizeEventDescription,
+  sanitizeEventNeighborhood,
   sanitizeEventTitle,
+  sanitizeEventVenueName,
 } from '../../utils/sanitizePublicEventText';
 
 export type { NormalizeEventIngestOptions };
@@ -23,6 +26,16 @@ export function normalizeEventPayload(
     if (typeof doc.description === 'string') {
       doc.description = sanitizeEventDescription(doc.description, title);
     }
+  }
+
+  if (typeof doc.venueName === 'string' && doc.venueName.trim()) {
+    doc.venueName = sanitizeEventVenueName(doc.venueName);
+  }
+  if (typeof doc.address === 'string' && doc.address.trim()) {
+    doc.address = sanitizeEventAddress(doc.address);
+  }
+  if (typeof doc.neighborhood === 'string' && doc.neighborhood.trim()) {
+    doc.neighborhood = sanitizeEventNeighborhood(doc.neighborhood);
   }
 
   return doc;

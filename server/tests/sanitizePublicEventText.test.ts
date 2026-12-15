@@ -1,6 +1,8 @@
 import {
   formatEventDisplayCopy,
+  sanitizeEventAddress,
   sanitizeEventTitle,
+  sanitizeEventVenueName,
   stripEmojis,
 } from '../src/utils/sanitizePublicEventText';
 
@@ -35,5 +37,19 @@ describe('sanitizePublicEventText', () => {
     expect(description.toLowerCase()).toContain('pagode');
     expect(description.toLowerCase()).not.toContain('link da bio');
     expect(description).not.toMatch(/18\/12/);
+  });
+
+  it('normaliza nome de local com blocos em CAIXA ALTA e separadores +', () => {
+    const raw = 'MUSEU DO MAR + PARQUE DAS RUÍNAS + TEATRO DO SESC AV.';
+    expect(sanitizeEventVenueName(raw)).toBe(
+      'Museu do Mar + Parque das Ruínas + Teatro do SESC Av.',
+    );
+  });
+
+  it('normaliza endereço com bairro em CAPS e preserva UF e CEP', () => {
+    const raw = 'Avenida Presidente Getúlio Vargas CENTRO, Parnaíba, PI, 64200–035';
+    expect(sanitizeEventAddress(raw)).toBe(
+      'Avenida Presidente Getúlio Vargas Centro, Parnaíba, PI, 64200–035',
+    );
   });
 });

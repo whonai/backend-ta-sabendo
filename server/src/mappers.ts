@@ -17,7 +17,13 @@ import {
   isValidYmd,
   parseIsoToBahiaSchedule,
 } from './utils/eventSchedule';
-import { sanitizeEventDescription, sanitizeEventTitle } from './utils/sanitizePublicEventText';
+import {
+  sanitizeEventAddress,
+  sanitizeEventDescription,
+  sanitizeEventNeighborhood,
+  sanitizeEventTitle,
+  sanitizeEventVenueName,
+} from './utils/sanitizePublicEventText';
 import { normalizeAppEventCategory } from './utils/eventAppCategory';
 import { normalizeEventPriceLabel } from './services/events/eventPriceLabel';
 import { normalizeEventArtistsFromDocument } from './utils/normalizeEventArtists';
@@ -222,9 +228,9 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     title,
     description,
     category,
-    venueName: String(raw.venueName || ''),
-    address: String(raw.address || ''),
-    neighborhood: String(raw.neighborhood ?? '').trim(),
+    venueName: sanitizeEventVenueName(String(raw.venueName || '')),
+    address: sanitizeEventAddress(String(raw.address || '')),
+    neighborhood: sanitizeEventNeighborhood(String(raw.neighborhood ?? '').trim()),
     coordinates: hasGeo && safeCoords
       ? { lat: safeCoords.lat, lng: safeCoords.lng }
       : { lat: Number.NaN, lng: Number.NaN },
@@ -311,9 +317,9 @@ export function toAdminPendingEventListItem(
     description: pendingDescription,
     category,
     venueId: raw.venueId as string | undefined,
-    venueName: String(raw.venueName || ''),
-    address: String(raw.address || ''),
-    neighborhood: String(raw.neighborhood || 'Centro'),
+    venueName: sanitizeEventVenueName(String(raw.venueName || '')),
+    address: sanitizeEventAddress(String(raw.address || '')),
+    neighborhood: sanitizeEventNeighborhood(String(raw.neighborhood || 'Centro')),
     ...(coords?.lat != null && Number.isFinite(coords.lat) && coords.lng != null
       ? { coordinates: { lat: coords.lat, lng: coords.lng ?? 0 } }
       : {}),
