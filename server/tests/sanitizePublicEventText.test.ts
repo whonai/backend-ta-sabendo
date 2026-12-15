@@ -15,6 +15,14 @@ describe('sanitizePublicEventText', () => {
     expect(sanitizeEventTitle('Festa #pelourinho #bahia')).toBe('Festa');
   });
 
+  it('normaliza sufixo em CAIXA ALTA em título misto', () => {
+    const mixed =
+      'Immerse Kids: O mundo das Quatro Estações – SESSÕES: 15H30 E 18H';
+    expect(sanitizeEventTitle(mixed)).toBe(
+      'Immerse Kids: O mundo das Quatro Estações – Sessões: 15h30 e 18h',
+    );
+  });
+
   it('normaliza exemplo de panfleto em CAIXA ALTA', () => {
     const { title, description } = formatEventDisplayCopy({
       title: 'SEXTA DO SAMBA COM GRUPO REVELAÇÃO E DJ FELIPE - 18/12 ÀS 22H',

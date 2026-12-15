@@ -109,6 +109,36 @@ function formatAllCapsToTitleCase(title: string): string {
   return out.join('');
 }
 
+const TITLE_MAJOR_SEGMENT_SPLIT = /(\s+[–—|-]\s+)/u;
+
+/** Horários OCR: `15H30` / `18H` → `15h30` / `18h`. */
+function normalizeTimeMarkersInTitle(text: string): string {
+  return text
+    .replace(/(\d{1,2})H(\d{2})/giu, '$1h$2')
+    .replace(/(\d{1,2})H/giu, '$1h');
+}
+
+function normalizeCapsHeavyFragment(fragment: string): string {
+  const withTimes = normalizeTimeMarkersInTitle(fragment);
+  const core = withTimes.trim();
+  if (!core) return withTimes;
+
+  if (shouldNormalizeToReadableCase(core)) {
+    const normalized = normalizeTimeMarkersInTitle(formatAllCapsToTitleCase(core));
+    return withTimes.replace(core, normalized);
+  }
+
+  const colonMatch = withTimes.match(/^([\s\S]*?)(:\s*)([\s\S]+)$/u);
+  if (!colonMatch) return withTimes;
+
+  const [, head, colonGap, tail] = colonMatch;
+  const tailCore = tail.trim();
+  if (!tailCore || !shouldNormalizeToReadableCase(tailCore)) return withTimes;
+
+  const tailNorm = normalizeTimeMarkersInTitle(formatAllCapsToTitleCase(tailCore));
+  return `${head}${colonGap}${tail.replace(tailCore, tailNorm)}`;
+}
+
 function capitalizeSentenceWord(letters: string, sentenceStart: boolean): string {
   if (!letters) return letters;
   const acronym = acronymForToken(letters);
@@ -146,10 +176,14 @@ function formatAllCapsToSentenceCase(text: string): string {
 }
 
 export function formatEventTitle(title: string): string {
-  const { lower } = letterCaseCounts(title);
-  if (lower > 0) return title;
-  if (!isAllUppercaseLetters(title)) return title;
-  return formatAllCapsToTitleCase(title);
+  const pieces = title.split(TITLE_MAJOR_SEGMENT_SPLIT);
+  const joined = pieces
+    .map((piece) => {
+      if (/^\s+[–—|-]\s+$/u.test(piece)) return piece;
+      return normalizeCapsHeavyFragment(piece);
+    })
+    .join('');
+  return normalizeTimeMarkersInTitle(joined);
 }
 
 /** Remove emojis e pictogramas — título escaneável no app. */
