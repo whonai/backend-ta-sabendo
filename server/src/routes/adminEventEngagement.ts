@@ -3,7 +3,11 @@ import EventModel from '../models/event';
 import EventParticipationModel from '../models/eventParticipation';
 import UserModel from '../models/user';
 import type { ParticipationKind } from '../models/eventParticipation';
-import { formatYmdInBahia } from '../utils/eventSchedule';
+import {
+  buildEngagementListFilter,
+  parseEngagementPeriod,
+} from '../services/adminEngagementQuery';
+import { summarizeEngagementForFilter } from '../services/adminEngagementSummary';
 
 const router = Router();
 
@@ -11,8 +15,6 @@ const DEFAULT_PAGE = 1;
 const DEFAULT_ENGAGEMENT_LIMIT = 25;
 const DEFAULT_DETAIL_USER_LIMIT = 50;
 const MAX_LIMIT = 100;
-
-type EngagementPeriod = 'upcoming' | 'all' | 'past';
 
 function parsePageLimit(
   query: Record<string, string | undefined>,
@@ -25,38 +27,6 @@ function parsePageLimit(
     ? Math.min(MAX_LIMIT, Math.max(1, limitRaw))
     : defaultLimit;
   return { page, limit, skip: (page - 1) * limit };
-}
-
-function parseEngagementPeriod(raw: string | undefined): EngagementPeriod {
-  if (raw === 'past' || raw === 'all') return raw;
-  return 'upcoming';
-}
-
-function escapeRegexLiteral(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function buildEngagementListFilter(period: EngagementPeriod, searchQuery: string): Record<string, unknown> {
-  const todayYmd = formatYmdInBahia();
-  const clauses: Record<string, unknown>[] = [
-    { $or: [{ goingCount: { $gt: 0 } }, { interestedCount: { $gt: 0 } }] },
-  ];
-
-  if (period === 'upcoming') {
-    clauses.push({ date: { $gte: todayYmd } });
-  } else if (period === 'past') {
-    clauses.push({ date: { $lt: todayYmd, $type: 'string' } });
-  }
-
-  const trimmed = searchQuery.trim();
-  if (trimmed) {
-    const re = new RegExp(escapeRegexLiteral(trimmed), 'i');
-    clauses.push({
-      $or: [{ title: re }, { venueName: re }, { address: re }, { neighborhood: re }],
-    });
-  }
-
-  return { $and: clauses };
 }
 
 const ENGAGEMENT_EVENT_SELECT = [
@@ -85,32 +55,6 @@ function mapEngagementEventRow(row: Record<string, unknown>) {
     goingCount: Number(row.goingCount ?? 0),
     interestedCount: Number(row.interestedCount ?? 0),
   };
-}
-
-async function summarizeGlobalEngagement(): Promise<{
-  totalGoing: number;
-  totalInterested: number;
-  conversionRatePercent: number | null;
-}> {
-  const [agg] = await EventModel.aggregate<{
-    totalGoing: number;
-    totalInterested: number;
-  }>([
-    {
-      $group: {
-        _id: null,
-        totalGoing: { $sum: { $ifNull: ['$goingCount', 0] } },
-        totalInterested: { $sum: { $ifNull: ['$interestedCount', 0] } },
-      },
-    },
-  ]);
-
-  const totalGoing = Number(agg?.totalGoing ?? 0);
-  const totalInterested = Number(agg?.totalInterested ?? 0);
-  const conversionRatePercent =
-    totalInterested > 0 ? Math.round((totalGoing / totalInterested) * 1000) / 10 : null;
-
-  return { totalGoing, totalInterested, conversionRatePercent };
 }
 
 type EngagementUserRow = {
@@ -181,7 +125,7 @@ async function listParticipationUsers(
   return { total, users };
 }
 
-/** KPIs globais + lista paginada por engajamento (Tô dentro / interesse). */
+/** KPIs no mesmo filtro da tabela + lista paginada por engajamento (Tô dentro / interesse). */
 router.get('/events/engagement', async (req, res) => {
   const query = req.query as Record<string, string | undefined>;
   const period = parseEngagementPeriod(query.period);
@@ -190,7 +134,7 @@ router.get('/events/engagement', async (req, res) => {
   const filter = buildEngagementListFilter(period, search);
 
   const [summary, total, rows] = await Promise.all([
-    summarizeGlobalEngagement(),
+    summarizeEngagementForFilter(filter),
     EventModel.countDocuments(filter),
     EventModel.find(filter)
       .select(ENGAGEMENT_EVENT_SELECT)
@@ -202,7 +146,10 @@ router.get('/events/engagement', async (req, res) => {
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   res.json({
-    summary,
+    summary: {
+      ...summary,
+      scope: 'filtered' as const,
+    },
     events: rows.map((row) => mapEngagementEventRow(row as Record<string, unknown>)),
     period,
     q: search.trim(),
