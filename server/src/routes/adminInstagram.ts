@@ -31,15 +31,15 @@ import { purgeEventById } from '../services/ephemeralEventPurge';
 import { clearAllPendingEvents } from '../services/events/clearPendingEvents';
 import { buildAdminReviewQueueFilter } from '../services/events/adminReviewQueueFilter';
 import {
+  clearCoordinatesForGeocodeRefresh,
   ensureEventGeoOnPublish,
+  shouldRefreshGeocodeOnAdminPatch,
   syncEventLocationFromCoordinates,
 } from '../services/geo/ensureEventGeoOnPublish';
 import {
   formatMissingEventPublishMessage,
   listMissingEventPublishFields,
 } from '../services/events/validateEventForPublish';
-import { isPublicEventStatus } from '../utils/publicEvents';
-
 const router = Router();
 
 function normalizeUsername(raw: string): string {
@@ -351,26 +351,27 @@ router.patch('/events/:id', async (req, res) => {
     }
   }
 
-  const wasPublicBefore =
-    isPublicEventStatus(previousStatus) && previousStatus !== 'pending';
   const effectiveStatus = nextStatus || previousStatus;
   const locationFieldsTouched =
     body.address !== undefined ||
     body.venueName !== undefined ||
     body.neighborhood !== undefined;
-  const rawRow = raw as Record<string, unknown>;
-  const effectiveGeoPrecision = String(
-    patch.geoPrecision ?? rawRow.geoPrecision ?? ''
-  ).trim();
-  const needsGeoOnPublish = isPublishing;
-  const needsGeoRefresh =
-    wasPublicBefore &&
-    isPublicEventStatus(effectiveStatus) &&
-    effectiveStatus !== 'pending' &&
-    locationFieldsTouched &&
-    effectiveGeoPrecision !== 'exact';
+  const coordinatesInBody = body.coordinates !== undefined;
+  const needsGeo = shouldRefreshGeocodeOnAdminPatch(patch, {
+    locationFieldsTouched,
+    coordinatesInBody,
+    effectiveStatus: String(effectiveStatus),
+    isPublishing,
+  });
 
-  if (needsGeoOnPublish || needsGeoRefresh) {
+  if (needsGeo) {
+    if (
+      locationFieldsTouched ||
+      (coordinatesInBody === false &&
+        (patch.coordinates == null || patch.location == null))
+    ) {
+      clearCoordinatesForGeocodeRefresh(patch);
+    }
     try {
       const { doc: withGeo } = await ensureEventGeoOnPublish(patch);
       Object.assign(patch, withGeo);
@@ -391,7 +392,7 @@ router.patch('/events/:id', async (req, res) => {
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
   const status = String((updated as Record<string, unknown>).status || '');
-  if (status === 'pending') {
+  if (status === 'pending' || status === 'pending_location') {
     res.json(toAdminPendingEventListItem(updated as Record<string, unknown>));
     return;
   }

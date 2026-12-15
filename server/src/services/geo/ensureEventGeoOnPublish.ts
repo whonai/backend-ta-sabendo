@@ -6,6 +6,7 @@ import {
   isPlausibleEventCoordinate,
   readCitySlugFromDocument,
 } from './ingestGeoValidation';
+import { isPublicEventStatus } from '../../utils/publicEvents';
 
 function readCoordinates(row: Record<string, unknown>): { lat: number; lng: number } | null {
   const coords = row.coordinates as { lat?: unknown; lng?: unknown } | undefined;
@@ -39,7 +40,7 @@ function applyGeoToDoc(
   }
 }
 
-function hasGeocodePlaceHint(doc: Record<string, unknown>): boolean {
+export function hasGeocodePlaceHint(doc: Record<string, unknown>): boolean {
   const address = String(doc.address || '').trim();
   const venueName = String(doc.venueName || '').trim();
   return (
@@ -138,6 +139,42 @@ export async function ensureEventGeoOnPublish(
     `[Events] Geocode na publicação (cascata): ${venueName} → ${flyerGeo.lat.toFixed(5)}, ${flyerGeo.lng.toFixed(5)} (${flyerGeo.geoPrecision})`
   );
   return { doc, geocodedOnPublish: true };
+}
+
+export function shouldRefreshGeocodeOnAdminPatch(
+  patch: Record<string, unknown>,
+  ctx: {
+    locationFieldsTouched: boolean;
+    coordinatesInBody: boolean;
+    effectiveStatus: string;
+    isPublishing: boolean;
+  }
+): boolean {
+  if (ctx.isPublishing) return true;
+
+  const status = ctx.effectiveStatus.trim();
+  const eligible =
+    status === 'pending' ||
+    status === 'pending_location' ||
+    isPublicEventStatus(status);
+  if (!eligible) return false;
+
+  if (ctx.locationFieldsTouched && !ctx.coordinatesInBody) return true;
+
+  const existing = readCoordinates(patch);
+  const citySlug = readCitySlugFromDocument(patch);
+  const coordsInvalid =
+    !existing || !isPlausibleEventCoordinate(existing.lat, existing.lng, citySlug);
+  if (coordsInvalid && hasGeocodePlaceHint(patch) && !ctx.coordinatesInBody) {
+    return true;
+  }
+  return false;
+}
+
+export function clearCoordinatesForGeocodeRefresh(patch: Record<string, unknown>): void {
+  delete patch.coordinates;
+  delete patch.location;
+  patch.geoPrecision = 'pending';
 }
 
 export function syncEventLocationFromCoordinates(patch: Record<string, unknown>): void {
