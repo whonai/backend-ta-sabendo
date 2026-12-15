@@ -8,11 +8,11 @@ import { consolidateOverrideUrlBatch } from './instagramRadarCollectRunSummary';
 
 export type InstagramRadarScraperTrigger = 'manual' | 'cron' | 'local';
 
-/** Maior intervalo entre crons: quinta 23:00 BRT → terça 06:00 BRT (~103h); folga → 120h. */
-export const INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_MS = 120 * 60 * 60 * 1000;
+/** Cron diário 23:00 BRT — alerta se passar de ~26h sem execução. */
+export const INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
 
 export const INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_ALERT =
-  '⚠️ O agendamento automático do Instagram Radar (GitHub Actions) não rodou nas últimas 120h — verifique scrape-instagram-radar.yml';
+  '⚠️ O Instagram Radar não rodou nas últimas 24h — verifique scrape-instagram-radar.yml';
 
 export type InstagramRadarCronScheduleStatus = {
   stale: boolean;

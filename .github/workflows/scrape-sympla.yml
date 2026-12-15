@@ -2,10 +2,10 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
-    # Tier 1 — diário 06:00 BRT (09:00 UTC)
-    - cron: '0 9 * * *'
-    # Tier 2 — seg–sáb 08:30 BRT (11:30 UTC); fatia = dia da semana no motor
-    - cron: '30 11 * * 1-6'
+    # Segunda, quarta e sexta — 12:00 BRT (15:00 UTC) → tier 1
+    - cron: '0 15 * * 1,3,5'
+    # Segunda, quarta e sexta — 19:00 BRT (22:00 UTC) → tier 2
+    - cron: '0 22 * * 1,3,5'
   workflow_dispatch:
     inputs:
       city:
@@ -106,11 +106,11 @@ jobs:
 
           if [ "${{ github.event_name }}" = "schedule" ]; then
             case "${{ github.event.schedule }}" in
-              "0 9 * * *")
+              "0 15 * * 1,3,5")
                 export TOTAL_BATCHES=6
                 run_collect 1
                 ;;
-              "30 11 * * 1-6")
+              "0 22 * * 1,3,5")
                 export TOTAL_BATCHES=3
                 run_collect 2
                 ;;

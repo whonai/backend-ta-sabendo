@@ -2,8 +2,9 @@ name: Scrape Sesc → Mongo
 
 on:
   schedule:
-    # Diário 06:00 BRT (09:00 UTC)
-    - cron: '0 9 * * *'
+    # Quarta e sexta — 12:00 e 19:00 BRT (15:00 e 22:00 UTC)
+    - cron: '0 15 * * 3,5'
+    - cron: '0 22 * * 3,5'
   workflow_dispatch:
     inputs:
       uf:

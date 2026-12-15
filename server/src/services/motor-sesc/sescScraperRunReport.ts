@@ -5,10 +5,11 @@ import type { SescCollectBatchSummary } from './runSescCollect';
 
 export type SescScraperTrigger = 'manual' | 'cron' | 'local';
 
-export const SESC_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
+/** Cron `scrape-sesc.yml` — quarta e sexta (12h/19h BRT); maior folga sex.→qua. (~5d). */
+export const SESC_CRON_SCHEDULE_STALE_MS = 132 * 60 * 60 * 1000;
 
 export const SESC_CRON_SCHEDULE_STALE_ALERT =
-  '⚠️ A cron de coleta Sesc não rodou nas últimas 24h';
+  '⚠️ A cron de coleta Sesc não rodou no prazo esperado (qua/sex 12h e 19h BRT)';
 
 export type SescScraperRunRecord = {
   id: string;

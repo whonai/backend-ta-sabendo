@@ -5,11 +5,11 @@ import type { ApiFootballCollectBatchSummary } from './runApiFootballCollect';
 
 export type ApiFootballScraperTrigger = 'manual' | 'cron' | 'local';
 
-/** Cron GitHub Actions `scrape-football.yml` — diário 06:00 BRT. */
-export const FOOTBALL_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
+/** Cron `scrape-football.yml` — terça e sexta (12h/19h BRT); maior folga sex.→ter. (~4d). */
+export const FOOTBALL_CRON_SCHEDULE_STALE_MS = 120 * 60 * 60 * 1000;
 
 export const FOOTBALL_CRON_SCHEDULE_STALE_ALERT =
-  '⚠️ A cron de coleta de jogos (futebol) não rodou nas últimas 24h';
+  '⚠️ A cron de coleta de jogos (futebol) não rodou no prazo esperado (ter/sex 12h e 19h BRT)';
 
 export type FootballCronScheduleStatus = {
   stale: boolean;

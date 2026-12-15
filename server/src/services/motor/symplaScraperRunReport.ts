@@ -5,11 +5,11 @@ import type { RunSymplaMotorCollectBatchSummary, RunSymplaMotorCollectResult } f
 
 export type SymplaScraperTrigger = 'manual' | 'cron' | 'local';
 
-/** Sem cron automático registrado além deste intervalo → alerta no painel admin. */
-export const SYMPLA_CRON_SCHEDULE_STALE_MS = 26 * 60 * 60 * 1000;
+/** Cron `scrape-sympla.yml` — seg/qua/sex 12h e 19h BRT; maior folga sex. 19h → seg. 12h (~64h). */
+export const SYMPLA_CRON_SCHEDULE_STALE_MS = 72 * 60 * 60 * 1000;
 
 export const SYMPLA_CRON_SCHEDULE_STALE_ALERT =
-  '⚠️ O agendamento automático do GitHub não rodou nas últimas 24h';
+  '⚠️ O agendamento Sympla não rodou no prazo esperado (seg/qua/sex 12h e 19h BRT)';
 
 export type SymplaCronScheduleStatus = {
   stale: boolean;
