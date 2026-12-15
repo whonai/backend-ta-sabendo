@@ -300,9 +300,13 @@ export function toAdminPendingEventListItem(
     pendingTitle,
   ).slice(0, 280);
 
+  const rawStatus = String(raw.status || 'pending');
+  const listStatus: AdminPendingEventListItem['status'] =
+    rawStatus === 'pending_location' ? 'pending_location' : 'pending';
+
   return {
     id: String(raw.id || ''),
-    status: 'pending',
+    status: listStatus,
     title: pendingTitle,
     description: pendingDescription,
     category,
@@ -310,9 +314,9 @@ export function toAdminPendingEventListItem(
     venueName: String(raw.venueName || ''),
     address: String(raw.address || ''),
     neighborhood: String(raw.neighborhood || 'Centro'),
-    coordinates: coords?.lat != null
-      ? { lat: coords.lat, lng: coords.lng ?? 0 }
-      : { lat: -12.2575, lng: -38.9668 },
+    ...(coords?.lat != null && Number.isFinite(coords.lat) && coords.lng != null
+      ? { coordinates: { lat: coords.lat, lng: coords.lng ?? 0 } }
+      : {}),
     date: schedule.date,
     dayLabel: schedule.dayLabel,
     startTime: schedule.startTime,

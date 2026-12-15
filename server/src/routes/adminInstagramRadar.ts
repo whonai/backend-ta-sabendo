@@ -20,6 +20,7 @@ import { dispatchInstagramRadarGithubWorkflow } from '../services/instagram/disp
 import { runInstagramRadarCollectPipeline } from '../services/instagram/runInstagramRadarCollectPipeline';
 import { splitInstagramUrlQueueInput } from '../services/instagram/instagramUrlQueueInput';
 import { parseInstagramTestHandlesEnv } from '../services/instagram/normalizeInstagramRadarHandle';
+import { buildAdminReviewQueueFilter } from '../services/events/adminReviewQueueFilter';
 
 const router = Router();
 
@@ -67,7 +68,7 @@ function finishedAtFromDoc(doc: unknown): string | null {
 }
 
 router.get('/instagram-radar/post-run-summary', async (_req, res) => {
-  const pendingFilter = { status: 'pending' as const };
+  const pendingFilter = buildAdminReviewQueueFilter();
   const [lastRun, pendingCount, pendingPreview] = await Promise.all([
     findLatestRadarRunLog(),
     EventModel.countDocuments(pendingFilter),

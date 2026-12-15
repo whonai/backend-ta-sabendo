@@ -29,6 +29,7 @@ import { upsertValidatedVenueLocationFromPublishedEvent } from '../services/geo/
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { purgeEventById } from '../services/ephemeralEventPurge';
 import { clearAllPendingEvents } from '../services/events/clearPendingEvents';
+import { buildAdminReviewQueueFilter } from '../services/events/adminReviewQueueFilter';
 import {
   ensureEventGeoOnPublish,
   syncEventLocationFromCoordinates,
@@ -52,8 +53,7 @@ router.get('/events/pending', async (req, res) => {
   });
   const source =
     typeof req.query.source === 'string' ? req.query.source.trim() : '';
-  const filter: Record<string, unknown> = { status: 'pending' };
-  if (source) filter.source = source;
+  const filter = buildAdminReviewQueueFilter({ source });
   const [rows, total] = await Promise.all([
     EventModel.find(filter).sort({ startDate: -1, createdAt: -1 }).skip(skip).limit(limit).lean(),
     EventModel.countDocuments(filter),

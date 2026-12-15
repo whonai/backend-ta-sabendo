@@ -150,7 +150,7 @@ export type AdminPendingEvent = AppEvent & AdminInstagramEventFields;
 /** Resposta enxuta de GET /admin/events/pending */
 export type AdminPendingEventListItem = {
   id: string;
-  status: 'pending';
+  status: 'pending' | 'pending_location';
   title: string;
   description: string;
   category: EventCategory;
@@ -158,7 +158,7 @@ export type AdminPendingEventListItem = {
   venueName: string;
   address: string;
   neighborhood: string;
-  coordinates: Coordinates;
+  coordinates?: Coordinates;
   date: string;
   dayLabel?: string;
   startTime: string;
