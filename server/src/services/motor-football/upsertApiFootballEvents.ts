@@ -1,4 +1,8 @@
-import { MongoClient, MongoBulkWriteError, type Collection, type Document } from 'mongodb';
+import { MongoClient } from 'mongodb';
+import {
+  createMongoCollectionEventStore,
+  upsertEventWithEnrichment,
+} from '../events/eventIngestionService';
 import { legacyUnsetForApiFootball } from './legacyUnsetForApiFootball';
 
 const EVENTS_SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
@@ -38,34 +42,6 @@ async function ensureFootballEventsIdempotencyIndex(client: MongoClient, dbName:
   );
 }
 
-async function loadVibeTagsLockedExternalIds(
-  col: Collection<Document>,
-  externalIds: string[]
-): Promise<Set<string>> {
-  if (externalIds.length === 0) return new Set();
-  const rows = await col
-    .find(
-      {
-        source: 'api_football',
-        externalId: { $in: externalIds },
-        vibeTagsLocked: true,
-      },
-      { projection: { externalId: 1 } }
-    )
-    .toArray();
-  return new Set(
-    rows.map((row) => String((row as { externalId?: string }).externalId || '')).filter(Boolean)
-  );
-}
-
-type FootballBulkUpdate = {
-  updateOne: {
-    filter: { source: 'api_football'; externalId: string };
-    update: Document;
-    upsert: true;
-  };
-};
-
 export async function upsertApiFootballEventsToMongo(
   docs: Record<string, unknown>[],
   options?: { mongoUri?: string }
@@ -98,64 +74,21 @@ export async function upsertApiFootballEventsToMongo(
 
     skipped = docs.length - prepared.length;
 
-    const lockedIds = await loadVibeTagsLockedExternalIds(
-      col,
-      prepared.map((row) => row.externalId)
+    const store = createMongoCollectionEventStore(
+      col as unknown as Parameters<typeof createMongoCollectionEventStore>[0]
     );
+    const unsetLegacy = { ...legacyUnsetForApiFootball(), filterReason: '' as const };
 
-    const unsetLegacy = legacyUnsetForApiFootball();
-    const ops: FootballBulkUpdate[] = [];
-
-    for (const { doc, externalId } of prepared) {
+    for (const { doc } of prepared) {
       const status = String(doc.status || '');
       if (status === 'published') savedPublished += 1;
       else if (status === 'pending_location') savedPendingLocation += 1;
 
-      const insertOnly = {
-        id: doc.id,
-        createdAt: doc.createdAt,
-      };
-      const { id: _id, createdAt: _createdAt, vibeTags, ...setFields } = doc;
-
-      const $set: Record<string, unknown> = { ...setFields };
-      if (!lockedIds.has(externalId) && Array.isArray(vibeTags)) {
-        $set.vibeTags = vibeTags;
-      }
-
-      ops.push({
-        updateOne: {
-          filter: { source: 'api_football', externalId },
-          update: {
-            $set: $set as Document,
-            $setOnInsert: insertOnly,
-            $unset: { ...unsetLegacy, filterReason: '' },
-          },
-          upsert: true,
-        },
-      });
-    }
-
-    if (ops.length > 0) {
-      try {
-        const bulk = await col.bulkWrite(ops, { ordered: false });
-        upserted = bulk.upsertedCount ?? 0;
-        modified = bulk.modifiedCount ?? 0;
-        matched = bulk.matchedCount ?? 0;
-      } catch (err: unknown) {
-        if (err instanceof MongoBulkWriteError && err.result) {
-          upserted = err.result.upsertedCount ?? 0;
-          modified = err.result.modifiedCount ?? 0;
-          matched = err.result.matchedCount ?? 0;
-          const writeErrors = err.writeErrors;
-          const nFailed = Array.isArray(writeErrors) ? writeErrors.length : writeErrors ? 1 : 0;
-          if (nFailed > 0) {
-            console.warn(
-              `[collect:football] bulkWrite parcial: ${nFailed} erro(s); upsert=${upserted} modified=${modified}`
-            );
-          }
-        } else {
-          throw err;
-        }
+      const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
+      if (result.action === 'insert') upserted += 1;
+      else {
+        matched += 1;
+        modified += 1;
       }
     }
 

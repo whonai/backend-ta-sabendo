@@ -18,6 +18,7 @@ export { findFlyerRegistrationMatch } from './flyerIaIngestDuplicate';
 import { upsertValidatedVenueLocationFromPublishedEvent } from '../geo/flyerValidatedLocationService';
 import { normalizeEventPayload } from './normalizeEventPayload';
 import { invalidatePublicEventsListCache } from './publicEventsListCache';
+import { upsertEventWithEnrichment } from './eventIngestionService';
 import {
   ensureMunicipalityOnRecord,
   resolveMunicipalityCenterById,
@@ -216,9 +217,13 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
         normalized.status = 'pending';
       }
       const upsert = flyerIaMongoUpsert(normalized);
-      await EventModel.findOneAndUpdate({ id: mergedId }, upsert);
+      const savedResult = await upsertEventWithEnrichment(normalized, {
+        unset: upsert.$unset,
+        bindToId: true,
+        authoritative: true,
+      });
       invalidatePublicEventsListCache();
-      const saved = await EventModel.findOne({ id: mergedId }).lean();
+      const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
       const savedRow = (saved || normalized) as Record<string, unknown>;
       if (publishMeta.autoPublished) {
         await upsertValidatedVenueLocationFromPublishedEvent(savedRow);
@@ -237,6 +242,13 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
       };
     }
 
+    const normalizedIncoming = normalizeEventPayload(
+      { ...doc, id: match.existingEventId },
+      { preserveCuratorialStatus: true }
+    );
+    await upsertEventWithEnrichment(normalizedIncoming, {
+      unset: flyerIaMongoUpsert(normalizedIncoming).$unset,
+    });
     throw new FlyerAlreadyRegisteredError(existingStatus, match.existingEventId);
   }
 
@@ -246,16 +258,21 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
     normalized.status = 'pending';
   }
   const upsert = flyerIaMongoUpsert(normalized);
-  await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
+  const savedResult = await upsertEventWithEnrichment(normalized, { unset: upsert.$unset });
   invalidatePublicEventsListCache();
-  const saved = await EventModel.findOne({ id: doc.id }).lean();
+  const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
   const savedRow = (saved || normalized) as Record<string, unknown>;
   if (publishMeta.autoPublished) {
     await upsertValidatedVenueLocationFromPublishedEvent(savedRow);
   }
+  const mergedExisting = savedResult.action !== 'insert';
   return {
     row: savedRow,
-    httpStatus: 201,
+    httpStatus: mergedExisting ? 200 : 201,
+    reusedPendingDuplicate: mergedExisting,
+    persistMessage: mergedExisting
+      ? 'Evento já existente na mesma data e cidade — dados mesclados sem duplicar o card.'
+      : undefined,
     autoPublished: publishMeta.autoPublished,
     pendingReason: publishMeta.pendingReason,
   };

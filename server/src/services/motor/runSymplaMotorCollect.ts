@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { persistSymplaEventsWithEnrichment } from './persistSymplaEventsWithEnrichment';
 import { upsertMotorSymplaEvents } from './upsertMotorSymplaEvents';
 import type { SymplaMotorNormalizedEvent } from './symplaMotorEventTypes';
 import { loadSymplaMotorPackage } from './symplaMotorEventTypes';
@@ -63,7 +64,7 @@ export async function runSymplaMotorCollect(
   const quarantined = crawl.quarantined ?? [];
   const hasMongoWork = crawl.events.length > 0 || quarantined.length > 0;
   const mongo = hasMongoWork
-    ? await motor.upsertSymplaEventsToMongo(crawl.events, { quarantined })
+    ? await persistSymplaEventsWithEnrichment({ motor, events: crawl.events, quarantined })
     : {
         upserted: 0,
         modified: 0,

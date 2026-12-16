@@ -1,4 +1,4 @@
-import { MongoClient, type Document } from 'mongodb';
+import { MongoClient, type Collection, type Document } from 'mongodb';
 import type { NormalizedSymplaEvent } from './types.js';
 import {
   EVENTS_CITY_SLUG_UPDATED_AT_INDEX,
@@ -101,16 +101,68 @@ export async function ensureSymplaEventsIndexes(client: MongoClient, dbName: str
   );
 }
 
-type SymplaMongoBulkOp = {
-  updateOne: {
-    filter: {
-      source: 'sympla';
-      $or: Array<{ externalId: string } | { external_id: string }>;
-    };
-    update: Document;
-    upsert: true;
-  };
+type PreparedIngestDoc = {
+  doc: Record<string, unknown>;
+  unset: Record<string, ''>;
 };
+
+type CentralIngestionModule = {
+  upsertEventWithEnrichment: (
+    payload: Record<string, unknown>,
+    options: {
+      store: unknown;
+      unset?: Record<string, ''>;
+    }
+  ) => Promise<{ action: 'insert' | 'merge' | 'merge_protected' }>;
+  createMongoCollectionEventStore: (collection: unknown) => unknown;
+};
+
+const CENTRAL_INGESTION_MODULE_URL = new URL(
+  '../../server/dist/services/events/eventIngestionService.js',
+  import.meta.url
+);
+
+async function loadCentralIngestion(): Promise<CentralIngestionModule> {
+  let loaded: Record<string, unknown>;
+  try {
+    loaded = (await import(CENTRAL_INGESTION_MODULE_URL.href)) as Record<string, unknown>;
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Serviço central de eventos indisponível (${CENTRAL_INGESTION_MODULE_URL.href}). Rode o build do server. ${detail}`
+    );
+  }
+  const mod = (
+    typeof loaded.upsertEventWithEnrichment === 'function' ? loaded : loaded.default
+  ) as CentralIngestionModule;
+  if (!mod?.upsertEventWithEnrichment || !mod.createMongoCollectionEventStore) {
+    throw new Error('eventIngestionService não exporta upsertEventWithEnrichment');
+  }
+  return mod;
+}
+
+async function persistPreparedEventsWithEnrichment(
+  collection: Collection<Document>,
+  prepared: PreparedIngestDoc[]
+): Promise<{ upserted: number; modified: number; matched: number }> {
+  const ingestion = await loadCentralIngestion();
+  const store = ingestion.createMongoCollectionEventStore(collection);
+  let upserted = 0;
+  let modified = 0;
+  let matched = 0;
+  for (const row of prepared) {
+    const saved = await ingestion.upsertEventWithEnrichment(row.doc, {
+      store,
+      unset: row.unset,
+    });
+    if (saved.action === 'insert') upserted += 1;
+    else {
+      matched += 1;
+      modified += 1;
+    }
+  }
+  return { upserted, modified, matched };
+}
 
 export async function upsertSymplaEventsToMongo(
   events: NormalizedSymplaEvent[],
@@ -137,65 +189,35 @@ export async function upsertSymplaEventsToMongo(
     let savedPendingLocation = 0;
     let savedFilteredOut = 0;
 
-    const bulkOps: SymplaMongoBulkOp[] = [];
+    const prepared: PreparedIngestDoc[] = [];
 
     for (const event of events) {
       const enriched = await enrichSymplaEventGeo(event);
       const doc = symplaEventToEventsCollectionDoc(enriched);
       if (doc.status === 'published') savedPublished += 1;
       else if (String(doc.status) === 'pending_location') savedPendingLocation += 1;
-      const insertOnly = {
-        id: doc.id,
-        createdAt: doc.createdAt,
-      };
-      const { id: _id, createdAt: _createdAt, ...setFields } = doc;
-      const mongoUpdate = symplaIngestMongoUpdate(setFields as Record<string, unknown>);
-      bulkOps.push({
-        updateOne: {
-          filter: {
-            source: 'sympla',
-            $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
-          },
-          update: {
-            $set: mongoUpdate.$set as Document,
-            $setOnInsert: insertOnly,
-            $unset: { ...mongoUpdate.$unset, filterReason: '' },
-          },
-          upsert: true,
-        },
+      const mongoUpdate = symplaIngestMongoUpdate(doc as unknown as Record<string, unknown>);
+      prepared.push({
+        doc: doc as unknown as Record<string, unknown>,
+        unset: { ...mongoUpdate.$unset, filterReason: '' },
       });
     }
 
     for (const { event, filterReason } of quarantined) {
       const doc = symplaEventToFilteredOutDoc(event, filterReason);
       savedFilteredOut += 1;
-      const insertOnly = {
-        id: doc.id,
-        createdAt: doc.createdAt,
-      };
-      const { id: _id, createdAt: _createdAt, ...setFields } = doc;
-      const mongoUpdate = symplaIngestMongoUpdate(setFields as Record<string, unknown>);
-      bulkOps.push({
-        updateOne: {
-          filter: {
-            source: 'sympla',
-            $or: [{ externalId: event.external_id }, { external_id: event.external_id }],
-          },
-          update: {
-            $set: mongoUpdate.$set as Document,
-            $setOnInsert: insertOnly,
-            $unset: { ...mongoUpdate.$unset, location: '', coordinates: '' },
-          },
-          upsert: true,
-        },
+      const mongoUpdate = symplaIngestMongoUpdate(doc as unknown as Record<string, unknown>);
+      prepared.push({
+        doc: doc as unknown as Record<string, unknown>,
+        unset: { ...mongoUpdate.$unset, location: '', coordinates: '' },
       });
     }
 
-    if (bulkOps.length > 0) {
-      const bulk = await col.bulkWrite(bulkOps, { ordered: false });
-      upserted = bulk.upsertedCount ?? 0;
-      modified = bulk.modifiedCount ?? 0;
-      matched = bulk.matchedCount ?? 0;
+    if (prepared.length > 0) {
+      const saved = await persistPreparedEventsWithEnrichment(col, prepared);
+      upserted = saved.upserted;
+      modified = saved.modified;
+      matched = saved.matched;
     }
 
     return { upserted, modified, matched, savedPublished, savedPendingLocation, savedFilteredOut };

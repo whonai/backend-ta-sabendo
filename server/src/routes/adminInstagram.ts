@@ -34,6 +34,7 @@ import { canRevertEventToPending } from '../services/eventRevertToPending';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { upsertValidatedVenueLocationFromPublishedEvent } from '../services/geo/flyerValidatedLocationService';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { upsertEventWithEnrichment } from '../services/events/eventIngestionService';
 import { purgeEventById } from '../services/ephemeralEventPurge';
 import { clearAllPendingEvents } from '../services/events/clearPendingEvents';
 import { buildAdminReviewQueueFilter } from '../services/events/adminReviewQueueFilter';
@@ -411,7 +412,12 @@ router.patch('/events/:id', async (req, res) => {
   }
 
   patch.updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate({ id: req.params.id }, patch, { upsert: true });
+  patch.manualOverride = true;
+  await upsertEventWithEnrichment(patch, {
+    bindToId: true,
+    authoritative: true,
+    manualOverride: true,
+  });
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   notifyOnPublishTransition(previousStatus, updated as Record<string, unknown>);
@@ -537,7 +543,7 @@ router.post('/events/:id/approve', async (req, res) => {
     });
   }
 
-  await EventModel.findOneAndUpdate({ id: req.params.id }, normalizedPublish);
+  await upsertEventWithEnrichment(normalizedPublish, { bindToId: true, authoritative: true });
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   if (updated) {
@@ -556,9 +562,9 @@ router.post('/events/:id/reject', async (req, res) => {
   if (!raw) return res.status(404).json({ message: 'Evento não encontrado' });
 
   const updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate(
-    { id: req.params.id },
-    { ...raw, status: 'rejected', updatedAt }
+  await upsertEventWithEnrichment(
+    { ...(raw as Record<string, unknown>), status: 'rejected', updatedAt },
+    { bindToId: true, authoritative: true }
   );
   invalidatePublicEventsListCache();
   res.json({ success: true, id: req.params.id, status: 'rejected' });
@@ -659,11 +665,14 @@ router.post('/events/:id/duplicate-dates', async (req, res) => {
       continue;
     }
 
-    await EventModel.findOneAndUpdate({ id }, normalized, { upsert: true });
+    const saved = await upsertEventWithEnrichment(normalized, {
+      manualOverride: normalized.manualOverride === true,
+    });
+    const stored = await EventModel.findOne({ id: saved.eventId }).lean();
     if (publishMode) {
       notifyOnPublishTransition(String(base.status || ''), normalized);
     }
-    created.push(toAdminPendingEventListItem(normalized));
+    created.push(toAdminPendingEventListItem((stored || normalized) as Record<string, unknown>));
   }
 
   invalidatePublicEventsListCache();
@@ -688,9 +697,9 @@ router.post('/events/:id/revert-to-pending', async (req, res) => {
   }
 
   const updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate(
-    { id: req.params.id },
-    { ...raw, status: 'pending', updatedAt }
+  await upsertEventWithEnrichment(
+    { ...(raw as Record<string, unknown>), status: 'pending', updatedAt },
+    { bindToId: true, authoritative: true }
   );
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();

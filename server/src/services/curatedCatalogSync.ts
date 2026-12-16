@@ -12,6 +12,7 @@ import { isEventPast } from '../utils/eventSchedule';
 import { isEphemeralEvent } from '../utils/ephemeralEvents';
 import { AppEvent } from '../types';
 import { realignAllEventEngagement } from './eventEngagement';
+import { upsertEventWithEnrichment } from './events/eventIngestionService';
 
 /**
  * Regrava no Mongo apenas o catálogo curado (ids fixos do seed),
@@ -26,7 +27,11 @@ export async function syncCuratedCatalog(now = new Date()): Promise<void> {
       doc.status = 'closed';
       doc.currentAttendees = 0;
     }
-    await EventModel.updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
+    const payload = doc as unknown as Record<string, unknown>;
+    await upsertEventWithEnrichment(
+      { ...payload, source: payload.source || 'curated' },
+      { bindToId: true, authoritative: true }
+    );
   }
 
   const reports = buildSeedUrbanReports(now);

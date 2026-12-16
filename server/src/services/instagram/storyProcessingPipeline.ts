@@ -1,7 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import EventModel from '../../models/event';
 import VenueModel from '../../models/venue';
 import { EventExtractorService } from '../eventExtractor/EventExtractorService';
 import { decideFlyerExtractionMode } from '../eventExtractor/flyerExtractionMode';
@@ -13,7 +12,6 @@ import {
 import { formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import { OcrService } from '../../instagram/types';
 import { StoriesService } from './StoriesService';
-import { findLikelyDuplicateEvent } from './eventDuplicateDetection';
 import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
 import { withRetry } from '../../utils/retry';
 import { StoryProcessOutcome } from './collectionCycleTypes';
@@ -31,6 +29,7 @@ import {
   resolveInstagramCitySlug,
   storeOcrTextForReview,
 } from '../events/instagramEventsCollectionDoc';
+import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import { resolveInstagramIngestGeo } from '../geo/instagramIngestGeo';
 import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
 import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
@@ -185,22 +184,6 @@ export class StoryProcessingPipeline {
 
     const title = sanitizeEventTitle(input.title || 'Evento (revisar)');
 
-    const dup = await findLikelyDuplicateEvent({
-      venueId: story.venueId,
-      title,
-      date: input.date,
-      startTime: input.startTime,
-      venueName: input.venueName,
-      neighborhood: input.neighborhood,
-      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
-    });
-
-    if (dup.isLikelyDuplicate && dup.existingEventId) {
-      // eslint-disable-next-line no-console
-      console.log(`[Events] Duplicate skipped — existing ${dup.existingEventId} (${title})`);
-      return { kind: 'duplicate', eventId: dup.existingEventId };
-    }
-
     const nowIso = new Date().toISOString();
     const eventId = uuidv4();
     const dateYmd = isValidYmd(input.date) ? input.date : '';
@@ -260,13 +243,10 @@ export class StoryProcessingPipeline {
 
     Object.assign(doc, instagramEventProvenanceFields(story));
 
-    const { $set, $unset } = instagramIngestMongoUpdate(doc);
-    await EventModel.findOneAndUpdate(
-      { id: eventId },
-      { $set, $unset },
-      { upsert: true }
-    );
-    return { kind: 'created', eventId };
+    const { $unset } = instagramIngestMongoUpdate(doc);
+    const saved = await upsertEventWithEnrichment(doc, { unset: $unset });
+    if (saved.action === 'insert') return { kind: 'created', eventId: saved.eventId };
+    return { kind: 'duplicate', eventId: saved.eventId };
   }
 
   private async runAgendaMultiExtraction(

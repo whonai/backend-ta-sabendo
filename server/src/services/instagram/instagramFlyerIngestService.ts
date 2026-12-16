@@ -17,6 +17,7 @@ import EventModel from '../../models/event';
 import { flyerIaMongoUpsert } from '../events/flyerIaEventsCollectionDoc';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
+import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
@@ -104,7 +105,11 @@ async function applyInstagramProvenance(
       };
       const normalized = normalizeEventPayload(merged, { preserveCuratorialStatus: true });
       const upsert = flyerIaMongoUpsert(normalized);
-      await EventModel.findOneAndUpdate({ id }, upsert);
+      await upsertEventWithEnrichment(normalized, {
+        unset: upsert.$unset,
+        bindToId: true,
+        authoritative: true,
+      });
     })
   );
   invalidatePublicEventsListCache();

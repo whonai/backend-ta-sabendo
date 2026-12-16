@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import InstagramStoryModel from '../../models/instagramStory';
 import { formatYmdInBahia } from '../../utils/eventSchedule';
 import { canRevertEventToPending } from '../eventRevertToPending';
@@ -136,12 +137,16 @@ export async function revertInstagramSourceEventsToPendingForDay(
   const revertedIds: string[] = [];
 
   for (const item of toRevert) {
-    const res = await EventModel.findOneAndUpdate(
-      { id: item.id, status: { $in: ['rejected', 'published'] } },
-      { status: 'pending', updatedAt },
-      { new: true }
-    ).lean();
-    if (res) revertedIds.push(item.id);
+    const existing = await EventModel.findOne({
+      id: item.id,
+      status: { $in: ['rejected', 'published'] },
+    }).lean();
+    if (!existing) continue;
+    await upsertEventWithEnrichment(
+      { ...(existing as Record<string, unknown>), status: 'pending', updatedAt },
+      { bindToId: true, authoritative: true }
+    );
+    revertedIds.push(item.id);
   }
 
   return { revertedIds, skipped: toRevert.length - revertedIds.length };

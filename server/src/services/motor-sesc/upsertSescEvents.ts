@@ -1,4 +1,8 @@
-import { MongoClient, MongoBulkWriteError, type Document } from 'mongodb';
+import { MongoClient } from 'mongodb';
+import {
+  createMongoCollectionEventStore,
+  upsertEventWithEnrichment,
+} from '../events/eventIngestionService';
 import { legacyUnsetForSesc } from './legacyUnsetForSesc';
 
 const EVENTS_SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
@@ -38,14 +42,6 @@ async function ensureSescEventsIdempotencyIndex(client: MongoClient, dbName: str
   );
 }
 
-type SescBulkUpdate = {
-  updateOne: {
-    filter: { source: 'sesc'; externalId: string };
-    update: Document;
-    upsert: true;
-  };
-};
-
 export async function upsertSescEventsToMongo(
   docs: Record<string, unknown>[],
   options?: { mongoUri?: string }
@@ -78,53 +74,21 @@ export async function upsertSescEventsToMongo(
 
     skipped = docs.length - prepared.length;
 
-    const unsetLegacy = legacyUnsetForSesc();
-    const ops: SescBulkUpdate[] = [];
+    const store = createMongoCollectionEventStore(
+      col as unknown as Parameters<typeof createMongoCollectionEventStore>[0]
+    );
+    const unsetLegacy = { ...legacyUnsetForSesc(), filterReason: '' as const, vibeTags: '' as const };
 
-    for (const { doc, externalId } of prepared) {
+    for (const { doc } of prepared) {
       const status = String(doc.status || '');
       if (status === 'published') savedPublished += 1;
       else if (status === 'pending_location') savedPendingLocation += 1;
 
-      const insertOnly = {
-        id: doc.id,
-        createdAt: doc.createdAt,
-      };
-      const { id: _id, createdAt: _createdAt, ...setFields } = doc;
-      const unsetForDoc = { ...unsetLegacy, filterReason: '', vibeTags: '' };
-      for (const key of Object.keys(setFields)) {
-        if (key in unsetForDoc) {
-          delete unsetForDoc[key as keyof typeof unsetForDoc];
-        }
-      }
-
-      ops.push({
-        updateOne: {
-          filter: { source: 'sesc', externalId },
-          update: {
-            $set: setFields as Document,
-            $setOnInsert: insertOnly,
-            $unset: unsetForDoc,
-          },
-          upsert: true,
-        },
-      });
-    }
-
-    if (ops.length > 0) {
-      try {
-        const bulk = await col.bulkWrite(ops, { ordered: false });
-        upserted = bulk.upsertedCount ?? 0;
-        modified = bulk.modifiedCount ?? 0;
-        matched = bulk.matchedCount ?? 0;
-      } catch (err: unknown) {
-        if (err instanceof MongoBulkWriteError && err.result) {
-          upserted = err.result.upsertedCount ?? 0;
-          modified = err.result.modifiedCount ?? 0;
-          matched = err.result.matchedCount ?? 0;
-        } else {
-          throw err;
-        }
+      const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
+      if (result.action === 'insert') upserted += 1;
+      else {
+        matched += 1;
+        modified += 1;
       }
     }
 

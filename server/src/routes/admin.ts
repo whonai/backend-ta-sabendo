@@ -21,6 +21,7 @@ import {
   validateCityBroadcastMessage,
 } from '../services/cityBroadcastService';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { upsertEventWithEnrichment } from '../services/events/eventIngestionService';
 
 const router = Router();
 
@@ -50,7 +51,10 @@ router.patch('/events/:id/approve', async (req, res) => {
   const ev = toAppEvent(raw as Record<string, unknown>);
   ev.status = 'confirmed';
   ev.updatedAt = new Date().toISOString();
-  await EventModel.findOneAndUpdate({ id: ev.id }, ev, { upsert: true });
+  await upsertEventWithEnrichment(
+    { ...(raw as Record<string, unknown>), status: 'confirmed', updatedAt: ev.updatedAt },
+    { bindToId: true, authoritative: true }
+  );
   invalidatePublicEventsListCache();
   res.json(ev);
 });

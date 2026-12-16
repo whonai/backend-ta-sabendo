@@ -22,6 +22,7 @@ import {
   purgeOrphanEventParticipations,
 } from './services/ephemeralEventPurge';
 import { realignAllEventEngagement } from './services/eventEngagement';
+import { upsertEventWithEnrichment } from './services/events/eventIngestionService';
 
 dotenv.config();
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
@@ -129,7 +130,13 @@ async function reseedAll(): Promise<void> {
     VenueModel.deleteMany({ id: { $in: curatedVenueIds } }),
     ModerationFlagModel.deleteMany({}),
   ]);
-  await EventModel.insertMany(buildSeedEvents(new Date()));
+  for (const event of buildSeedEvents(new Date())) {
+    const doc = event as unknown as Record<string, unknown>;
+    await upsertEventWithEnrichment(
+      { ...doc, source: doc.source || 'curated' },
+      { bindToId: true, authoritative: true }
+    );
+  }
   await UrbanReportModel.insertMany(buildSeedUrbanReports(new Date()));
   await StreetModel.insertMany(seedStreets);
   await VenueModel.insertMany(seedVenues.map(v => ({ ...v, source: 'curated' })));

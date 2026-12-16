@@ -10,6 +10,7 @@ import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
+import { upsertEventWithEnrichment } from '../services/events/eventIngestionService';
 import { notifyOnPublishTransition } from '../services/eventPublish';
 import type { GeoPrecision } from '../services/geo/ingestGeoValidation';
 
@@ -288,9 +289,9 @@ router.post('/events/publish-map', async (req, res) => {
       });
     }
 
-    await EventModel.findOneAndUpdate({ id }, normalized, { upsert: true });
+    const savedResult = await upsertEventWithEnrichment(normalized, { manualOverride: true });
     invalidatePublicEventsListCache();
-    const saved = await EventModel.findOne({ id }).lean();
+    const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
     notifyOnPublishTransition(undefined, saved as Record<string, unknown>);
 
     res.status(201).json({

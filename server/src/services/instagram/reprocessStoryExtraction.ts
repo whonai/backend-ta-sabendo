@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import InstagramStoryModel from '../../models/instagramStory';
 import { createEventExtractorService } from '../eventExtractor/EventExtractorService';
 import { createGeminiVisionOcrService } from '../vision/GeminiVisionOcrService';
@@ -34,12 +35,14 @@ function rowToPipelineInput(row: Record<string, unknown>): StoryPipelineInput {
 async function rejectLinkedPendingEvents(linkedEventIds: string[]): Promise<string[]> {
   const rejected: string[] = [];
   for (const id of [...new Set(linkedEventIds)].filter(Boolean)) {
-    const res = await EventModel.findOneAndUpdate(
-      { id, status: 'pending' },
-      { status: 'rejected', updatedAt: new Date().toISOString() },
-      { new: true }
-    ).lean();
-    if (res) rejected.push(id);
+    const updatedAt = new Date().toISOString();
+    const existing = await EventModel.findOne({ id, status: 'pending' }).lean();
+    if (!existing) continue;
+    await upsertEventWithEnrichment(
+      { ...(existing as Record<string, unknown>), status: 'rejected', updatedAt },
+      { bindToId: true, authoritative: true }
+    );
+    rejected.push(id);
   }
   return rejected;
 }

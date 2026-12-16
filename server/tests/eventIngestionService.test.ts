@@ -1,0 +1,204 @@
+import { describe, expect, it } from '@jest/globals';
+import {
+  TITLE_SIMILARITY_MATCH_MIN,
+  normalizeTitleForDedup,
+  titleSimilarity,
+} from '../src/services/events/eventIngestionMerge';
+import {
+  createMongoCollectionEventStore,
+  upsertEventWithEnrichment,
+  type EventIngestionStore,
+} from '../src/services/events/eventIngestionService';
+
+function memoryStore(seed: Record<string, unknown>[] = []): EventIngestionStore & {
+  rows: Record<string, unknown>[];
+} {
+  const rows = seed.map((row) => ({ ...row }));
+  return {
+    rows,
+    async findCandidates(filter) {
+      return rows.filter((row) => matchesFilter(row, filter));
+    },
+    async write(id, doc) {
+      const index = rows.findIndex((row) => String(row.id) === id);
+      if (index >= 0) rows[index] = { ...doc, id };
+      else rows.push({ ...doc, id });
+    },
+  };
+}
+
+const INSTAGRAM_DESCRIPTION =
+  'Line-up: Liniker e banda. Abertura com DJ local. Set completo da turnê Bye Bye Caju, com convidados e bis. Chegue cedo.';
+
+function instagramPayload(): Record<string, unknown> {
+  return {
+    id: 'ig-liniker',
+    source: 'instagram',
+    externalId: 'ABC123',
+    title: 'Liniker Bye Bye Caju',
+    description: INSTAGRAM_DESCRIPTION,
+    date: '2026-12-18',
+    startTime: '20:00',
+    startDate: new Date('2026-12-18T23:00:00.000Z'),
+    citySlug: 'salvador-ba',
+    venueName: 'Arena Fonte Nova',
+    externalLink: 'https://instagram.com/p/ABC123',
+    status: 'pending',
+    price: 'Gratuito',
+    isFree: true,
+    coordinates: { lat: -12.98, lng: -38.5 },
+    geoPrecision: 'approximate',
+  };
+}
+
+function symplaPayload(): Record<string, unknown> {
+  return {
+    id: 'sympla-99',
+    source: 'sympla',
+    externalId: '99',
+    title: 'Show da Liniker: Bye Bye Caju — Edição Especial',
+    description: 'Ingressos à venda.',
+    date: '2026-12-18',
+    startTime: '21:00',
+    startDate: new Date('2026-12-19T00:00:00.000Z'),
+    citySlug: 'salvador-ba',
+    venueName: 'Arena Fonte Nova',
+    externalLink: 'https://www.sympla.com.br/evento/liniker',
+    price: 'R$ 120',
+    isFree: false,
+    status: 'published',
+    coordinates: { lat: -12.9789, lng: -38.5044 },
+    geoPrecision: 'exact',
+  };
+}
+
+describe('upsertEventWithEnrichment', () => {
+  it('casa título do Instagram com o da bilheteria acima de 75%', () => {
+    const left = normalizeTitleForDedup(String(instagramPayload().title));
+    const right = normalizeTitleForDedup(String(symplaPayload().title));
+    expect(titleSimilarity(left, right)).toBeGreaterThanOrEqual(TITLE_SIMILARITY_MATCH_MIN);
+  });
+
+  it('mescla Instagram e Sympla num único evento', async () => {
+    const store = memoryStore();
+
+    const first = await upsertEventWithEnrichment(instagramPayload(), { store });
+    expect(first.action).toBe('insert');
+
+    const second = await upsertEventWithEnrichment(symplaPayload(), { store });
+    expect(second.action).toBe('merge');
+    expect(second.matchedBy).toBe('title');
+    expect(store.rows).toHaveLength(1);
+
+    const saved = store.rows[0]!;
+    expect(saved.id).toBe('ig-liniker');
+    expect(saved.description).toBe(INSTAGRAM_DESCRIPTION);
+    expect(saved.startTime).toBe('21:00');
+    expect(saved.externalLink).toBe('https://www.sympla.com.br/evento/liniker');
+    expect(saved.price).toBe('R$ 120');
+    expect(saved.sources).toEqual(expect.arrayContaining(['instagram', 'sympla']));
+    expect(saved.geoPrecision).toBe('exact');
+    expect(second.eventId).toBe('ig-liniker');
+    expect(second.sources).toEqual(expect.arrayContaining(['instagram', 'sympla']));
+  });
+
+  it('não apaga link oficial com URL vazia e respeita edição manual', async () => {
+    const store = memoryStore();
+    await upsertEventWithEnrichment(symplaPayload(), { store });
+    await upsertEventWithEnrichment(
+      {
+        ...symplaPayload(),
+        title: 'Liniker Bye Bye Caju',
+        description: 'Texto revisado pelo admin com horário de abertura e setores.',
+      },
+      { store, bindToId: true, authoritative: true, manualOverride: true }
+    );
+
+    const instagramRetry = await upsertEventWithEnrichment(
+      {
+        ...instagramPayload(),
+        id: 'ig-outro',
+        externalId: 'OUTRO',
+        title: 'Liniker Bye Bye Caju',
+        externalLink: '',
+        startTime: '18:00',
+      },
+      { store }
+    );
+
+    expect(instagramRetry.action).toBe('merge_protected');
+    expect(store.rows).toHaveLength(1);
+    const saved = store.rows[0]!;
+    expect(saved.title).toBe('Liniker Bye Bye Caju');
+    expect(saved.externalLink).toBe('https://www.sympla.com.br/evento/liniker');
+    expect(saved.startTime).toBe('21:00');
+    expect(saved.manualOverride).toBe(true);
+    expect(String(saved.description)).toContain('Texto revisado pelo admin');
+  });
+});
+
+describe('createMongoCollectionEventStore', () => {
+  it('expõe a coleção Mongo no mesmo contrato do serviço', () => {
+    const docs: Record<string, unknown>[] = [];
+    const store = createMongoCollectionEventStore({
+      find() {
+        return { limit: () => ({ toArray: async () => docs }) };
+      },
+      async updateOne(filter, update) {
+        const id = String((filter as { id?: string }).id || '');
+        const doc = (update as { $set: Record<string, unknown> }).$set;
+        docs.push({ ...doc, id });
+      },
+    });
+    expect(store.write).toEqual(expect.any(Function));
+    expect(store.findCandidates).toEqual(expect.any(Function));
+  });
+});
+
+function matchesFilter(row: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+  if (filter.$or && Array.isArray(filter.$or)) {
+    const { $or, ...rest } = filter;
+    if (!matchesFlat(row, rest)) return false;
+    return ($or as Record<string, unknown>[]).some((clause) => matchesFilter(row, clause));
+  }
+  return matchesFlat(row, filter);
+}
+
+function matchesFlat(row: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+  for (const [key, expected] of Object.entries(filter)) {
+    if (key === '$or') continue;
+    if (key === 'status' && expected && typeof expected === 'object' && '$nin' in (expected as object)) {
+      const blocked = (expected as { $nin: string[] }).$nin;
+      if (blocked.includes(String(row.status || ''))) return false;
+      continue;
+    }
+    if (key === 'linkedSources' && expected && typeof expected === 'object' && '$elemMatch' in (expected as object)) {
+      const match = (expected as { $elemMatch: { source: string; externalId: string } }).$elemMatch;
+      const links = Array.isArray(row.linkedSources) ? row.linkedSources : [];
+      const hit = links.some(
+        (link) =>
+          link &&
+          typeof link === 'object' &&
+          (link as { source?: string }).source === match.source &&
+          (link as { externalId?: string }).externalId === match.externalId
+      );
+      if (!hit) return false;
+      continue;
+    }
+    if (key === 'startDate' && expected && typeof expected === 'object') {
+      const range = expected as { $gte?: Date; $lt?: Date };
+      const value = row.startDate instanceof Date ? row.startDate : new Date(String(row.startDate || ''));
+      if (Number.isNaN(value.getTime())) return false;
+      if (range.$gte && value < range.$gte) return false;
+      if (range.$lt && value >= range.$lt) return false;
+      continue;
+    }
+    if (key === 'externalLink' && expected && typeof expected === 'object' && '$in' in (expected as object)) {
+      const urls = (expected as { $in: string[] }).$in;
+      if (!urls.includes(String(row.externalLink || ''))) return false;
+      continue;
+    }
+    if (row[key] !== expected) return false;
+  }
+  return true;
+}

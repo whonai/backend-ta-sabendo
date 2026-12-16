@@ -65,13 +65,20 @@ export async function findRecentlyUpdatedSymplaExternalIds(
     const rows = await col
       .find(
         {
-          source: 'sympla',
           $and: [
-            { $or: [{ externalId: { $in: unique } }, { external_id: { $in: unique } }] },
+            {
+              $or: [
+                { source: 'sympla', externalId: { $in: unique } },
+                { source: 'sympla', external_id: { $in: unique } },
+                {
+                  linkedSources: { $elemMatch: { source: 'sympla', externalId: { $in: unique } } },
+                },
+              ],
+            },
             { $or: [{ updatedAt: { $gte: cutoffDate } }, { updatedAt: { $gte: cutoffIso } }] },
           ],
         },
-        { projection: { externalId: 1, external_id: 1, updatedAt: 1 } }
+        { projection: { externalId: 1, external_id: 1, source: 1, linkedSources: 1, updatedAt: 1 } }
       )
       .toArray();
 
@@ -79,13 +86,22 @@ export async function findRecentlyUpdatedSymplaExternalIds(
     for (const row of rows) {
       const ms = symplaEventUpdatedAtMs(row.updatedAt);
       if (ms == null || ms < cutoff) continue;
-      const id =
-        typeof row.externalId === 'string'
-          ? row.externalId
-          : typeof row.external_id === 'string'
-            ? row.external_id
-            : '';
-      if (id) fresh.add(id);
+      if (row.source === 'sympla') {
+        const id =
+          typeof row.externalId === 'string'
+            ? row.externalId
+            : typeof row.external_id === 'string'
+              ? row.external_id
+              : '';
+        if (id) fresh.add(id);
+      }
+      const links = Array.isArray(row.linkedSources) ? row.linkedSources : [];
+      for (const link of links) {
+        if (!link || typeof link !== 'object') continue;
+        const source = String((link as { source?: string }).source || '');
+        const externalId = String((link as { externalId?: string }).externalId || '');
+        if (source === 'sympla' && externalId) fresh.add(externalId);
+      }
     }
     return fresh;
   } catch (err: unknown) {

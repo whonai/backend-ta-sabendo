@@ -20,6 +20,7 @@ import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
 import VenueModel from '../models/venue';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
+import { upsertEventWithEnrichment } from '../services/events/eventIngestionService';
 import {
   buildPublicEventsListCacheKey,
   getPublicEventsListCache,
@@ -69,9 +70,11 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
   }
   Object.assign(normalized, doc);
   const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>);
-  await EventModel.findOneAndUpdate({ id: normalized.id }, persisted, { upsert: true, new: true });
+  if (!persisted.source) persisted.source = 'user';
+  const saved = await upsertEventWithEnrichment(persisted);
   invalidatePublicEventsListCache();
-  return toAppEvent(persisted) as AppEvent;
+  const stored = await EventModel.findOne({ id: saved.eventId }).lean();
+  return toAppEvent((stored || persisted) as Record<string, unknown>) as AppEvent;
 }
 
 router.get('/my-confirmed-history', requireAuth, async (req, res) => {
@@ -262,12 +265,13 @@ router.post('/submit-for-review', async (req, res) => {
     const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
     normalized.status = 'pending';
     const upsert = flyerIaMongoUpsert(normalized);
-    await EventModel.findOneAndUpdate({ id: doc.id }, upsert, { upsert: true });
+    const saved = await upsertEventWithEnrichment(normalized, { unset: upsert.$unset });
+    const savedId = saved.eventId;
     invalidatePublicEventsListCache();
 
     res.status(201).json({
       success: true,
-      id: String(doc.id),
+      id: savedId,
       status: 'pending',
       message: 'Recebemos seu evento! Nossa equipe revisa antes de publicar no mapa.',
     });
