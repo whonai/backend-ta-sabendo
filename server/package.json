@@ -25,6 +25,7 @@
     "collect:sympla": "tsx src/scripts/runSymplaMotorCollect.ts",
     "collect:football": "tsx src/scripts/runApiFootballCollect.ts",
     "collect:sesc": "tsx src/scripts/runSescCollect.ts",
+    "collect:arena-fontenova": "tsx src/scripts/runArenaFontenovaCollect.ts",
     "migrate:sympla-pending-location": "tsx src/scripts/republishSymplaPendingLocation.ts",
     "migrate:invalid-event-geo": "ts-node --transpile-only src/scripts/reprocessInvalidEventGeo.ts",
     "migrate:normalize-events": "tsx src/scripts/migrateNormalizeEventPayload.ts",

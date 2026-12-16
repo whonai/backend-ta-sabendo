@@ -1,0 +1,49 @@
+name: Scrape Arena Fonte Nova → Mongo
+
+on:
+  schedule:
+    # Quarta e sexta — 12:00 e 19:00 BRT (15:00 e 22:00 UTC)
+    - cron: '0 15 * * 3,5'
+    - cron: '0 22 * * 3,5'
+  workflow_dispatch:
+
+concurrency:
+  group: scrape-arena-fontenova-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta Arena Fonte Nova e upsert no Mongo
+        working-directory: server
+        env:
+          NODE_ENV: production
+        run: npm run collect:arena-fontenova
