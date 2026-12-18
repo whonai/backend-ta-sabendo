@@ -14,7 +14,7 @@ export const EVENT_INGEST_CANDIDATE_QUERY_LIMIT = 500;
 export const EVENT_INGEST_LOG_PREFIX = '[event-ingest]';
 
 /** Fontes oficiais / bilheteria que podem substituir link e horário de Instagram. */
-export const OFFICIAL_TICKET_SOURCES = ['sympla', 'sesc', 'arena_fonte_nova'] as const;
+export const OFFICIAL_TICKET_SOURCES = ['sympla', 'sesc', 'arena_fonte_nova', 'ticketmaker'] as const;
 
 export const OFFICIAL_TICKET_SOURCE_RANK = 80;
 
@@ -32,6 +32,7 @@ export const EVENT_SOURCE_RELIABILITY_RANK: Record<string, number> = {
   arena_fonte_nova: OFFICIAL_TICKET_SOURCE_RANK,
   sesc: OFFICIAL_TICKET_SOURCE_RANK,
   sympla: OFFICIAL_TICKET_SOURCE_RANK,
+  ticketmaker: OFFICIAL_TICKET_SOURCE_RANK,
   api_football: OFFICIAL_TICKET_SOURCE_RANK,
   organizer: 70,
   user: 65,

@@ -1,0 +1,51 @@
+name: Scrape TicketMaker → Mongo
+
+on:
+  schedule:
+    # Terça, quinta e domingo — 11:30 e 18:30 BRT (14:30 e 21:30 UTC)
+    - cron: '30 14 * * 0,2,4'
+    - cron: '30 21 * * 0,2,4'
+  workflow_dispatch:
+
+concurrency:
+  group: scrape-ticketmaker-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      TICKETMAKER_MAX_DURATION_MS: 780000
+      TICKETMAKER_CONCURRENCY: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta TicketMaker e upsert no Mongo
+        working-directory: server
+        env:
+          NODE_ENV: production
+        run: npm run collect:ticketmaker
