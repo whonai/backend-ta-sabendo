@@ -34,7 +34,8 @@
     "indexes:ensure": "ts-node --transpile-only src/scripts/ensurePerformanceIndexes.ts",
     "test": "jest -c jest.config.cjs",
     "test:watch": "jest -c jest.config.cjs --watch",
-    "test:atlas": "ts-node --transpile-only scripts/testAtlasMongo.ts"
+    "test:atlas": "ts-node --transpile-only scripts/testAtlasMongo.ts",
+    "diagnose:events": "ts-node --transpile-only src/scripts/diagnoseEventsByTitle.ts"
   },
   "dependencies": {
     "@ta-rolando/motor-sympla": "file:../motor-sympla",

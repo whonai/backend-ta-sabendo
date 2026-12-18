@@ -325,11 +325,18 @@ export function matchExistingEvent(
 
   const incomingMinutes = clockMinutes(incoming);
   if (incomingMinutes == null) return null;
+  const incomingTitleForVenue = incomingTitle;
   for (const row of pool) {
     const otherMinutes = clockMinutes(row);
     if (otherMinutes == null) continue;
     if (Math.abs(otherMinutes - incomingMinutes) > VENUE_TIME_MATCH_WINDOW_MINUTES) continue;
-    if (isSameVenue(incoming, row)) return { doc: row, reason: 'venue_time' };
+    if (!isSameVenue(incoming, row)) continue;
+    const otherTitle = normalizeTitleForDedup(String(row.title || ''));
+    if (incomingTitleForVenue && otherTitle) {
+      const score = titleSimilarity(incomingTitleForVenue, otherTitle);
+      if (score < TITLE_SIMILARITY_MATCH_MIN) continue;
+    }
+    return { doc: row, reason: 'venue_time' };
   }
   return null;
 }

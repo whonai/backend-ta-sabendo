@@ -289,7 +289,10 @@ router.post('/events/publish-map', async (req, res) => {
       });
     }
 
-    const savedResult = await upsertEventWithEnrichment(normalized, { manualOverride: true });
+    const savedResult = await upsertEventWithEnrichment(normalized, {
+      manualOverride: true,
+      skipFuzzyDedup: true,
+    });
     invalidatePublicEventsListCache();
     const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
     notifyOnPublishTransition(undefined, saved as Record<string, unknown>);

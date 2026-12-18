@@ -34,6 +34,8 @@ export type UpsertEventWithEnrichmentOptions = {
   manualOverride?: boolean;
   /** Só casa por id ou source+externalId (quarentena / filtered_out). */
   identityOnly?: boolean;
+  /** Publicação curada: não mescla por título/local/horário de outro documento. */
+  skipFuzzyDedup?: boolean;
 };
 
 export type EventIngestionStore = {
@@ -94,7 +96,7 @@ export async function upsertEventWithEnrichment(
 
   const candidates = await loadCandidates(store, incoming, {
     bindToId: options.bindToId,
-    identityOnly,
+    identityOnly: identityOnly || options.skipFuzzyDedup === true,
   });
   const match = matchExistingEvent(incoming, candidates, {
     bindToId: options.bindToId,

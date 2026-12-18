@@ -135,6 +135,40 @@ describe('upsertEventWithEnrichment', () => {
     expect(saved.manualOverride).toBe(true);
     expect(String(saved.description)).toContain('Texto revisado pelo admin');
   });
+
+  it('não mescla só por local+horário quando o título é claramente outro evento', async () => {
+    const store = memoryStore([
+      {
+        id: 'ig-pelourinho',
+        source: 'instagram',
+        externalId: 'slot-a',
+        title: '29º Movimento Você e a Paz',
+        date: '2026-12-19',
+        startTime: '17:00',
+        citySlug: 'salvador-ba',
+        venueName: 'Largo da Tieta',
+        status: 'published',
+      },
+    ]);
+
+    const curated = await upsertEventWithEnrichment(
+      {
+        id: 'curator-preciosa',
+        source: 'curator_map',
+        title: 'Festa PRECIOSA - edição Verão',
+        date: '2026-12-19',
+        startTime: '17:00',
+        citySlug: 'salvador-ba',
+        venueName: 'Largo da Tieta - Pelourinho',
+        status: 'published',
+      },
+      { store, manualOverride: true, skipFuzzyDedup: true }
+    );
+
+    expect(curated.action).toBe('insert');
+    expect(store.rows).toHaveLength(2);
+    expect(store.rows.map((row) => row.id).sort()).toEqual(['curator-preciosa', 'ig-pelourinho']);
+  });
 });
 
 describe('createMongoCollectionEventStore', () => {
