@@ -18,7 +18,7 @@ export const EVENT_PUBLISH_REQUIRED_FIELD_KEYS = [
 
 export type EventPublishRequiredFieldKey = (typeof EVENT_PUBLISH_REQUIRED_FIELD_KEYS)[number];
 
-const FIELD_LABELS: Record<EventPublishRequiredFieldKey, string> = {
+export const EVENT_PUBLISH_FIELD_LABELS: Record<EventPublishRequiredFieldKey, string> = {
   title: 'Título',
   date: 'Data',
   startTime: 'Horário de início',
@@ -95,7 +95,7 @@ export function formatMissingEventPublishMessage(
   fields: EventPublishRequiredFieldKey[]
 ): string {
   if (fields.length === 0) return '';
-  const labels = fields.map((key) => FIELD_LABELS[key] ?? key);
+  const labels = fields.map((key) => EVENT_PUBLISH_FIELD_LABELS[key] ?? key);
   return `Preencha os campos obrigatórios: ${labels.join(', ')}.`;
 }
 
