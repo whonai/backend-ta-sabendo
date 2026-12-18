@@ -6,6 +6,7 @@ import eventsRouter from './routes/events';
 import urbanReportsRouter from './routes/urbanReports';
 import streetsRouter from './routes/streets';
 import pulseRouter, { pulseHandler } from './routes/pulse';
+import { pingHandler } from './routes/ping';
 import venuesRouter from './routes/venues';
 import authRouter from './routes/auth';
 import pushRouter from './routes/push';
@@ -79,6 +80,9 @@ app.post('/api/admin/venues/:id/discover-instagram', requireAdmin, async (req, r
 
 app.use('/api/admin', adminRouter);
 app.use('/api/debug', debugRouter);
+
+/** Keep-alive + validação Mongo — público, leve (monitoramento externo). */
+app.get('/ping', pingHandler);
 
 app.get('/api/health', (_req, res) => {
   const mongoReady = mongoose.connection.readyState === 1;
