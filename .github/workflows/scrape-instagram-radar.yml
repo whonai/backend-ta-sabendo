@@ -40,6 +40,7 @@ jobs:
       INSTAGRAM_RADAR_PIPELINE_CONCURRENCY: '4'
       APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC: '90'
       INSTAGRAM_DELETE_MEDIA_AFTER_OCR: 'true'
+      RADAR_AUTO_REJECT_LOW_CONFIDENCE: 'true'
       INSTAGRAM_TEST_HANDLES: ${{ github.event.inputs.test_handles }}
       INSTAGRAM_RADAR_OVERRIDE_URLS: ${{ github.event.inputs.instagram_urls }}
 
