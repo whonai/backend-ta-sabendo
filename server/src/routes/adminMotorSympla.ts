@@ -1,10 +1,23 @@
 import { Router } from 'express';
 import { dispatchSymplaGithubWorkflow } from '../services/motor/dispatchSymplaGithubWorkflow';
 import { runSymplaMotorCollect } from '../services/motor/runSymplaMotorCollect';
+import { evaluateArenaFontenovaCronScheduleStatus } from '../services/motor-arena-fontenova/arenaFontenovaScraperRunReport';
 import { evaluateFootballCronScheduleStatus } from '../services/motor-football/footballScraperRunReport';
+import { evaluateInstagramRadarCronScheduleStatus } from '../services/instagram/instagramRadarScraperRunReport';
+import { evaluateSescCronScheduleStatus } from '../services/motor-sesc/sescScraperRunReport';
 import { evaluateSymplaCronScheduleStatus } from '../services/motor/symplaScraperRunReport';
+import { evaluateTicketmakerCronScheduleStatus } from '../services/motor-ticketmaker/ticketmakerScraperRunReport';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
+
+const SCRAPER_RUN_SOURCES = [
+  'sympla',
+  'api_football',
+  'sesc',
+  'ticketmaker',
+  'arena_fontenova',
+  'instagram_radar',
+] as const;
 
 const router = Router();
 
@@ -77,8 +90,12 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
     return res.json({
       items: [],
       count: 0,
-      cronSchedule: { stale: false, lastCronFinishedAt: null },
-      footballCronSchedule: { stale: false, lastCronFinishedAt: null },
+      cronSchedule: evaluateSymplaCronScheduleStatus(null),
+      footballCronSchedule: evaluateFootballCronScheduleStatus(null),
+      sescCronSchedule: evaluateSescCronScheduleStatus(null),
+      ticketmakerCronSchedule: evaluateTicketmakerCronScheduleStatus(null),
+      arenaFontenovaCronSchedule: evaluateArenaFontenovaCronScheduleStatus(null),
+      instagramRadarCronSchedule: evaluateInstagramRadarCronScheduleStatus(null),
     });
   }
 
@@ -108,20 +125,31 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       return null;
     }
 
-    const [rows, lastSymplaCron, lastFootballCron] = await Promise.all([
+    const lastCronProjection = {
+      sort: { finishedAt: -1 as const },
+      projection: { finishedAt: 1 },
+    };
+
+    const [
+      rows,
+      lastSymplaCron,
+      lastFootballCron,
+      lastSescCron,
+      lastTicketmakerCron,
+      lastArenaFontenovaCron,
+      lastInstagramRadarCron,
+    ] = await Promise.all([
       col
-        .find({ source: { $in: ['sympla', 'api_football'] } })
+        .find({ source: { $in: [...SCRAPER_RUN_SOURCES] } })
         .sort({ finishedAt: -1 })
         .limit(limit)
         .toArray(),
-      col.findOne(
-        { source: 'sympla', trigger: 'cron' },
-        { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
-      ),
-      col.findOne(
-        { source: 'api_football', trigger: 'cron' },
-        { sort: { finishedAt: -1 }, projection: { finishedAt: 1 } }
-      ),
+      col.findOne({ source: 'sympla', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'api_football', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'sesc', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'ticketmaker', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'arena_fontenova', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'instagram_radar', trigger: 'cron' }, lastCronProjection),
     ]);
 
     res.json({
@@ -129,6 +157,16 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       count: rows.length,
       cronSchedule: evaluateSymplaCronScheduleStatus(finishedAtIso(lastSymplaCron)),
       footballCronSchedule: evaluateFootballCronScheduleStatus(finishedAtIso(lastFootballCron)),
+      sescCronSchedule: evaluateSescCronScheduleStatus(finishedAtIso(lastSescCron)),
+      ticketmakerCronSchedule: evaluateTicketmakerCronScheduleStatus(
+        finishedAtIso(lastTicketmakerCron)
+      ),
+      arenaFontenovaCronSchedule: evaluateArenaFontenovaCronScheduleStatus(
+        finishedAtIso(lastArenaFontenovaCron)
+      ),
+      instagramRadarCronSchedule: evaluateInstagramRadarCronScheduleStatus(
+        finishedAtIso(lastInstagramRadarCron)
+      ),
     });
   } finally {
     await client.close().catch(() => undefined);

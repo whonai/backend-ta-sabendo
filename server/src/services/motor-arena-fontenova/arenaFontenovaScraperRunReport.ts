@@ -6,11 +6,11 @@ import type { ArenaFontenovaCollectSummary } from './runArenaFontenovaCollect';
 
 export type ArenaFontenovaScraperTrigger = 'manual' | 'cron' | 'local';
 
-/** Cron `scrape-arena-fontenova.yml` — qua/sex 12h e 19h BRT (mesmo ritmo Sesc). */
+/** Cron `scrape-arena-fontenova.yml` — seg/qua/sáb 12h e 19h BRT; maior folga qua.→sáb. (~65h). */
 export const ARENA_FONTENOVA_CRON_SCHEDULE_STALE_MS = 132 * 60 * 60 * 1000;
 
 export const ARENA_FONTENOVA_CRON_SCHEDULE_STALE_ALERT =
-  '⚠️ A cron de coleta Arena Fonte Nova não rodou no prazo esperado (qua/sex 12h e 19h BRT)';
+  '⚠️ A cron de coleta Arena Fonte Nova não rodou no prazo esperado (seg/qua/sáb 12h e 19h BRT)';
 
 export type ArenaFontenovaCronScheduleStatus = {
   stale: boolean;

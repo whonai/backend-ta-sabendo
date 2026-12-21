@@ -5,6 +5,45 @@ import type { TicketmakerCollectSummary } from './runTicketmakerCollect';
 
 export type TicketmakerScraperTrigger = 'manual' | 'cron' | 'local';
 
+/** Cron `scrape-ticketmaker.yml` — ter/qui/dom 11h30 e 18h30 BRT; maior folga qui.→dom. (~65h). */
+export const TICKETMAKER_CRON_SCHEDULE_STALE_MS = 96 * 60 * 60 * 1000;
+
+export const TICKETMAKER_CRON_SCHEDULE_STALE_ALERT =
+  '⚠️ A cron de coleta TicketMaker não rodou no prazo esperado (ter/qui/dom 11h30 e 18h30 BRT)';
+
+export type TicketmakerCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+};
+
+export function evaluateTicketmakerCronScheduleStatus(
+  lastCronFinishedAt: string | null,
+  nowMs: number = Date.now()
+): TicketmakerCronScheduleStatus {
+  if (!lastCronFinishedAt) {
+    return {
+      stale: true,
+      lastCronFinishedAt: null,
+      alertMessage: TICKETMAKER_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const finishedMs = Date.parse(lastCronFinishedAt);
+  if (!Number.isFinite(finishedMs)) {
+    return {
+      stale: true,
+      lastCronFinishedAt,
+      alertMessage: TICKETMAKER_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const stale = nowMs - finishedMs > TICKETMAKER_CRON_SCHEDULE_STALE_MS;
+  return {
+    stale,
+    lastCronFinishedAt,
+    alertMessage: stale ? TICKETMAKER_CRON_SCHEDULE_STALE_ALERT : undefined,
+  };
+}
+
 export function resolveTicketmakerScraperTrigger(
   env: NodeJS.ProcessEnv = process.env
 ): TicketmakerScraperTrigger {

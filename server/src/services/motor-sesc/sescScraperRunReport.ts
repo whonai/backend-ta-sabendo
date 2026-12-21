@@ -11,6 +11,39 @@ export const SESC_CRON_SCHEDULE_STALE_MS = 132 * 60 * 60 * 1000;
 export const SESC_CRON_SCHEDULE_STALE_ALERT =
   '⚠️ A cron de coleta Sesc não rodou no prazo esperado (qua/sex 12h e 19h BRT)';
 
+export type SescCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+};
+
+export function evaluateSescCronScheduleStatus(
+  lastCronFinishedAt: string | null,
+  nowMs: number = Date.now()
+): SescCronScheduleStatus {
+  if (!lastCronFinishedAt) {
+    return {
+      stale: true,
+      lastCronFinishedAt: null,
+      alertMessage: SESC_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const finishedMs = Date.parse(lastCronFinishedAt);
+  if (!Number.isFinite(finishedMs)) {
+    return {
+      stale: true,
+      lastCronFinishedAt,
+      alertMessage: SESC_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const stale = nowMs - finishedMs > SESC_CRON_SCHEDULE_STALE_MS;
+  return {
+    stale,
+    lastCronFinishedAt,
+    alertMessage: stale ? SESC_CRON_SCHEDULE_STALE_ALERT : undefined,
+  };
+}
+
 export type SescScraperRunRecord = {
   id: string;
   source: 'sesc';
