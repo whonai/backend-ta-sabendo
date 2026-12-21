@@ -28,6 +28,7 @@ export type InstagramRadarProfileDto = {
   id: string;
   handle: string;
   active: boolean;
+  venueId: string | null;
   consecutiveEmptyRuns: number;
   lastScrapedAt: string | null;
   createdAt: string;
@@ -42,6 +43,7 @@ function toDto(row: Record<string, unknown>): InstagramRadarProfileDto {
     id: String(row.id),
     handle: String(row.handle),
     active: Boolean(row.active ?? true),
+    venueId: row.venueId ? String(row.venueId) : null,
     consecutiveEmptyRuns: Number(row.consecutiveEmptyRuns ?? 0),
     lastScrapedAt:
       lastScrapedAt instanceof Date

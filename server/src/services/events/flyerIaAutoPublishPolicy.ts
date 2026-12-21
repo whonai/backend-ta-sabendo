@@ -23,6 +23,32 @@ export type FlyerPendingReason =
 
 export const FLYER_PUBLISH_SOURCE_AUTO = 'auto_high_confidence';
 
+export class FlyerIngestDiscardedError extends Error {
+  constructor(
+    readonly pendingReason: FlyerPendingReason,
+    readonly detail?: string
+  ) {
+    super(detail?.trim() || pendingReason);
+    this.name = 'FlyerIngestDiscardedError';
+  }
+}
+
+/** Quando true, ingest Radar/Motor descarta itens de baixa confiança em vez de criar pending. */
+export function isRadarAutoRejectLowConfidenceEnabled(): boolean {
+  const raw = String(process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE ?? '').trim().toLowerCase();
+  return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
+export function shouldDiscardIngestForAutoPublishDecision(
+  body: { ingestAutoPublishEnabled?: boolean; publishNow?: boolean },
+  decision: FlyerAutoPublishDecision
+): boolean {
+  if (body.publishNow || body.ingestAutoPublishEnabled !== true) return false;
+  if (!isRadarAutoRejectLowConfidenceEnabled()) return false;
+  if (decision.autoPublish) return false;
+  return decision.pendingReason === FLYER_PENDING_REASON.LOW_CONFIDENCE_EXTRACTION;
+}
+
 const GENERIC_TITLE_RE =
   /^(evento|programa[cç][aã]o|agenda|show|festa|apresenta[cç][aã]o|cultural)(\s|$|[:\-–])/i;
 

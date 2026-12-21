@@ -11,7 +11,7 @@ import {
   emptyApifyGeminiCollectMeta,
   emptyCollectionSummary,
 } from './collectionCycleTypes';
-import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
+import { resolveInstagramRadarCollectVenueId } from './resolveInstagramRadarCollectVenueId';
 import { batchApifyPostSlidesForVision } from './groupApifyPostSlides';
 import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import {
@@ -126,7 +126,7 @@ export class InstagramPostsApifyGeminiCollectService {
       return summary;
     }
 
-    const venueId = await ensureContentSourceFlyerVenue(username);
+    const venueId = await resolveInstagramRadarCollectVenueId(username);
     const newStories: { item: InstagramStoryItem; venueId: string }[] = [];
 
     for (const item of stories) {

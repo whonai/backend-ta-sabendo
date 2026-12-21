@@ -13,7 +13,7 @@ import {
   emptyCollectionSummary,
   emptyApifyGeminiReelsCollectMeta,
 } from './collectionCycleTypes';
-import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
+import { resolveInstagramRadarCollectVenueId } from './resolveInstagramRadarCollectVenueId';
 import { extractAgendaFrameFromReelVideo } from './reelAgendaFrameExtractor';
 import { reelStoryNeedsGeminiReprocess } from './reelStoryReprocessPolicy';
 import { StoriesService } from './StoriesService';
@@ -167,7 +167,7 @@ export class InstagramReelsApifyGeminiCollectService {
       return summary;
     }
 
-    const venueId = await ensureContentSourceFlyerVenue(username);
+    const venueId = await resolveInstagramRadarCollectVenueId(username);
     const newReels: InstagramReelItem[] = [];
 
     for (const reel of reels) {

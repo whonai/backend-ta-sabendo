@@ -1,6 +1,7 @@
 import {
   evaluateFlyerAutoPublishDecision,
   FLYER_PENDING_REASON,
+  shouldDiscardIngestForAutoPublishDecision,
 } from '../src/services/events/flyerIaAutoPublishPolicy';
 import { addDaysToYmd, formatYmdInBahia } from '../src/utils/eventSchedule';
 
@@ -162,5 +163,45 @@ describe('evaluateFlyerAutoPublishDecision', () => {
       { ...BASE_HINTS, dateInPast: true }
     );
     expect(d.autoPublish).toBe(true);
+  });
+});
+
+describe('shouldDiscardIngestForAutoPublishDecision', () => {
+  const prev = process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE;
+
+  afterEach(() => {
+    if (prev === undefined) delete process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE;
+    else process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE = prev;
+  });
+
+  it('descarta só low_confidence quando flag ativa e ingest automático', () => {
+    process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE = 'true';
+    const low = evaluateFlyerAutoPublishDecision(basePublishedDoc({ title: 'Evento' }), BASE_HINTS);
+    expect(
+      shouldDiscardIngestForAutoPublishDecision(
+        { ingestAutoPublishEnabled: true, publishNow: false },
+        low
+      )
+    ).toBe(true);
+    expect(
+      shouldDiscardIngestForAutoPublishDecision(
+        { ingestAutoPublishEnabled: false },
+        low
+      )
+    ).toBe(false);
+  });
+
+  it('não descarta outros motivos de pending', () => {
+    process.env.RADAR_AUTO_REJECT_LOW_CONFIDENCE = 'true';
+    const missingDate = evaluateFlyerAutoPublishDecision(
+      basePublishedDoc({ date: 'invalid', incompleteFields: ['date'] }),
+      BASE_HINTS
+    );
+    expect(
+      shouldDiscardIngestForAutoPublishDecision(
+        { ingestAutoPublishEnabled: true },
+        missingDate
+      )
+    ).toBe(false);
   });
 });

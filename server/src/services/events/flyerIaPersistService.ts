@@ -1,7 +1,12 @@
 import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../../models/event';
 import VenueModel from '../../models/venue';
-import { resolveFlyerIaGeo } from '../geo/flyerIaGeocode';
+import {
+  buildFlyerIaResolvedGeoFromVenue,
+  isWeakFlyerIaGeoPrecision,
+  resolveFlyerIaGeo,
+} from '../geo/flyerIaGeocode';
+import { isFlyerTechnicalVenueId } from '../instagram/instagramFlyerVenue';
 import {
   buildFlyerIaEventsCollectionDoc,
   flyerIaMongoUpsert,
@@ -38,6 +43,8 @@ import { flyerAlreadyRegisteredStatusHint } from '../../utils/flyerAlreadyRegist
 import {
   applyFlyerAutoPublishDecisionToDoc,
   evaluateFlyerAutoPublishDecision,
+  FlyerIngestDiscardedError,
+  shouldDiscardIngestForAutoPublishDecision,
   type FlyerExtractionHints,
   type FlyerPendingReason,
 } from './flyerIaAutoPublishPolicy';
@@ -121,16 +128,31 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
       const v = venue as Record<string, unknown>;
       if (!address) address = String(v.address || '');
       if (!body.neighborhood) body.neighborhood = String(v.neighborhood || '');
-      const coords = v.coordinates as { lat?: number; lng?: number } | undefined;
-      if (
-        coords &&
-        Number.isFinite(coords.lat) &&
-        Number.isFinite(coords.lng) &&
-        (lat == null || lng == null)
-      ) {
-        lat = coords.lat;
-        lng = coords.lng;
-        geoPrecision = geoPrecision || 'exact';
+      const suggestedStrong = String(body.suggestedAddress || '').trim().length >= 6;
+      const useLinkedVenueGeo =
+        !isFlyerTechnicalVenueId(body.venueId) &&
+        !suggestedStrong &&
+        isWeakFlyerIaGeoPrecision(geoPrecision);
+      if (useLinkedVenueGeo) {
+        const fromVenue = buildFlyerIaResolvedGeoFromVenue(v);
+        if (fromVenue) {
+          lat = fromVenue.lat;
+          lng = fromVenue.lng;
+          geoPrecision = fromVenue.geoPrecision;
+          if (!address) address = fromVenue.resolvedAddress;
+        }
+      } else {
+        const coords = v.coordinates as { lat?: number; lng?: number } | undefined;
+        if (
+          coords &&
+          Number.isFinite(coords.lat) &&
+          Number.isFinite(coords.lng) &&
+          (lat == null || lng == null)
+        ) {
+          lat = coords.lat;
+          lng = coords.lng;
+          geoPrecision = geoPrecision || 'exact';
+        }
       }
     }
   }
@@ -195,8 +217,17 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
   return { doc, venueDoc };
 }
 
+function assertIngestNotDiscarded(body: FlyerPersistBody, doc: Record<string, unknown>): void {
+  if (!shouldApplyIngestAutoPublishPolicy(body)) return;
+  const decision = evaluateFlyerAutoPublishDecision(doc, body.extractionHints);
+  if (shouldDiscardIngestForAutoPublishDecision(body, decision) && !decision.autoPublish) {
+    throw new FlyerIngestDiscardedError(decision.pendingReason, decision.detail);
+  }
+}
+
 export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<FlyerPersistOutcome> {
   const { doc, venueDoc } = await prepareFlyerPersistDoc(body);
+  assertIngestNotDiscarded(body, doc);
   const match = await findFlyerRegistrationMatch(doc);
 
   if (match) {
@@ -211,6 +242,7 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
         status: body.publishNow ? 'published' : 'pending',
       });
       ensureMunicipalityOnRecord(mergedDoc, venueDoc);
+      assertIngestNotDiscarded(body, mergedDoc);
       const publishMeta = applyIngestPublishPolicy(body, mergedDoc);
       const normalized = normalizeEventPayload(mergedDoc, { preserveCuratorialStatus: false });
       if (!body.publishNow && !publishMeta.autoPublished) {
@@ -457,6 +489,22 @@ export async function persistFlyerRowsSkippingDuplicates(
         }
       }
     } catch (err: unknown) {
+      if (err instanceof FlyerIngestDiscardedError) {
+        discarded += 1;
+        const reason =
+          err.detail?.trim() || `baixa confiança (${err.pendingReason})`;
+        logFlyerPersistLine(logPrefix, 'DESCARTADO', `${ctx} — ${reason}`);
+        appendFlyerPersistItemLog(itemLogs, {
+          action: 'DESCARTADO',
+          title: body.title,
+          date: body.date,
+          locationLabel: body.venueName,
+          sourceFrame: body.fixedExternalId,
+          confidence: body.extractionHints?.geminiConfidence,
+          reason,
+        });
+        continue;
+      }
       if (err instanceof FlyerAlreadyRegisteredError) {
         skippedAlreadyRegistered += 1;
         const hint = flyerAlreadyRegisteredStatusHint(err.existingStatus);

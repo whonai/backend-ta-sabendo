@@ -118,14 +118,21 @@ export function instagramIngestMongoUpdate(
   };
 }
 
-/** Prioriza texto do flyer/OCR; legenda só se OCR estiver vazio ou muito curto. */
+/** Separa a legenda anexada ao OCR salvo para revisão, sem misturar no texto do cartaz. */
+export const OCR_REVIEW_CAPTION_MARKER = '--- legenda ---';
+
+/**
+ * Mantém o OCR como corpo principal e anexa a legenda quando ela traz texto
+ * que ainda não está no cartaz (data, horário, local, endereço, preço).
+ */
 export function flyerPrimaryExtractionText(ocrText: string, captionHint?: string): string {
   const ocr = (ocrText || '').trim();
   const caption = (captionHint || '').trim();
-  if (ocr.length >= 12) return ocr;
   if (!caption) return ocr;
   if (!ocr) return caption;
-  return ocr;
+  if (ocr.includes(OCR_REVIEW_CAPTION_MARKER)) return ocr;
+  if (ocr.includes(caption) || caption.includes(ocr)) return ocr;
+  return `${ocr}\n\n${OCR_REVIEW_CAPTION_MARKER}\n\n${caption}`;
 }
 
 export function storeOcrTextForReview(ocrText: string, captionHint?: string): string {
@@ -133,8 +140,9 @@ export function storeOcrTextForReview(ocrText: string, captionHint?: string): st
   const caption = (captionHint || '').trim();
   if (!caption) return ocr;
   if (!ocr) return caption;
+  if (ocr.includes(OCR_REVIEW_CAPTION_MARKER)) return ocr;
   if (ocr.includes(caption) || caption.includes(ocr)) return ocr;
-  return `${ocr}\n\n--- legenda ---\n\n${caption}`;
+  return `${ocr}\n\n${OCR_REVIEW_CAPTION_MARKER}\n\n${caption}`;
 }
 
 export function instagramExternalIdFromMediaId(mediaId: string): string {

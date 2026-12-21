@@ -19,6 +19,7 @@ import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
 import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
+import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 import { formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
@@ -139,6 +140,9 @@ export async function ingestInstagramFlyerFromBuffer(
       postTimestamp && !Number.isNaN(Date.parse(postTimestamp))
         ? formatYmdInBahia(new Date(postTimestamp))
         : undefined;
+    const linkedVenueId = isFlyerTechnicalVenueId(provenance.venueId)
+      ? undefined
+      : provenance.venueId;
     rows = await extractAndEnrichFlyerRowsFromImage(
       buffers,
       mimeType,
@@ -149,6 +153,7 @@ export async function ingestInstagramFlyerFromBuffer(
         postTimestamp: referenceFromPost ? postTimestamp : undefined,
         referenceYmd: referenceFromPost && isValidYmd(referenceFromPost) ? referenceFromPost : undefined,
         logPrefix,
+        linkedVenueId,
       }
     );
   } catch (err: unknown) {

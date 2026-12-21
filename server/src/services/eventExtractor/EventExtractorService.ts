@@ -1,3 +1,4 @@
+import { OCR_REVIEW_CAPTION_MARKER } from '../events/instagramEventsCollectionDoc';
 import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
 import { EventExtractionResult, ExtractedEventDraft } from '../../instagram/types';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
@@ -185,6 +186,34 @@ function stripCaptionNoise(text: string): string {
     .join('\n');
 }
 
+function splitEmbeddedCaption(raw: string): { flyer: string; embeddedCaption: string } {
+  const markerAt = raw.indexOf(OCR_REVIEW_CAPTION_MARKER);
+  if (markerAt < 0) {
+    return { flyer: raw, embeddedCaption: '' };
+  }
+  return {
+    flyer: raw.slice(0, markerAt).trim(),
+    embeddedCaption: raw.slice(markerAt + OCR_REVIEW_CAPTION_MARKER.length).trim(),
+  };
+}
+
+function parseAddressFromText(text: string): string | null {
+  const lines = text.split(/\r?\n/).map(l => cleanOcrText(l)).filter(Boolean);
+  for (const line of lines) {
+    const labeled = line.match(/^(?:endere[cç]o|localiza[cç][aã]o)\s*[:\-]\s*(.+)$/i);
+    if (labeled?.[1] && labeled[1].trim().length >= 4) {
+      return labeled[1].trim();
+    }
+  }
+  const street = lines.find(
+    l =>
+      l.length >= 6 &&
+      l.length <= 160 &&
+      /\b(rua|r\.|avenida|av\.|travessa|tv\.|estrada|rodovia|alameda)\b/i.test(l)
+  );
+  return street ? street.trim() : null;
+}
+
 function parseVenueFromFlyer(text: string): string | null {
   const lines = text.split(/\r?\n/).map(l => cleanOcrText(l)).filter(Boolean);
   for (const line of lines) {
@@ -366,7 +395,7 @@ function scoreEventLikelihood(text: string, reference: Date): number {
 }
 
 export type ExtractFromTextOptions = {
-  /** Legenda do post — só para data de referência quando o flyer não trouxer dia. */
+  /** Legenda do post — completa data, horário, local, endereço e preço ausentes ou ambíguos no flyer. */
   captionText?: string;
 };
 
@@ -378,12 +407,15 @@ export class EventExtractorService {
     referenceDate: Date = new Date(),
     options?: ExtractFromTextOptions
   ): EventExtractionResult {
-    const flyerText = cleanOcrText(stripCaptionNoise(rawText.trim()));
-    const captionOnly = options?.captionText
-      ? cleanOcrText(stripCaptionNoise(options.captionText.trim()))
+    const split = splitEmbeddedCaption(rawText.trim());
+    const flyerText = cleanOcrText(stripCaptionNoise(split.flyer));
+    const captionSource = (options?.captionText || split.embeddedCaption).trim();
+    const captionOnly = captionSource
+      ? cleanOcrText(stripCaptionNoise(captionSource))
       : '';
     const text = flyerText || captionOnly;
-    const confidence = scoreEventLikelihood(text, referenceDate);
+    const textForSignals = [flyerText, captionOnly].filter(Boolean).join('\n');
+    const confidence = scoreEventLikelihood(textForSignals, referenceDate);
 
     if (confidence < 0.35) {
       return { isEvent: false, confidence, reason: 'low_event_signals' };
@@ -393,18 +425,22 @@ export class EventExtractorService {
     const artists = extractArtists(text);
     const rawTitle = guessTitle(lines);
     const title = sanitizeEventTitle(buildEventTitle(artists, rawTitle) || 'Evento (revisar)');
-    let { date, ambiguous } = parseDateYmd(text, referenceDate);
-    if (!date && captionOnly && captionOnly !== text) {
+    let { date, ambiguous } = parseDateYmd(flyerText || captionOnly, referenceDate);
+    if (captionOnly) {
       const fromCaption = parseDateYmd(captionOnly, referenceDate);
-      if (fromCaption.date) {
+      const captionDateIsClearer = Boolean(fromCaption.date) && !fromCaption.ambiguous;
+      if ((!date || (ambiguous && captionDateIsClearer)) && fromCaption.date) {
         date = fromCaption.date;
         ambiguous = fromCaption.ambiguous;
       }
     }
-    const startTime = parseTime(text) || (captionOnly ? parseTime(captionOnly) : null);
-    const price = parsePrice(text);
-    const venue = parseVenueFromFlyer(text);
-    const citySlug = extractCitySlugFromAddressOrText(text);
+    const startTime = parseTime(flyerText) || (captionOnly ? parseTime(captionOnly) : null);
+    const price = parsePrice(flyerText) ?? (captionOnly ? parsePrice(captionOnly) : null);
+    const venue = parseVenueFromFlyer(flyerText) || (captionOnly ? parseVenueFromFlyer(captionOnly) : null);
+    const address = parseAddressFromText(flyerText) || (captionOnly ? parseAddressFromText(captionOnly) : null);
+    const citySlug =
+      extractCitySlugFromAddressOrText(flyerText) ||
+      (captionOnly ? extractCitySlugFromAddressOrText(captionOnly) : null);
 
     const storySchedule = referenceDate && !Number.isNaN(referenceDate.getTime());
     const fallbackDate =
@@ -415,7 +451,7 @@ export class EventExtractorService {
     const hasTitleOrKeyword =
       Boolean(title) ||
       artists.length > 0 ||
-      EVENT_KEYWORDS.some(k => normalizeText(text).includes(k));
+      EVENT_KEYWORDS.some(k => normalizeText(textForSignals).includes(k));
 
     if (!hasDateOrTime || !hasTitleOrKeyword) {
       return { isEvent: false, confidence: confidence * 0.6, reason: 'missing_date_or_title' };
@@ -434,6 +470,7 @@ export class EventExtractorService {
       endTime: null,
       price,
       venue,
+      address,
       artist: null,
       artists: normalizeEventArtistsFromValues(artists.length ? artists : undefined),
       category: 'shows',

@@ -9,6 +9,7 @@ import {
   type StoryPipelineInput,
 } from './storyProcessingPipeline';
 import { parentPostKey } from './instagramPostGroupKey';
+import { OCR_REVIEW_CAPTION_MARKER } from '../events/instagramEventsCollectionDoc';
 
 export type ReprocessExtractionResult = {
   username: string;
@@ -16,6 +17,16 @@ export type ReprocessExtractionResult = {
   rejectedPendingEventIds: string[];
   outcome: Awaited<ReturnType<StoryProcessingPipeline['reprocessExtractionFromOcr']>>;
 };
+
+function captionSavedOnStory(row: Record<string, unknown>): string | undefined {
+  const saved = typeof row.caption === 'string' ? row.caption.trim() : '';
+  if (saved) return saved;
+  const ocr = typeof row.ocrText === 'string' ? row.ocrText : '';
+  const markerAt = ocr.indexOf(OCR_REVIEW_CAPTION_MARKER);
+  if (markerAt < 0) return undefined;
+  const recovered = ocr.slice(markerAt + OCR_REVIEW_CAPTION_MARKER.length).trim();
+  return recovered || undefined;
+}
 
 function rowToPipelineInput(row: Record<string, unknown>): StoryPipelineInput {
   return {
@@ -26,7 +37,7 @@ function rowToPipelineInput(row: Record<string, unknown>): StoryPipelineInput {
     mediaUrl: row.mediaUrl ? String(row.mediaUrl) : undefined,
     thumbnailUrl: row.thumbnailUrl ? String(row.thumbnailUrl) : undefined,
     timestamp: row.timestamp ? String(row.timestamp) : undefined,
-    captionHint: undefined,
+    captionHint: captionSavedOnStory(row),
     permalink: undefined,
   };
 }
@@ -111,6 +122,12 @@ export async function reprocessLatestPostExtractionForUsername(
   );
 
   const inputs = groupRows.map(rowToPipelineInput);
+  const groupCaption = inputs.map((input) => input.captionHint?.trim()).find(Boolean);
+  if (groupCaption) {
+    for (const input of inputs) {
+      if (!input.captionHint?.trim()) input.captionHint = groupCaption;
+    }
+  }
   const outcome = await pipeline.reprocessExtractionFromOcr(inputs, ocrText);
 
   return {

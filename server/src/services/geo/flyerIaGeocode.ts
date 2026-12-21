@@ -120,6 +120,91 @@ export function buildFlyerIaGeoPreview(input: {
   };
 }
 
+function normalizeLocationToken(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** Geo exato a partir de um estabelecimento já cadastrado no mapa. */
+export function buildFlyerIaResolvedGeoFromVenue(venue: Record<string, unknown>): FlyerIaResolvedGeo | null {
+  const coords = venue.coordinates as { lat?: number; lng?: number } | undefined;
+  const lat = coords?.lat;
+  const lng = coords?.lng;
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+
+  const municipalityName = String(venue.municipalityName || '').trim() || 'Feira de Santana';
+  const municipalityUf = String(venue.municipalityUf || 'BA')
+    .trim()
+    .toUpperCase()
+    .slice(0, 2);
+  const citySlug = municipalityToCitySlug(municipalityName, municipalityUf);
+  const address = String(venue.address || '').trim();
+  const neighborhood = String(venue.neighborhood || '').trim();
+  const venueName = String(venue.name || '').trim();
+
+  return {
+    lat,
+    lng,
+    geoPrecision: 'exact',
+    citySlug,
+    location: { type: 'Point', coordinates: [lng, lat] },
+    resolvedAddress: formatResolvedAddress({
+      suggestedAddress: address,
+      venueName: venueName || 'Local a confirmar',
+      neighborhood,
+      city: municipalityName,
+      state: municipalityUf,
+    }),
+  };
+}
+
+/** Flyer aponta outro local que não o estabelecimento vinculado ao perfil Radar. */
+export function flyerExtractIndicatesExplicitDistinctLocation(
+  draft: {
+    isOnline?: boolean;
+    suggestedAddress?: string;
+    venueName?: string;
+  },
+  linkedVenue: Record<string, unknown>
+): boolean {
+  if (draft.isOnline) return true;
+
+  const suggested = String(draft.suggestedAddress || '').trim();
+  if (suggested.length >= 6) return true;
+
+  const extractVenue = normalizeLocationToken(String(draft.venueName || ''));
+  const linkedName = normalizeLocationToken(String(linkedVenue.name || ''));
+  if (!extractVenue || /^local a confirmar$/.test(extractVenue.replace(/\s+/g, ' '))) {
+    return false;
+  }
+  if (!linkedName) return true;
+
+  if (extractVenue === linkedName) return false;
+  if (linkedName.includes(extractVenue) || extractVenue.includes(linkedName)) {
+    return false;
+  }
+
+  return extractVenue.length >= 4;
+}
+
+const WEAK_GEO_PRECISIONS = new Set<GeoPrecision>([
+  'city_center',
+  'neighborhood',
+  'approximate',
+  'pending',
+]);
+
+export function isWeakFlyerIaGeoPrecision(precision: GeoPrecision | string | undefined): boolean {
+  const p = String(precision || '').trim() as GeoPrecision;
+  return !p || WEAK_GEO_PRECISIONS.has(p);
+}
+
 export async function resolveFlyerIaGeo(input: {
   suggestedAddress?: string;
   venueName: string;

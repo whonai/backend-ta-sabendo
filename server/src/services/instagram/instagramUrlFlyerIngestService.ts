@@ -6,7 +6,7 @@ import { assertApifyReadyForCollect } from '../../instagram/apifyRuntimeStatus';
 import type { InstagramPostItem, InstagramReelItem } from '../../instagram/types';
 import { downloadToFile, ensureDir, hashFile } from '../../utils/mediaDownload';
 import { validateInstagramRadarMediaUrl } from './instagramRadarUrlCollectPresentation';
-import { ensureContentSourceFlyerVenue } from './ensureContentSourceFlyerVenue';
+import { resolveInstagramRadarCollectVenueId } from './resolveInstagramRadarCollectVenueId';
 import { extractAgendaFrameFromReelVideo } from './reelAgendaFrameExtractor';
 import {
   ingestInstagramFlyerFromBuffer,
@@ -255,7 +255,7 @@ export async function runInstagramUrlFlyerIngest(rawUrl: string): Promise<Instag
       }
     }
 
-    const venueId = await ensureContentSourceFlyerVenue(username);
+    const venueId = await resolveInstagramRadarCollectVenueId(username);
     aggregate.username = username;
 
     const baseProvenance: Omit<InstagramFlyerProvenance, 'instagramMediaId'> = {

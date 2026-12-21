@@ -5,6 +5,7 @@ const InstagramRadarProfileSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true, index: true },
     handle: { type: String, required: true, unique: true, index: true },
     active: { type: Boolean, default: true, index: true },
+    venueId: { type: String, default: null, index: true },
     consecutiveEmptyRuns: { type: Number, default: 0 },
     lastScrapedAt: { type: Date, default: null },
     createdAt: { type: Date, required: true },

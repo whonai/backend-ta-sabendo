@@ -12,6 +12,8 @@ const InstagramStorySchema = new mongoose.Schema(
     localMediaPath: String,
     thumbnailUrl: String,
     timestamp: String,
+    /** Legenda/descrição da publicação. Ausente em stories coletados antes deste campo. */
+    caption: String,
     processingStatus: {
       type: String,
       enum: ['NEW', 'PROCESSING', 'PROCESSED', 'IGNORED', 'ERROR'],

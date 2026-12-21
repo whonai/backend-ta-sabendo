@@ -46,8 +46,11 @@ async function buildInlineParts(
 
 /** Leitura visual via Gemini (substitui Tesseract no fluxo Apify). */
 export class GeminiVisionOcrService implements OcrService {
-  async extractTextFromImage(imagePath: string): Promise<OcrResult> {
-    return this.extractTextFromImages([imagePath]);
+  async extractTextFromImage(
+    imagePath: string,
+    options?: { captionHint?: string }
+  ): Promise<OcrResult> {
+    return this.extractTextFromImages([imagePath], options);
   }
 
   async extractTextFromImages(

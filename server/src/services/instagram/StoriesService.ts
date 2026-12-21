@@ -26,6 +26,7 @@ export class StoriesService {
       mediaUrl: params.item.mediaUrl,
       thumbnailUrl: params.item.thumbnailUrl,
       timestamp: params.item.timestamp,
+      ...(params.item.caption?.trim() ? { caption: params.item.caption.trim() } : {}),
       processingStatus: 'NEW' as StoryProcessingStatus,
       createdAt: now,
       updatedAt: now,

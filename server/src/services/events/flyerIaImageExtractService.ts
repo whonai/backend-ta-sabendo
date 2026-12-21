@@ -57,6 +57,7 @@ export async function extractAndEnrichFlyerRowsFromImage(
     postTimestamp?: string | Date;
     referenceYmd?: string;
     logPrefix?: string;
+    linkedVenueId?: string;
   }
 ): Promise<EnrichedFlyerExtractRow[]> {
   const imageBuffers = Array.isArray(buffers) ? buffers : [buffers];
@@ -77,7 +78,9 @@ export async function extractAndEnrichFlyerRowsFromImage(
   const events: EnrichedFlyerExtractRow[] = [];
 
   for (const extracted of extractedList) {
-    const enriched: PrintImportEnrichedRow = await enrichPrintExtractedEvent(extracted);
+    const enriched: PrintImportEnrichedRow = await enrichPrintExtractedEvent(extracted, {
+      linkedVenueId: options?.linkedVenueId,
+    });
     events.push({
       extracted: { ...enriched.extracted, externalLink },
       geo: mapEnrichedGeoToJson(enriched.geo),

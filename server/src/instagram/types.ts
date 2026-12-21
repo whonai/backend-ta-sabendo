@@ -83,6 +83,8 @@ export type ExtractedEventDraft = {
   endTime: string | null;
   price: number | null;
   venue: string | null;
+  /** Logradouro quando o flyer ou a legenda trazem endereço e o local cadastrado não tem. */
+  address?: string | null;
   artist: string | null;
   /** Nomes extraídos do OCR (show, com, listas). */
   artists?: string[];
@@ -113,7 +115,10 @@ export type OcrResult = {
 };
 
 export interface OcrService {
-  extractTextFromImage(imagePath: string): Promise<OcrResult>;
+  extractTextFromImage(
+    imagePath: string,
+    options?: { captionHint?: string }
+  ): Promise<OcrResult>;
   /** Carrossel Apify: várias fotos do mesmo post em 1 requisição Gemini (ponto2). */
   extractTextFromImages?(
     imagePaths: string[],

@@ -44,6 +44,11 @@ function agendaMultiExtractEnabled(): boolean {
   return flag !== 'false' && flag !== '0';
 }
 
+function captionPersistPatch(captionHint?: string): { caption?: string } {
+  const caption = captionHint?.trim();
+  return caption ? { caption } : {};
+}
+
 function normalizeStoryInstagramUsername(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();
 }
@@ -503,7 +508,10 @@ export class StoryProcessingPipeline {
       extraction.event.venue,
       flyerVenue ? '' : String(venue?.name || '')
     );
-    const address = flyerVenue ? '' : String(venue?.address || '');
+    const addressFromCaption = extraction.event.address?.trim() || '';
+    const address = flyerVenue
+      ? addressFromCaption
+      : String(venue?.address || '') || addressFromCaption;
     const neighborhoodRaw = flyerVenue
       ? ''
       : normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
@@ -606,7 +614,10 @@ export class StoryProcessingPipeline {
       `[OCR] Carrossel ${parentKey}: ${sorted.length} slide(s) → 1 requisição Gemini`
     );
 
-    await this.updateStoriesGroup(groupMediaIds, { processingStatus: 'PROCESSING' });
+    await this.updateStoriesGroup(groupMediaIds, {
+      processingStatus: 'PROCESSING',
+      ...captionPersistPatch(primary.captionHint),
+    });
 
     const localPaths: string[] = [];
 
@@ -654,7 +665,9 @@ export class StoryProcessingPipeline {
             multiImageKind: 'carousel',
           });
         }
-        return this.ocr.extractTextFromImage(localPaths[0]);
+        return this.ocr.extractTextFromImage(localPaths[0], {
+          captionHint: primary.captionHint,
+        });
       };
 
       const ocrResult = await withRetry(runOcr, { maxAttempts: 2 });
@@ -667,6 +680,7 @@ export class StoryProcessingPipeline {
       const textForExtraction = flyerPrimaryExtractionText(ocrResult.text, primary.captionHint);
       await this.updateStoriesGroup(groupMediaIds, {
         ocrText: storeOcrTextForReview(ocrResult.text, primary.captionHint),
+        ...captionPersistPatch(primary.captionHint),
       });
 
       return await this.runExtractionAfterOcr(primary, textForExtraction, groupMediaIds);
@@ -702,7 +716,10 @@ export class StoryProcessingPipeline {
     // eslint-disable-next-line no-console
     console.log(`[OCR] Processing story ${mediaId}`);
 
-    await this.storiesService.updateStory(mediaId, { processingStatus: 'PROCESSING' });
+    await this.storiesService.updateStory(mediaId, {
+      processingStatus: 'PROCESSING',
+      ...captionPersistPatch(story.captionHint),
+    });
 
     const imageUrl = this.storyImageUrl(story);
 
@@ -770,7 +787,9 @@ export class StoryProcessingPipeline {
             multiImageKind: 'reel',
           });
         }
-        return this.ocr.extractTextFromImage(prefetchedFrames[0] ?? localPath);
+        return this.ocr.extractTextFromImage(prefetchedFrames[0] ?? localPath, {
+          captionHint: story.captionHint,
+        });
       };
 
       const ocrResult = await withRetry(runOcr, {
@@ -785,6 +804,7 @@ export class StoryProcessingPipeline {
       const textForExtraction = flyerPrimaryExtractionText(ocrResult.text, story.captionHint);
       await this.storiesService.updateStory(mediaId, {
         ocrText: storeOcrTextForReview(ocrResult.text, story.captionHint),
+        ...captionPersistPatch(story.captionHint),
       });
 
       return await this.runExtractionAfterOcr(story, textForExtraction, [mediaId]);

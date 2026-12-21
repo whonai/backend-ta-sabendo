@@ -8,6 +8,7 @@ import {
 } from '../../osm/mapOsmToVenue';
 import { isOsmDiscoveryPriority } from '../../osm/osmVenuePriority';
 import { ensureMunicipalityOnRecord } from '../geo/municipalityResolver';
+import { upsertInstagramRadarProfileForVenue } from '../instagram/upsertInstagramRadarProfileForVenue';
 
 export type OsmBbox = { south: number; west: number; north: number; east: number };
 
@@ -163,6 +164,17 @@ export async function importOsmVenues(
       }
       ensureMunicipalityOnRecord(doc);
       await VenueModel.findOneAndUpdate({ id: venue.id }, doc, { upsert: true });
+      if (ig) {
+        try {
+          await upsertInstagramRadarProfileForVenue({ handle: ig, venueId: venue.id });
+        } catch (radarErr: unknown) {
+          const msg = radarErr instanceof Error ? radarErr.message : String(radarErr);
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[OSM] Radar IG: falha ao vincular @${ig} → ${venue.id}: ${msg.slice(0, 160)}`
+          );
+        }
+      }
       upserted += 1;
     }
     if (i + batchSize < elements.length) {
