@@ -2,35 +2,47 @@ import {
   TICKETMAKER_DEFAULT_ESTADO,
   TICKETMAKER_MARKETING_ORIGIN,
 } from './ticketmakerConstants';
-import { ticketmakerFetchText } from './ticketmakerHttp';
+import {
+  TICKETMAKER_HTTP_USER_AGENT,
+  ticketmakerHttpTimeoutMs,
+} from './ticketmakerHttp';
 import {
   parseTicketmakerListingFragment,
   type TicketmakerListingStub,
 } from './parseTicketmakerListingFragment';
 
-const CSRF_RE = /name="csrf-token"\s+content="([^"]+)"/i;
+const META_CSRF_RE =
+  /<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']/i;
+const META_CSRF_ALT_RE =
+  /<meta\s+content=["']([^"']+)["']\s+name=["']csrf-token["']/i;
+const INPUT_TOKEN_RE =
+  /<input[^>]*\bname=["']_token["'][^>]*\bvalue=["']([^"']+)["']/i;
+const INPUT_TOKEN_ALT_RE =
+  /<input[^>]*\bvalue=["']([^"']+)["'][^>]*\bname=["']_token["']/i;
 
 export type TicketmakerDiscoverySource = 'estado' | 'buscar';
 
-async function fetchTicketmakerCsrfToken(cookieJar: Map<string, string>): Promise<string> {
-  const html = await ticketmakerFetchText(`${TICKETMAKER_MARKETING_ORIGIN}/`, {
-    headers: { Cookie: serializeCookies(cookieJar) },
-  });
-  const match = html.match(CSRF_RE);
-  if (!match?.[1]) {
-    throw new Error('CSRF token TicketMaker não encontrado na home');
-  }
-  return match[1];
-}
+export type DiscoverTicketmakerOptions = {
+  estado?: string;
+  searchTerms?: string[];
+  maxPages?: number;
+};
+
+export type DiscoverTicketmakerResult = {
+  stubs: TicketmakerListingStub[];
+  errors: number;
+};
+
+type TicketmakerMarketingSession = {
+  cookieJar: Map<string, string>;
+  csrfToken: string;
+};
 
 function serializeCookies(jar: Map<string, string>): string {
   return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
-function absorbSetCookie(
-  jar: Map<string, string>,
-  headers: Headers
-): void {
+function absorbSetCookie(jar: Map<string, string>, headers: Headers): void {
   const raw = headers.getSetCookie?.() ?? [];
   for (const line of raw) {
     const part = line.split(';')[0];
@@ -40,25 +52,111 @@ function absorbSetCookie(
   }
 }
 
+function decodeXsrfCookie(jar: Map<string, string>): string | undefined {
+  const raw = jar.get('XSRF-TOKEN');
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function extractCsrfToken(html: string, cookieJar: Map<string, string>): string {
+  const fromMeta =
+    html.match(META_CSRF_RE)?.[1] ?? html.match(META_CSRF_ALT_RE)?.[1];
+  if (fromMeta) return fromMeta;
+
+  const fromInput =
+    html.match(INPUT_TOKEN_RE)?.[1] ?? html.match(INPUT_TOKEN_ALT_RE)?.[1];
+  if (fromInput) return fromInput;
+
+  const fromCookie = decodeXsrfCookie(cookieJar);
+  if (fromCookie) return fromCookie;
+
+  throw new Error('CSRF token TicketMaker não encontrado na home');
+}
+
+async function fetchTicketmakerMarketingHome(
+  cookieJar: Map<string, string>
+): Promise<string> {
+  const timeoutMs = ticketmakerHttpTimeoutMs();
+  const response = await fetch(`${TICKETMAKER_MARKETING_ORIGIN}/`, {
+    method: 'GET',
+    headers: {
+      'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
+      Accept: 'text/html,application/json,*/*',
+      Cookie: serializeCookies(cookieJar),
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  absorbSetCookie(cookieJar, response.headers);
+  if (!response.ok) {
+    throw new Error(`GET / HTTP ${response.status}`);
+  }
+  return response.text();
+}
+
+async function openTicketmakerMarketingSession(): Promise<TicketmakerMarketingSession> {
+  const cookieJar = new Map<string, string>();
+  const html = await fetchTicketmakerMarketingHome(cookieJar);
+  const csrfToken = extractCsrfToken(html, cookieJar);
+  return { cookieJar, csrfToken };
+}
+
+async function renewTicketmakerMarketingSession(
+  session: TicketmakerMarketingSession
+): Promise<void> {
+  const html = await fetchTicketmakerMarketingHome(session.cookieJar);
+  session.csrfToken = extractCsrfToken(html, session.cookieJar);
+}
+
+function marketingPostHeaders(session: TicketmakerMarketingSession): Record<string, string> {
+  const xsrf = decodeXsrfCookie(session.cookieJar);
+  const headers: Record<string, string> = {
+    'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Accept: 'text/html,application/json,*/*',
+    'X-CSRF-TOKEN': session.csrfToken,
+    'X-Requested-With': 'XMLHttpRequest',
+    Origin: TICKETMAKER_MARKETING_ORIGIN,
+    Referer: `${TICKETMAKER_MARKETING_ORIGIN}/`,
+    Cookie: serializeCookies(session.cookieJar),
+  };
+  if (xsrf) {
+    headers['X-XSRF-TOKEN'] = xsrf;
+  }
+  return headers;
+}
+
+async function ticketmakerPostFormOnce(
+  path: string,
+  body: Record<string, string>,
+  session: TicketmakerMarketingSession
+): Promise<Response> {
+  const formFields = { ...body, _token: session.csrfToken };
+  return fetch(`${TICKETMAKER_MARKETING_ORIGIN}${path}`, {
+    method: 'POST',
+    headers: marketingPostHeaders(session),
+    body: new URLSearchParams(formFields).toString(),
+    signal: AbortSignal.timeout(ticketmakerHttpTimeoutMs()),
+  });
+}
+
 async function ticketmakerPostForm(
   path: string,
   body: Record<string, string>,
-  csrf: string,
-  cookieJar: Map<string, string>
+  session: TicketmakerMarketingSession
 ): Promise<string> {
-  const response = await fetch(`${TICKETMAKER_MARKETING_ORIGIN}${path}`, {
-    method: 'POST',
-    headers: {
-      'User-Agent': 'TaRolandoMotorTicketMaker/1.0',
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'X-CSRF-TOKEN': csrf,
-      'X-Requested-With': 'XMLHttpRequest',
-      Cookie: serializeCookies(cookieJar),
-    },
-    body: new URLSearchParams(body).toString(),
-    signal: AbortSignal.timeout(12_000),
-  });
-  absorbSetCookie(cookieJar, response.headers);
+  let response = await ticketmakerPostFormOnce(path, body, session);
+  absorbSetCookie(session.cookieJar, response.headers);
+
+  if (response.status === 419) {
+    await renewTicketmakerMarketingSession(session);
+    response = await ticketmakerPostFormOnce(path, body, session);
+    absorbSetCookie(session.cookieJar, response.headers);
+  }
+
   if (!response.ok) {
     throw new Error(`POST ${path} HTTP ${response.status}`);
   }
@@ -81,32 +179,26 @@ function mergeStubs(target: Map<string, TicketmakerListingStub>, stubs: Ticketma
   }
 }
 
-export type DiscoverTicketmakerOptions = {
-  estado?: string;
-  searchTerms?: string[];
-  maxPages?: number;
-};
-
 export async function discoverTicketmakerListings(
   options?: DiscoverTicketmakerOptions
-): Promise<TicketmakerListingStub[]> {
+): Promise<DiscoverTicketmakerResult> {
   const estado = options?.estado?.trim() || TICKETMAKER_DEFAULT_ESTADO;
   const searchTerms = options?.searchTerms ?? ['Salvador', 'Feira de Santana', 'Feira Santana'];
   const maxPages = Math.max(1, options?.maxPages ?? 1);
 
-  const cookieJar = new Map<string, string>();
-  const csrf = await fetchTicketmakerCsrfToken(cookieJar);
+  let errors = 0;
+  const session = await openTicketmakerMarketingSession();
   const merged = new Map<string, TicketmakerListingStub>();
 
   try {
     const estadoHtml = await ticketmakerPostForm(
       '/get-eventos-estado',
       { estado },
-      csrf,
-      cookieJar
+      session
     );
     mergeStubs(merged, parseTicketmakerListingFragment(estadoHtml));
   } catch (err: unknown) {
+    errors += 1;
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[collect:ticketmaker] descoberta estado=${estado} falhou: ${message}`);
   }
@@ -114,14 +206,15 @@ export async function discoverTicketmakerListings(
   for (let page = 0; page < maxPages; page += 1) {
     for (const term of searchTerms) {
       try {
-        const html = await ticketmakerPostForm('/buscar', { buscar: term }, csrf, cookieJar);
+        const html = await ticketmakerPostForm('/buscar', { buscar: term }, session);
         mergeStubs(merged, parseTicketmakerListingFragment(html));
       } catch (err: unknown) {
+        errors += 1;
         const message = err instanceof Error ? err.message : String(err);
         console.warn(`[collect:ticketmaker] buscar="${term}" falhou: ${message}`);
       }
     }
   }
 
-  return [...merged.values()];
+  return { stubs: [...merged.values()], errors };
 }

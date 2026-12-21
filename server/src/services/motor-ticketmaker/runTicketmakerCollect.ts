@@ -99,9 +99,11 @@ export async function runTicketmakerCollectBatch(
   };
 
   try {
-    let stubs: Awaited<ReturnType<typeof discoverTicketmakerListings>> = [];
+    let stubs: Awaited<ReturnType<typeof discoverTicketmakerListings>>['stubs'] = [];
     try {
-      stubs = await discoverTicketmakerListings({ maxPages: options.maxPages });
+      const discovery = await discoverTicketmakerListings({ maxPages: options.maxPages });
+      stubs = discovery.stubs;
+      errors += discovery.errors;
     } catch (err: unknown) {
       errors += 1;
       const message = err instanceof Error ? err.message : String(err);
