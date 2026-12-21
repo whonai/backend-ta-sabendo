@@ -7,15 +7,21 @@ jest.mock('../src/services/geo/resolveVenueByName', () => ({
   lookupVenueByName: jest.fn().mockResolvedValue(null),
 }));
 
+jest.mock('../src/services/geo/flyerValidatedLocationService', () => ({
+  lookupValidatedVenueLocation: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('../src/services/geo/flyerIaGeocode', () => ({
-  buildFlyerIaGeoPreview: jest.fn(() => ({
-    lat: null,
-    lng: null,
-    geoPrecision: 'pending',
-    citySlug: '',
-    location: { type: 'Point', coordinates: [-38.9668, -12.2575] },
-    resolvedAddress: '',
-  })),
+  resolveFlyerIaGeo: jest.fn().mockResolvedValue({
+    lat: -12.2664,
+    lng: -38.9663,
+    geoPrecision: 'city_center',
+    citySlug: 'feira-de-santana-ba',
+    location: { type: 'Point', coordinates: [-38.9663, -12.2664] },
+    resolvedAddress: 'Praça da Bandeira, Feira de Santana, BA, Brazil',
+  }),
+  buildFlyerIaResolvedGeoFromVenue: jest.fn(),
+  flyerExtractIndicatesExplicitDistinctLocation: jest.fn(() => false),
 }));
 
 describe('resolveFlyerDisplayTitle', () => {

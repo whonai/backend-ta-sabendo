@@ -11,6 +11,7 @@ const GENERIC_ADDRESS_PATTERNS = [
 
 export const ADMIN_VENUE_SOURCE = 'admin';
 export const APIFY_INSTAGRAM_VENUE_SOURCE = 'apify_instagram';
+export const WEB_SEARCH_AI_VENUE_SOURCE = 'web_search_ai';
 
 export class VenueLocationRequiredError extends Error {
   readonly code = 'venue_location_required';

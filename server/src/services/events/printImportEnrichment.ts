@@ -1,9 +1,9 @@
 import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtractedFields';
 import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
 import {
-  buildFlyerIaGeoPreview,
   buildFlyerIaResolvedGeoFromVenue,
   flyerExtractIndicatesExplicitDistinctLocation,
+  resolveFlyerIaGeo,
   type FlyerIaResolvedGeo,
 } from '../geo/flyerIaGeocode';
 import VenueModel from '../../models/venue';
@@ -359,29 +359,40 @@ export async function enrichPrintExtractedEvent(
     }
   }
 
-  const geoPreview = buildFlyerIaGeoPreview({
-    suggestedAddress: draft.suggestedAddress,
-    venueName: draft.venueName,
-    neighborhood: draft.neighborhood,
-    city: draft.city || '',
-    state: draft.state || 'BA',
-  });
+  const resolvedGeo = await resolveFlyerIaGeo(
+    {
+      suggestedAddress: draft.suggestedAddress,
+      venueName: draft.venueName,
+      neighborhood: draft.neighborhood,
+      city: draft.city || '',
+      state: draft.state || 'BA',
+    },
+    { enableWebSearchVenueFallback: true }
+  );
+
+  if (resolvedGeo.venueId) {
+    venueId = resolvedGeo.venueId;
+    venueFromDb = true;
+  }
+  if (resolvedGeo.canonicalVenueName?.trim()) {
+    draft.venueName = resolvedGeo.canonicalVenueName.trim();
+  }
 
   const extraInferred: string[] = [];
-  if (!address && geoPreview.resolvedAddress) {
-    address = geoPreview.resolvedAddress;
+  if (!address && resolvedGeo.resolvedAddress) {
+    address = resolvedGeo.resolvedAddress;
     if (!draft.suggestedAddress) {
       extraInferred.push('address');
     }
   }
 
-  const geoFound = geoPreview.lat != null && geoPreview.lng != null;
+  const geoFound = resolvedGeo.lat != null && resolvedGeo.lng != null;
 
   const flags = buildIncompleteAndInferred({
     extracted: draft,
     address,
     geoFound,
-    geoPrecision: geoPreview.geoPrecision,
+    geoPrecision: resolvedGeo.geoPrecision,
     venueFromDb,
     dateInferred,
     dateInPast,
@@ -390,7 +401,7 @@ export async function enrichPrintExtractedEvent(
 
   return {
     extracted: draft,
-    geo: geoToRow(geoPreview, geoFound),
+    geo: geoToRow(resolvedGeo, geoFound),
     venueId,
     address,
     incompleteFields: flags.incompleteFields,

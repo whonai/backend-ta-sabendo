@@ -5,15 +5,10 @@ import {
 } from './ingestGeoValidation';
 import { geocodeAddressNominatim } from './nominatimGeocode';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
+import type { FlyerIaResolvedGeo } from './flyerIaGeoTypes';
+import { tryResolveFlyerVenueViaWebSearch } from './webSearchVenueAddress';
 
-export type FlyerIaResolvedGeo = {
-  lat: number;
-  lng: number;
-  geoPrecision: GeoPrecision;
-  citySlug: string;
-  location: { type: 'Point'; coordinates: [number, number] };
-  resolvedAddress: string;
-};
+export type { FlyerIaResolvedGeo } from './flyerIaGeoTypes';
 
 function joinQuery(parts: (string | undefined)[]): string {
   return parts
@@ -205,13 +200,16 @@ export function isWeakFlyerIaGeoPrecision(precision: GeoPrecision | string | und
   return !p || WEAK_GEO_PRECISIONS.has(p);
 }
 
-export async function resolveFlyerIaGeo(input: {
-  suggestedAddress?: string;
-  venueName: string;
-  neighborhood?: string;
-  city: string;
-  state: string;
-}): Promise<FlyerIaResolvedGeo> {
+export async function resolveFlyerIaGeo(
+  input: {
+    suggestedAddress?: string;
+    venueName: string;
+    neighborhood?: string;
+    city: string;
+    state: string;
+  },
+  options?: { enableWebSearchVenueFallback?: boolean }
+): Promise<FlyerIaResolvedGeo> {
   const city = input.city.trim();
   const state = input.state.trim().toUpperCase().slice(0, 2) || 'BA';
   const citySlug = municipalityToCitySlug(city || 'Feira de Santana', state);
@@ -250,6 +248,21 @@ export async function resolveFlyerIaGeo(input: {
           city: target.cityName,
           state: target.stateCode,
         }),
+      };
+    }
+  }
+
+  if (options?.enableWebSearchVenueFallback) {
+    const webHit = await tryResolveFlyerVenueViaWebSearch({
+      venueName: venue,
+      neighborhood: suburb,
+      city: target.cityName,
+      state: target.stateCode,
+    });
+    if (webHit) {
+      return {
+        ...webHit.geo,
+        canonicalVenueName: webHit.canonicalVenueName,
       };
     }
   }
