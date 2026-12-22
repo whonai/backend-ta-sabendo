@@ -2,12 +2,36 @@ export const TICKETMAKER_HTTP_USER_AGENT =
   'TaRolandoMotorTicketMaker/1.0 (event-ingest; contact@tarolando.app)';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_ATTEMPTS = 3;
+const DEFAULT_MARKETING_TIMEOUT_MS = 15_000;
+export const TICKETMAKER_HTTP_MAX_ATTEMPTS = 3;
 
 export function ticketmakerHttpTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = Number(env.TICKETMAKER_HTTP_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS);
   if (!Number.isFinite(raw)) return DEFAULT_TIMEOUT_MS;
   return Math.min(12_000, Math.max(8_000, Math.floor(raw)));
+}
+
+/** Home/sessão Laravel costuma demorar mais que páginas de venda — timeout maior com teto relaxado. */
+export function ticketmakerMarketingHttpTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(
+    env.TICKETMAKER_MARKETING_HTTP_TIMEOUT_MS ??
+      env.TICKETMAKER_HTTP_TIMEOUT_MS ??
+      DEFAULT_MARKETING_TIMEOUT_MS
+  );
+  if (!Number.isFinite(raw)) return DEFAULT_MARKETING_TIMEOUT_MS;
+  return Math.min(25_000, Math.max(10_000, Math.floor(raw)));
+}
+
+export function describeTicketmakerFetchError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const bits = [`${err.name}: ${err.message}`];
+  const cause = (err as Error & { cause?: unknown }).cause;
+  if (cause !== undefined) {
+    bits.push(
+      `cause=${cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause)}`
+    );
+  }
+  return bits.join(' ');
 }
 
 function jitterMs(maxMs: number): number {
@@ -18,14 +42,24 @@ function shouldRetryHttpStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
-export async function ticketmakerFetchText(
+export type TicketmakerFetchInit = RequestInit & {
+  timeoutMs?: number;
+  maxAttempts?: number;
+};
+
+function ticketmakerBackoffMs(attempt: number): number {
+  return 200 * 2 ** (attempt - 1) + jitterMs(120);
+}
+
+export async function ticketmakerFetchResponse(
   url: string,
-  init?: RequestInit & { timeoutMs?: number }
-): Promise<string> {
+  init?: TicketmakerFetchInit
+): Promise<Response> {
   const timeoutMs = init?.timeoutMs ?? ticketmakerHttpTimeoutMs();
+  const maxAttempts = init?.maxAttempts ?? TICKETMAKER_HTTP_MAX_ATTEMPTS;
   let lastError: unknown;
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -43,28 +77,37 @@ export async function ticketmakerFetchText(
       }
       if (!response.ok) {
         const retryable = shouldRetryHttpStatus(response.status);
-        if (!retryable || attempt >= MAX_ATTEMPTS) {
+        if (!retryable || attempt >= maxAttempts) {
           throw new TicketmakerHttpError(`HTTP ${response.status} em ${url}`, {
             status: response.status,
             retryable,
           });
         }
-        await sleepMs(200 * 2 ** (attempt - 1) + jitterMs(120));
+        await sleepMs(ticketmakerBackoffMs(attempt));
         continue;
       }
-      return await response.text();
+      return response;
     } catch (err: unknown) {
       lastError = err;
       if (err instanceof TicketmakerHttpError && !err.retryable) throw err;
-      if (attempt >= MAX_ATTEMPTS) break;
-      await sleepMs(200 * 2 ** (attempt - 1) + jitterMs(120));
+      if (attempt >= maxAttempts) break;
+      await sleepMs(ticketmakerBackoffMs(attempt));
     } finally {
       clearTimeout(timer);
     }
   }
 
-  const message = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new TicketmakerHttpError(message || `Falha ao buscar ${url}`, { retryable: true });
+  const message =
+    describeTicketmakerFetchError(lastError) || `Falha ao buscar ${url}`;
+  throw new TicketmakerHttpError(message, { retryable: true });
+}
+
+export async function ticketmakerFetchText(
+  url: string,
+  init?: TicketmakerFetchInit
+): Promise<string> {
+  const response = await ticketmakerFetchResponse(url, init);
+  return response.text();
 }
 
 export class TicketmakerHttpError extends Error {

@@ -1,15 +1,20 @@
 import {
   TICKETMAKER_DEFAULT_ESTADO,
   TICKETMAKER_MARKETING_ORIGIN,
+  TICKETMAKER_MARKETING_ORIGINS,
 } from './ticketmakerConstants';
 import {
   TICKETMAKER_HTTP_USER_AGENT,
+  describeTicketmakerFetchError,
+  ticketmakerFetchResponse,
   ticketmakerHttpTimeoutMs,
+  ticketmakerMarketingHttpTimeoutMs,
 } from './ticketmakerHttp';
 import {
   parseTicketmakerListingFragment,
   type TicketmakerListingStub,
 } from './parseTicketmakerListingFragment';
+import { logTicketmakerIngestError } from './ticketmakerIngestLog';
 
 const META_CSRF_RE =
   /<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']/i;
@@ -77,24 +82,57 @@ function extractCsrfToken(html: string, cookieJar: Map<string, string>): string 
   throw new Error('CSRF token TicketMaker não encontrado na home');
 }
 
+function logMarketingHomeFailure(
+  url: string,
+  durationMs: number,
+  detail: string
+): void {
+  console.warn(
+    `[collect:ticketmaker] marketing home falhou url=${url} durationMs=${durationMs} ${detail}`
+  );
+}
+
 async function fetchTicketmakerMarketingHome(
   cookieJar: Map<string, string>
 ): Promise<string> {
-  const timeoutMs = ticketmakerHttpTimeoutMs();
-  const response = await fetch(`${TICKETMAKER_MARKETING_ORIGIN}/`, {
-    method: 'GET',
-    headers: {
-      'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
-      Accept: 'text/html,application/json,*/*',
-      Cookie: serializeCookies(cookieJar),
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  absorbSetCookie(cookieJar, response.headers);
-  if (!response.ok) {
-    throw new Error(`GET / HTTP ${response.status}`);
+  const timeoutMs = ticketmakerMarketingHttpTimeoutMs();
+  let lastError: unknown;
+
+  for (const origin of TICKETMAKER_MARKETING_ORIGINS) {
+    const url = `${origin}/`;
+    const started = Date.now();
+    try {
+      const response = await ticketmakerFetchResponse(url, {
+        method: 'GET',
+        headers: { Cookie: serializeCookies(cookieJar) },
+        timeoutMs,
+      });
+      absorbSetCookie(cookieJar, response.headers);
+      const durationMs = Date.now() - started;
+      if (response.status === 403 || response.status === 503) {
+        logMarketingHomeFailure(
+          url,
+          durationMs,
+          `possível WAF/bloqueio status=${response.status}`
+        );
+      }
+      console.info(
+        `[collect:ticketmaker] marketing home ok url=${url} status=${response.status} durationMs=${durationMs}`
+      );
+      return response.text();
+    } catch (err: unknown) {
+      lastError = err;
+      logMarketingHomeFailure(
+        url,
+        Date.now() - started,
+        `err=${describeTicketmakerFetchError(err)}`
+      );
+    }
   }
-  return response.text();
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(describeTicketmakerFetchError(lastError) || 'marketing home indisponível');
 }
 
 async function openTicketmakerMarketingSession(): Promise<TicketmakerMarketingSession> {
@@ -187,7 +225,20 @@ export async function discoverTicketmakerListings(
   const maxPages = Math.max(1, options?.maxPages ?? 1);
 
   let errors = 0;
-  const session = await openTicketmakerMarketingSession();
+  let session: TicketmakerMarketingSession;
+  try {
+    session = await openTicketmakerMarketingSession();
+  } catch (err: unknown) {
+    errors += 1;
+    const message = describeTicketmakerFetchError(err);
+    console.warn(`[collect:ticketmaker] descoberta sessão falhou: ${message}`);
+    logTicketmakerIngestError({
+      stage: 'discover',
+      errorCode: 'discover_session_failed',
+      message,
+    });
+    return { stubs: [], errors };
+  }
   const merged = new Map<string, TicketmakerListingStub>();
 
   try {

@@ -3,6 +3,7 @@ import { invalidatePublicEventsListCache } from '../events/publicEventsListCache
 import { isSescEventInCollectRange, sescCollectWindow } from '../motor-sesc/sescIngestWindow';
 import { collectTicketmakerEventDetails } from './collectTicketmakerEventDetails';
 import { discoverTicketmakerListings } from './discoverTicketmakerListings';
+import { describeTicketmakerFetchError } from './ticketmakerHttp';
 import { findTicketmakerMongoSnapshots } from './findTicketmakerMongoFreshSkip';
 import { loadTicketmakerCheckpoint, saveTicketmakerCheckpoint } from './ticketmakerCheckpoint';
 import { logTicketmakerIngestError } from './ticketmakerIngestLog';
@@ -112,13 +113,12 @@ export async function runTicketmakerCollectBatch(
       errors += discovery.errors;
     } catch (err: unknown) {
       errors += 1;
-      const message = err instanceof Error ? err.message : String(err);
+      const message = describeTicketmakerFetchError(err);
       logTicketmakerIngestError({
         stage: 'discover',
         errorCode: 'discover_failed',
         message,
       });
-      throw err;
     }
 
     discovered = stubs.length;
