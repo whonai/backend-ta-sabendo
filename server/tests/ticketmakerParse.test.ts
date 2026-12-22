@@ -12,6 +12,8 @@ const DETAIL_FIXTURE = `
 <h2 class="h3 u-heading-v1__title g-font-weight-700">É a Bahia Vida - Baco &amp; Oh Kanalha</h2>
 <i class="fa fa-calendar"></i><span class="g-ml-10">19/12/2026 21:00</span><b>-</b> 20/12/2026 06:00
 <i class="fa fa-map-marker"></i><span class="g-ml-10">Alto do Andu - Salvador/BA</span>
+<br />
+<i class="fa fa-users"></i><span class="g-ml-10">Classificação Etária: 18 anos</span>
 <iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d1374!2d-38.423116!3d-12.952832"></iframe>
 <input name="qtdItem" data-itemValor="99" />
 `;

@@ -1,0 +1,22 @@
+---
+description: Crons e coletores (scrape) só via GitHub Actions — o agente não executa localmente
+alwaysApply: true
+---
+
+# Crons e coletores: só GitHub Actions
+
+A Naiara **não autoriza** rodar jobs de cron/coleta no ambiente local pelo agente.
+
+## Proibido para o agente
+
+- Executar `npm run collect:*`, scripts em `server/src/scripts/run*Collect*`, workflows de scrape ou qualquer job agendado equivalente na máquina local ou no sandbox.
+- Disparar coletas “para validar” sem pedido explícito **e** sem o usuário rodar no Actions.
+
+## Permitido
+
+- Corrigir código, testes unitários (`npm test` com escopo pequeno, ex. `--testPathPattern=...`) e explicar o que rodar no Actions.
+- Indicar o workflow correto no GitHub (ex. `.github/workflows/scrape-ticketmaker.yml`) e o que observar no resumo do run.
+
+## Quando pedirem para “rodar a cron” ou “rodar o coletor”
+
+Orientar: **GitHub → Actions → workflow → Run workflow** (ou aguardar o schedule). Não substituir isso com `npm run` no terminal do agente.

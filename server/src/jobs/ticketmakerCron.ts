@@ -1,4 +1,5 @@
 import { runTicketmakerCollectBatch, type TicketmakerCollectSummary } from '../services/motor-ticketmaker/runTicketmakerCollect';
+import { ticketmakerCollectFilteredOutTotal } from '../services/motor-ticketmaker/ticketmakerCollectDiscard';
 import {
   finalizeTicketmakerScraperRunReport,
   resolveTicketmakerScraperTrigger,
@@ -29,11 +30,12 @@ export async function runTicketmakerIngestJob(
       fatal: shouldFatalExit(summary, fatalError),
     };
 
+    const filteredOut = ticketmakerCollectFilteredOutTotal(summary.discard);
     console.log(
       `[collect:ticketmaker] status=${summary.status} partial=${summary.partial} durationMs=${summary.durationMs} ` +
         `discovered=${summary.discovered} skippedUnchanged=${summary.skippedUnchanged} fetched=${summary.fetched} ` +
         `created=${summary.created} updated=${summary.updated} errors=${summary.errors} ` +
-        `accepted=${summary.accepted} skipped=${summary.skipped} ` +
+        `accepted=${summary.accepted} skipped=${summary.skipped} filteredOut=${filteredOut} ` +
         `discard=${JSON.stringify(summary.discard)}`
     );
 

@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { resolveTicketmakerCityFromLocationText } from './ticketmakerCityFilter';
 import { parseTicketmakerDetailDateTime } from './ticketmakerDateParse';
 import { canonicalTicketmakerEventUrl } from './ticketmakerUrl';
 
@@ -62,12 +63,48 @@ function cleanTitle(raw: string): string {
     .trim();
 }
 
+function normalizeLocationLine(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/** Ícone de local fica ao lado do span certo; `.parent().find('span').last()` pegava classificação etária. */
+export function readTicketmakerDetailLocationText($: cheerio.CheerioAPI): string {
+  const candidates: string[] = [];
+
+  $('i.fa-map-marker').each((_, el) => {
+    const icon = $(el);
+    const sibling = normalizeLocationLine(icon.next('span').text());
+    if (sibling) candidates.push(sibling);
+
+    const row = normalizeLocationLine(icon.closest('.col-12, .col-md-4, .g-pl-20, div').find('span.g-ml-10').first().text());
+    if (row && !candidates.includes(row)) candidates.push(row);
+  });
+
+  for (const line of candidates) {
+    if (/classifica[cç][aã]o\s+et[aá]ria/i.test(line)) continue;
+    if (resolveTicketmakerCityFromLocationText(line)) return line;
+  }
+
+  for (const line of candidates) {
+    if (/classifica[cç][aã]o\s+et[aá]ria/i.test(line)) continue;
+    if (/\b(salvador|feira\s+de\s+santana|\/\s*ba)\b/i.test(line)) return line;
+  }
+
+  const locMatch = $.html().match(/fa-map-marker[\s\S]{0,120}?<span[^>]*class="[^"]*g-ml-10[^"]*"[^>]*>([^<]+)<\/span>/i);
+  const fromRegex = normalizeLocationLine(locMatch?.[1] ?? '');
+  if (fromRegex && !/classifica[cç][aã]o\s+et[aá]ria/i.test(fromRegex)) return fromRegex;
+
+  return candidates.find((line) => !/classifica[cç][aã]o\s+et[aá]ria/i.test(line)) ?? '';
+}
+
 /** Página de convite (PCD/sócio): redireciona para CPF — sem título/data/local do evento no HTML. */
 export function isTicketmakerPrivateGuestPage(html: string): boolean {
-  return (
-    /\/Home\/LinkPrivado/i.test(html) ||
-    (/Identifique-se/i.test(html) && /ValidarDocumento/i.test(html))
-  );
+  if (/\/Home\/LinkPrivado/i.test(html)) return true;
+  if (/ValidarDocumento/i.test(html) && /Identifique-se/i.test(html)) return true;
+  if (/property="og:url"[^>]*content="[^"]*\?ct=\d+/i.test(html) && /Identifique-se/i.test(html)) {
+    return true;
+  }
+  return false;
 }
 
 export function parseTicketmakerEventDetailPage(
@@ -83,7 +120,7 @@ export function parseTicketmakerEventDetailPage(
   const ogTitle = readOg($, 'og:title');
   const h2Title = $('h2.u-heading-v1__title').first().text().trim();
   const title = cleanTitle(ogTitle || h2Title);
-  if (!title) return null;
+  if (!title || /^identifique-se$/i.test(title)) return null;
 
   const imageUrl = readOg($, 'og:image') || undefined;
   const calendarMatch = html.match(
@@ -93,13 +130,7 @@ export function parseTicketmakerEventDetailPage(
   if (!calendarBlock) {
     calendarBlock = $('i.fa-calendar').first().parent().text().replace(/\s+/g, ' ').trim();
   }
-  let locationText =
-    $('i.fa-map-marker').first().parent().find('span').last().text().replace(/\s+/g, ' ').trim() ||
-    $('i.fa-map-marker').first().parent().text().replace(/\s+/g, ' ').trim();
-  if (!locationText) {
-    const locMatch = html.match(/fa-map-marker[\s\S]{0,200}?<span[^>]*>([^<]+)<\/span>/i);
-    locationText = locMatch?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
-  }
+  let locationText = readTicketmakerDetailLocationText($);
 
   const scheduleParts = calendarBlock.split(/\s*-\s*/);
   const startParsed = parseTicketmakerDetailDateTime(scheduleParts[0] || calendarBlock);

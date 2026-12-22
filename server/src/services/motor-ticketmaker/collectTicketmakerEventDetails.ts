@@ -1,6 +1,9 @@
 import pLimit from 'p-limit';
 import { detectSescIsFree } from '../motor-sesc/sescIsFree';
-import { resolveTicketmakerCityFromLocationText } from './ticketmakerCityFilter';
+import {
+  resolveTicketmakerCityFromLocationText,
+  type TicketmakerTargetCitySlug,
+} from './ticketmakerCityFilter';
 import { parseTicketmakerListingScheduleLine } from './ticketmakerDateParse';
 import {
   isTicketmakerPrivateGuestPage,
@@ -82,6 +85,27 @@ function pushNormalizedTicketmakerEvent(
     },
     detail: input.detail,
   });
+}
+
+function resolveDetailLocationForStub(
+  stub: TicketmakerListingStub,
+  detailLocationText: string,
+  discard: TicketmakerCollectDiscardCounts
+): { locationText: string; citySlug: TicketmakerTargetCitySlug } | null {
+  const fromDetail = detailLocationText.trim();
+  const fromListing = stub.locationText.trim();
+  const cityFromDetail = fromDetail ? resolveTicketmakerCityFromLocationText(fromDetail) : null;
+  if (cityFromDetail) {
+    return { locationText: fromDetail, citySlug: cityFromDetail };
+  }
+  const cityFromListing = fromListing ? resolveTicketmakerCityFromLocationText(fromListing) : null;
+  if (cityFromListing) {
+    if (fromDetail && fromDetail !== fromListing) {
+      discard.locationFallbackFromListing += 1;
+    }
+    return { locationText: fromListing, citySlug: cityFromListing };
+  }
+  return null;
 }
 
 function resolvePriceText(isFree: boolean, minPrice?: number): string {
@@ -184,11 +208,16 @@ export async function collectTicketmakerEventDetails(
               return;
             }
 
-            const citySlug = resolveTicketmakerCityFromLocationText(detail.locationText || stub.locationText);
-            if (!citySlug) {
+            const resolvedLocation = resolveDetailLocationForStub(
+              stub,
+              detail.locationText,
+              discard
+            );
+            if (!resolvedLocation) {
               discard.filteredCity += 1;
               return;
             }
+            const { locationText, citySlug } = resolvedLocation;
 
             const startDate = detail.startDate ?? listingSchedule?.date;
             if (!startDate || Number.isNaN(startDate.getTime())) {
@@ -210,7 +239,7 @@ export async function collectTicketmakerEventDetails(
               startDate,
               endDate: detail.endDate,
               timeTbd: detail.timeTbd ?? listingSchedule?.timeTbd ?? true,
-              locationText: detail.locationText || stub.locationText,
+              locationText,
               citySlug,
               sourceUrl: detail.sourceUrl,
               imageUrl: detail.imageUrl || stub.imageUrl,

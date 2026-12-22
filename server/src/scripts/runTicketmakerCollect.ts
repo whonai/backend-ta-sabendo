@@ -1,4 +1,5 @@
 import { runTicketmakerIngestJob } from '../jobs/ticketmakerCron';
+import { ticketmakerCollectFilteredOutTotal } from '../services/motor-ticketmaker/ticketmakerCollectDiscard';
 
 function readArg(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -37,6 +38,7 @@ async function main(): Promise<void> {
       accepted: result.accepted,
       skipped: result.skipped,
       discard: result.discard,
+      filteredOut: ticketmakerCollectFilteredOutTotal(result.discard),
     };
     console.log(JSON.stringify(payload));
 
