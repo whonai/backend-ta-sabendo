@@ -22,7 +22,7 @@ export type SymplaListingIngestOptions = {
   dateWindow: SymplaCollectDateWindow;
 };
 
-/** Curadoria + janela de 14 dias na listagem/API. Blacklist → quarentena; fora da janela → descarta. */
+/** Curadoria + janela de listagem (`SYMPLA_LISTING_WINDOW_DAYS`, CI 31d). Blacklist → quarentena; fora da janela → descarta. */
 export function classifySymplaListingEvent(
   event: NormalizedSymplaEvent,
   options: SymplaListingIngestOptions

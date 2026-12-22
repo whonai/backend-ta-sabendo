@@ -31,9 +31,21 @@ function parseYmdBounds(ymd: string): { start: Date; end: Date } {
   };
 }
 
+/** Lê env com nome canônico `SYMPLA_*`; aceita typo legado `SYMPPLA_*` quando existir. */
+function symplaEnvValue(env: NodeJS.ProcessEnv, canonical: string, legacyTypo: string): string | undefined {
+  const primary = env[canonical]?.trim();
+  if (primary) return primary;
+  return env[legacyTypo]?.trim();
+}
+
+function symplaEnvTruthy(env: NodeJS.ProcessEnv, canonical: string, legacyTypo: string): boolean {
+  const raw = symplaEnvValue(env, canonical, legacyTypo);
+  return raw === '1' || raw === 'true';
+}
+
 export function resolveSymplaCollectDateWindow(env: NodeJS.ProcessEnv = process.env): SymplaCollectDateWindow {
-  const fromEnv = env.SYMPPLA_FILTER_FROM?.trim();
-  const toEnv = env.SYMPPLA_FILTER_TO?.trim();
+  const fromEnv = symplaEnvValue(env, 'SYMPLA_FILTER_FROM', 'SYMPPLA_FILTER_FROM');
+  const toEnv = symplaEnvValue(env, 'SYMPLA_FILTER_TO', 'SYMPPLA_FILTER_TO');
 
   const today = new Date();
   const fromYmd = fromEnv && /^\d{4}-\d{2}-\d{2}$/.test(fromEnv) ? fromEnv : ymdInBahia(today);
@@ -61,8 +73,11 @@ export function eventOverlapsDateWindow(
   return eventEnd >= winStart && eventStart <= winEnd;
 }
 
-/** Janela padrão na listagem: hoje → hoje+N dias (America/Bahia). */
+/** Janela padrão na listagem (local/sem env): hoje → hoje+N dias (America/Bahia). CI usa `SYMPLA_LISTING_WINDOW_DAYS=31`. */
 export const SYMPLA_DEFAULT_LISTING_WINDOW_DAYS = 14;
+
+/** Teto do clamp em `resolveSymplaListingWeekDateWindow` (early stop evita scroll excessivo além disso). */
+export const SYMPLA_MAX_LISTING_WINDOW_DAYS = 31;
 
 function addDaysToYmd(ymd: string, days: number): string {
   const { start } = parseYmdBounds(ymd);
@@ -74,10 +89,10 @@ export function resolveSymplaListingWeekDateWindow(
   now: Date = new Date(),
   env: NodeJS.ProcessEnv = process.env
 ): SymplaCollectDateWindow {
-  const daysRaw = env.SYMPPLA_LISTING_WINDOW_DAYS?.trim();
+  const daysRaw = symplaEnvValue(env, 'SYMPLA_LISTING_WINDOW_DAYS', 'SYMPPLA_LISTING_WINDOW_DAYS');
   const days =
     daysRaw && Number.isFinite(Number(daysRaw))
-      ? Math.min(31, Math.max(1, Number(daysRaw)))
+      ? Math.min(SYMPLA_MAX_LISTING_WINDOW_DAYS, Math.max(1, Number(daysRaw)))
       : SYMPLA_DEFAULT_LISTING_WINDOW_DAYS;
   const fromYmd = ymdInBahia(now);
   const toYmd = addDaysToYmd(fromYmd, days);
@@ -130,8 +145,8 @@ export type SymplaCollectFilterMode = {
 
 export function resolveSymplaCollectFilterMode(env: NodeJS.ProcessEnv = process.env): SymplaCollectFilterMode {
   return {
-    filterByDate: env.SYMPPLA_FILTER_DATE === '1' || env.SYMPPLA_FILTER_DATE === 'true',
-    filterPartyOnly: env.SYMPPLA_FILTER_PARTY === '1' || env.SYMPPLA_FILTER_PARTY === 'true',
+    filterByDate: symplaEnvTruthy(env, 'SYMPLA_FILTER_DATE', 'SYMPPLA_FILTER_DATE'),
+    filterPartyOnly: symplaEnvTruthy(env, 'SYMPLA_FILTER_PARTY', 'SYMPPLA_FILTER_PARTY'),
     window: resolveSymplaCollectDateWindow(env),
   };
 }

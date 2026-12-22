@@ -1,6 +1,9 @@
 import pLimit from 'p-limit';
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
-import { isSescEventInCollectRange, sescCollectWindow } from '../motor-sesc/sescIngestWindow';
+import {
+  ingestCollectWindow,
+  isEventDateInIngestCollectRange,
+} from '../events/ingestCollectHorizon';
 import { collectTicketmakerEventDetails } from './collectTicketmakerEventDetails';
 import { discoverTicketmakerListings } from './discoverTicketmakerListings';
 import { describeTicketmakerFetchError } from './ticketmakerHttp';
@@ -83,7 +86,7 @@ export async function runTicketmakerCollectBatch(
   const env = overrides?.env ?? process.env;
   const options = resolveRunOptions(env, overrides);
   const started = Date.now();
-  const window = sescCollectWindow();
+  const window = ingestCollectWindow();
   const nowIso = new Date().toISOString();
   const deadlineAt = started + options.maxDurationMs;
 
@@ -218,7 +221,7 @@ export async function runTicketmakerCollectBatch(
     await Promise.all(
       detailResult.events.map((event) =>
         mapLimit(async () => {
-          if (!isSescEventInCollectRange(event.date, window)) {
+          if (!isEventDateInIngestCollectRange(event.date, window)) {
             skipped += 1;
             discard.outOfCollectWindow += 1;
             return;

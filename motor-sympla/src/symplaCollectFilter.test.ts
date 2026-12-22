@@ -5,6 +5,7 @@ import {
   eventOverlapsDateWindow,
   eventStartWithinListingWeekWindow,
   filterSymplaEvent,
+  resolveSymplaCollectFilterMode,
 } from './symplaCollectFilter.js';
 import type { NormalizedSymplaEvent } from './types.js';
 
@@ -69,4 +70,21 @@ test('eventStartWithinListingWeekWindow aceita início dentro de 7 dias', () => 
   assert.equal(eventStartWithinListingWeekWindow('2025-12-12T23:30:00-03:00', window), true);
   assert.equal(eventStartWithinListingWeekWindow('2025-12-04T23:00:00-03:00', window), false);
   assert.equal(eventStartWithinListingWeekWindow('2025-12-13T00:30:00-03:00', window), false);
+});
+
+test('env legado SYMPPLA_* quando SYMPLA_* ausente', () => {
+  const mode = resolveSymplaCollectFilterMode({
+    SYMPPLA_FILTER_DATE: '1',
+    SYMPPLA_FILTER_FROM: '2025-06-01',
+    SYMPPLA_FILTER_TO: '2025-06-30',
+  });
+  assert.equal(mode.filterByDate, true);
+  assert.equal(mode.window.fromYmd, '2025-06-01');
+  assert.equal(mode.window.toYmd, '2025-06-30');
+
+  const canonicalWins = resolveSymplaCollectFilterMode({
+    SYMPLA_FILTER_FROM: '2025-07-01',
+    SYMPPLA_FILTER_FROM: '2025-06-01',
+  });
+  assert.equal(canonicalWins.window.fromYmd, '2025-07-01');
 });

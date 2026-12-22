@@ -35,8 +35,8 @@ jobs:
       ENABLE_INSTAGRAM_RADAR_COLLECTOR: 'false'
       INSTAGRAM_RADAR_REELS_LIMIT: '3'
       INSTAGRAM_RADAR_POSTS_LIMIT: '5'
-      # Cron diário 23h — 2 dias cobre a janela com folga
-      INSTAGRAM_RADAR_LOOKBACK_DAYS: '2'
+      # Cron diário 23h — lookback de mídia (eventos >45d no futuro ainda descartam na persistência)
+      INSTAGRAM_RADAR_LOOKBACK_DAYS: '5'
       INSTAGRAM_RADAR_PIPELINE_CONCURRENCY: '4'
       APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC: '90'
       INSTAGRAM_DELETE_MEDIA_AFTER_OCR: 'true'

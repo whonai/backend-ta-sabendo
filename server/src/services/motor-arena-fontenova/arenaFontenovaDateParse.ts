@@ -3,7 +3,7 @@ import {
   parseDayMonthText,
   parseHmFromText,
 } from '../motor-sesc/sescDateParse';
-import { eventYmdInBahia } from '../motor-sesc/sescIngestWindow';
+import { eventYmdInBahia } from '../events/ingestCollectHorizon';
 
 const PT_MONTH_LONG =
   /(\d{1,2})\s+de\s+(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})/i;

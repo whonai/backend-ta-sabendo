@@ -1,8 +1,8 @@
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
 import {
-  isSescEventInCollectRange,
-  sescCollectWindow,
-} from '../motor-sesc/sescIngestWindow';
+  ingestCollectWindow,
+  isEventDateInIngestCollectRange,
+} from '../events/ingestCollectHorizon';
 import { collectArenaFontenovaEvents } from './collectArenaFontenovaEvents';
 import { mapArenaFontenovaEventToEventDraft } from './mapArenaFontenovaEventToEventDoc';
 import {
@@ -23,7 +23,7 @@ export type ArenaFontenovaCollectSummary = {
 export async function runArenaFontenovaCollectBatch(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<ArenaFontenovaCollectSummary> {
-  const window = sescCollectWindow();
+  const window = ingestCollectWindow();
   console.log(
     `[collect:arena-fontenova] filtro datas America/Bahia >= ${window.fromYmd} e <= ${window.toYmd} (45d)`
   );
@@ -40,7 +40,7 @@ export async function runArenaFontenovaCollectBatch(
     fetched = events.length;
 
     for (const event of events) {
-      if (!isSescEventInCollectRange(event.date, window)) {
+      if (!isEventDateInIngestCollectRange(event.date, window)) {
         skipped += 1;
         continue;
       }

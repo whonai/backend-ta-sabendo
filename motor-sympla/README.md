@@ -55,8 +55,10 @@ SYMPPLA_MAX_EVENTS=30 npm run collect -- feira-de-santana-ba
 
 - **`SYMPPLA_MAX_EVENTS`**: padrão **3** — só abre 3 páginas de evento e para.
 - **Filtros desligados** por padrão (qualquer tipo). Ative se quiser:
-  - `SYMPPLA_FILTER_PARTY=1` — só festa/agito
-  - `SYMPPLA_FILTER_DATE=1` — hoje → 31/12 (`SYMPPLA_FILTER_FROM` / `SYMPPLA_FILTER_TO`)
+  - `SYMPLA_FILTER_PARTY=1` — só festa/agito
+  - `SYMPLA_FILTER_DATE=1` — hoje → 31/12 (`SYMPLA_FILTER_FROM` / `SYMPLA_FILTER_TO`)
+  - `SYMPLA_LISTING_WINDOW_DAYS` — vitrine (padrão 14, teto 31; CI GitHub usa **31**)
+  - Typo legado `SYMPPLA_*` (ex. `SYMPPLA_FILTER_FROM`) ainda funciona se o nome `SYMPLA_*` não estiver definido
 
 O JSON é **atualizado a cada evento** salvo (não precisa esperar o fim da fila inteira).
 

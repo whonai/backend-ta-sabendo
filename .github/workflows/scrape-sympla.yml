@@ -55,6 +55,8 @@ jobs:
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       NOMINATIM_USER_AGENT: TaRolandoMotorSympla/1.0 (sympla-event-geocode; contact@tarolando.app)
       SYMPLA_SCHEDULE_TZ: America/Sao_Paulo
+      # Listagem: hoje → +31d (teto do motor; app público continua em 45d)
+      SYMPLA_LISTING_WINDOW_DAYS: '31'
 
     steps:
       - name: Checkout
