@@ -51,6 +51,17 @@ Limite opcional de páginas de evento (útil em testes):
 SYMPPLA_MAX_EVENTS=30 npm run collect -- feira-de-santana-ba
 ```
 
+Rastreio de um `external_id` na listagem / fila / persistência (coleta manual):
+
+```bash
+cd motor-sympla && npm run build
+SYMPLA_TRACE_EXTERNAL_IDS=3686980 SYMPLA_LISTING_WINDOW_DAYS=31 SYMPPLA_MAX_EVENTS=30 npm run collect -- salvador-ba
+# ou com Mongo (server):
+# cd ../server && SYMPLA_TRACE_EXTERNAL_IDS=3686980 SYMPLA_LISTING_WINDOW_DAYS=31 SYMPPLA_MAX_EVENTS=30 npm run collect:sympla
+```
+
+Linhas no stdout: `[sympla-trace:3686980] <etapa> — <detalhe>` (`listagem_resumo` no fim da listagem é o mais útil).
+
 ## Limite e filtros (padrão rápido)
 
 - **`SYMPPLA_MAX_EVENTS`**: padrão **3** — só abre 3 páginas de evento e para.

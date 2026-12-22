@@ -6,6 +6,7 @@ import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
 import type { SymplaCollectDateWindow } from './symplaCollectFilter.js';
 import { classifySymplaListingEvent } from './symplaListingIngest.js';
 import { normalizeSymplaEventUrl } from './symplaUrl.js';
+import { isSymplaTracedExternalId, symplaTraceLog } from './symplaTraceExternalId.js';
 
 const API_URL_HINT =
   /discovery-bff\/search|discovery-bff|\/search\/|search|events|algolia|event-list|discover|catalog|\/v1\/|\/v2\/|graphql/i;
@@ -84,6 +85,7 @@ export type SymplaApiCaptureSink = {
   listingDateWindow: SymplaCollectDateWindow;
   listingEarlyStop: SymplaListingEarlyStop;
   log: Log;
+  traceExternalIds?: Set<string>;
 };
 
 export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiCaptureSink): void {
@@ -108,12 +110,30 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
         const keptUrls: string[] = [];
         let rejected = 0;
         let quarantined = 0;
+        const traced = sink.traceExternalIds ?? new Set<string>();
         for (const raw of apiEvents) {
+          if (sink.listingEarlyStop.tripped && isSymplaTracedExternalId(raw.external_id, traced)) {
+            symplaTraceLog(
+              traced,
+              raw.external_id,
+              'api_early_stop',
+              `tripped antes do card; start=${raw.start_date}`
+            );
+          }
           sink.listingEarlyStop.observeStartDate(raw.start_date, sink.listingDateWindow);
           if (sink.listingEarlyStop.tripped) break;
           const verdict = classifySymplaListingEvent(raw, {
             dateWindow: sink.listingDateWindow,
           });
+          if (isSymplaTracedExternalId(raw.external_id, traced)) {
+            const tag =
+              verdict.action === 'keep'
+                ? 'keep'
+                : verdict.action === 'reject'
+                  ? verdict.reason
+                  : verdict.filterReason;
+            symplaTraceLog(traced, raw.external_id, 'api_listagem_verdict', tag);
+          }
           if (verdict.action === 'reject') {
             rejected += 1;
             sink.onListingRejected?.(raw, verdict.reason);

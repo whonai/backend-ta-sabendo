@@ -56,6 +56,7 @@ import { resolveSymplaProxyConfiguration } from './symplaProxyConfiguration.js';
 import { shouldTrackSymplaRateLimitResponse } from './symplaHttpRateLimitSignals.js';
 import { resolveMaxEventPagesForTier } from './cities.js';
 import { findRecentlyUpdatedSymplaExternalIds } from './symplaMongoFreshSkip.js';
+import { isSymplaTracedExternalId, resolveSymplaTraceExternalIds, symplaTraceLog } from './symplaTraceExternalId.js';
 
 export const DEFAULT_MAX_EVENT_PAGES = 6;
 
@@ -118,12 +119,23 @@ function noteHttpBlock(breaker: SymplaCircuitBreaker, status?: number, reason?: 
   else if (reason && /403|429/.test(reason)) breaker.recordWafSignal();
 }
 
-async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEvent): Promise<boolean> {
+async function acceptSymplaEvent(
+  runtime: CrawlRuntime,
+  raw: NormalizedSymplaEvent,
+  tracedIds: Set<string>
+): Promise<boolean> {
   const parsed = withAppCategoryFromSympla(raw);
   runtime.eventsParsed += 1;
+  symplaTraceLog(tracedIds, parsed.external_id, 'accept_inicio', parsed.title);
 
   if (!eventStartWithinListingWeekWindow(parsed.start_date, runtime.listingDateWindow)) {
     runtime.eventsSkippedFilter += 1;
+    symplaTraceLog(
+      tracedIds,
+      parsed.external_id,
+      'accept_rejeitado',
+      `fora_janela_listagem ${runtime.listingDateWindow.fromYmd}→${runtime.listingDateWindow.toYmd} start=${parsed.start_date}`
+    );
     runtime.log.info(`Ignorado (semana:${runtime.listingDateWindow.fromYmd}→${runtime.listingDateWindow.toYmd}): ${parsed.title}`);
     return false;
   }
@@ -131,6 +143,7 @@ async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEve
   const qualityReject = rejectSymplaEventForPresencialApp(parsed);
   if (qualityReject) {
     runtime.eventsSkippedFilter += 1;
+    symplaTraceLog(tracedIds, parsed.external_id, 'accept_rejeitado', `qualidade:${qualityReject}`);
     runtime.log.info(`Ignorado (${qualityReject}): ${parsed.title}`);
     return false;
   }
@@ -138,6 +151,7 @@ async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEve
   const filterReason = symplaBlacklistFilterReason(parsed);
   if (filterReason) {
     rememberSymplaQuarantine(runtime.quarantineById, parsed, filterReason);
+    symplaTraceLog(tracedIds, parsed.external_id, 'accept_quarentena', filterReason);
     runtime.log.info(`Quarentena (${filterReason}): ${parsed.title}`);
     return false;
   }
@@ -145,14 +159,19 @@ async function acceptSymplaEvent(runtime: CrawlRuntime, raw: NormalizedSymplaEve
   const verdict = filterSymplaEvent(parsed, runtime.filterMode);
   if (!verdict.accept) {
     runtime.eventsSkippedFilter += 1;
+    symplaTraceLog(tracedIds, parsed.external_id, 'accept_rejeitado', `filtro_coleta:${verdict.reason}`);
     runtime.log.info(`Ignorado (${verdict.reason}): ${parsed.title} — ${parsed.start_date}`);
     return false;
   }
 
-  if (runtime.collectedIds.has(parsed.external_id)) return false;
+  if (runtime.collectedIds.has(parsed.external_id)) {
+    symplaTraceLog(tracedIds, parsed.external_id, 'accept_pulado', 'ja_em_collectedIds');
+    return false;
+  }
 
   runtime.collected.push(parsed);
   runtime.collectedIds.add(parsed.external_id);
+  symplaTraceLog(tracedIds, parsed.external_id, 'accept_salvo', `collected=${runtime.collected.length}`);
   await Dataset.pushData(parsed);
   await saveEvents(runtime.collected, { citySlug: runtime.citySlug, outputDir: runtime.outputDir });
   runtime.log.info(`Salvo parcial (${runtime.collected.length}/${runtime.maxEventPages}): ${parsed.title}`);
@@ -179,6 +198,12 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const listingIngestOptions = { dateWindow: listingDateWindow };
   const listingEarlyStop = new SymplaListingEarlyStop();
   const circuitBreaker = new SymplaCircuitBreaker();
+  const tracedExternalIds = resolveSymplaTraceExternalIds();
+  if (tracedExternalIds.size > 0) {
+    console.log(
+      `[sympla-trace] rastreando external_id(s): ${[...tracedExternalIds].join(', ')} | janela ${listingDateWindow.fromYmd}→${listingDateWindow.toYmd} | maxEventPages=${maxEventPages}`
+    );
+  }
   const crawlState = { aborted: false };
   let eventLinksFound = 0;
   let eventsParsed = 0;
@@ -194,6 +219,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     log: { info: (m: string) => void }
   ): void => {
     for (const raw of sortSymplaEventsByStartDate(raws)) {
+      if (listingEarlyStop.tripped && isSymplaTracedExternalId(raw.external_id, tracedExternalIds)) {
+        symplaTraceLog(
+          tracedExternalIds,
+          raw.external_id,
+          'listagem_early_stop',
+          `tripped antes deste card; start=${raw.start_date}`
+        );
+      }
       listingEarlyStop.observeStartDate(raw.start_date, listingDateWindow);
       if (listingEarlyStop.tripped) break;
       const verdict = mergeSymplaListingEventIntoCatalog(
@@ -203,6 +236,15 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         listingIngestOptions,
         quarantineById
       );
+      if (isSymplaTracedExternalId(raw.external_id, tracedExternalIds)) {
+        const extra =
+          verdict.action === 'quarantine'
+            ? verdict.filterReason
+            : verdict.action === 'reject'
+              ? verdict.reason
+              : 'keep';
+        symplaTraceLog(tracedExternalIds, raw.external_id, 'listagem_verdict', extra);
+      }
       if (verdict.action === 'reject') {
         eventsSkippedFilter += 1;
         log.info(`Listagem descarta (${verdict.reason}): ${raw.title}`);
@@ -232,6 +274,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           scrapedAtIso: runStartedAt,
           listingDateWindow,
           listingEarlyStop,
+          traceExternalIds: tracedExternalIds,
           log,
           onHttpStatus: (status, url, contentType) => {
             if (!shouldTrackSymplaRateLimitResponse(url, contentType)) return;
@@ -248,11 +291,13 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           onListingRejected: (ev, reason) => {
             listingRejectedIds.add(ev.external_id);
             eventsSkippedFilter += 1;
+            symplaTraceLog(tracedExternalIds, ev.external_id, 'api_listagem_reject', reason);
             log.info(`Listagem descarta (${reason}): ${ev.title}`);
           },
           onListingQuarantined: (ev, filterReason) => {
             listingRejectedIds.add(ev.external_id);
             rememberSymplaQuarantine(quarantineById, ev, filterReason);
+            symplaTraceLog(tracedExternalIds, ev.external_id, 'api_listagem_quarentena', filterReason);
             log.info(`Listagem quarentena (${filterReason}): ${ev.title}`);
           },
           addEvents: (events) => {
@@ -402,7 +447,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         for (const ev of apiEventsById.values()) {
           if (!isSymplaApiEventDetailComplete(ev)) continue;
           if (freshMongoIds.has(ev.external_id)) continue;
-          await acceptSymplaEvent(runtime, ev);
+          await acceptSymplaEvent(runtime, ev, tracedExternalIds);
         }
         syncCounters();
 
@@ -438,6 +483,22 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
             return true;
           })
           .slice(0, remainingEventPageSlots);
+
+        for (const traceId of tracedExternalIds) {
+          const inUnique = uniqueUrls.some((url) => symplaExternalIdFromUrl(url) === traceId);
+          const fromApi = apiEventsById.get(traceId);
+          const apiComplete = fromApi ? isSymplaApiEventDetailComplete(fromApi) : false;
+          const enqueued = toEnqueue.some((url) => symplaExternalIdFromUrl(url) === traceId);
+          symplaTraceLog(
+            tracedExternalIds,
+            traceId,
+            'listagem_resumo',
+            `inUniqueUrls=${inUnique} inApiCatalog=${Boolean(fromApi)} apiDetailComplete=${apiComplete} ` +
+              `listingRejected=${listingRejectedIds.has(traceId)} freshMongo=${freshMongoIds.has(traceId)} ` +
+              `collected=${collectedIds.has(traceId)} enqueuedPageScrape=${enqueued} ` +
+              `earlyStop=${listingEarlyStop.tripped} slotsRestantes=${remainingEventPageSlots}`
+          );
+        }
 
         eventPagesSkippedFreshMongo += skippedFreshThisBatch;
         if (skippedFreshThisBatch > 0) {
@@ -492,7 +553,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           return;
         }
 
-        await acceptSymplaEvent(runtime, parsed);
+        await acceptSymplaEvent(runtime, parsed, tracedExternalIds);
         syncCounters();
       }
     },
