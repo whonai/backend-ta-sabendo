@@ -24,11 +24,14 @@ import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import {
   buildInstagramEventsCollectionDoc,
   flyerPrimaryExtractionText,
-  instagramExternalIdFromMediaId,
+  instagramIngestExternalId,
   instagramIngestMongoUpdate,
   resolveInstagramCitySlug,
   storeOcrTextForReview,
 } from '../events/instagramEventsCollectionDoc';
+import { enrichPrintExtractedEvent } from '../events/printImportEnrichment';
+import type { GeminiFlyerExtractedFields } from '../eventExtractor/flyerIaExtractedFields';
+import type { GeoPrecision } from '../geo/ingestGeoValidation';
 import { upsertEventWithEnrichment } from '../events/eventIngestionService';
 import { resolveInstagramIngestGeo } from '../geo/instagramIngestGeo';
 import { extractCitySlugFromAddressOrText } from '../../utils/eventsIngestSchedule';
@@ -38,6 +41,65 @@ import { ingestInstagramFlyerFromLocalImage } from './instagramFlyerIngestServic
 import { mimeTypeFromImagePath } from '../events/flyerImageDataUrl';
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
+
+function agendaItemToFlyerExtractedFields(item: ParsedAgendaEvent): GeminiFlyerExtractedFields {
+  const priceStr = item.price != null ? `R$ ${item.price}` : '';
+  return {
+    title: item.title,
+    artists: item.artists ?? [],
+    category: 'shows',
+    date: item.date && isValidYmd(item.date) ? item.date : '',
+    startTime: item.startTime && /^\d{2}:\d{2}$/.test(item.startTime) ? item.startTime : '',
+    venueName: item.venueName?.trim() || 'Local a confirmar',
+    neighborhood: item.neighborhood?.trim() || '',
+    city: '',
+    state: 'BA',
+    suggestedAddress: item.address?.trim() || '',
+    isOnline: false,
+    price: priceStr,
+    isFree: false,
+    ...(item.description?.trim() ? { description: item.description.trim() } : {}),
+  };
+}
+
+async function resolveFlyerDivulgadorGeoFromAgendaItem(item: ParsedAgendaEvent): Promise<{
+  venueName: string;
+  address: string;
+  neighborhood: string;
+  coordinates: { lat: number; lng: number };
+  geoPrecision?: GeoPrecision;
+  municipalityName?: string | null;
+  municipalityUf?: string | null;
+  citySlugHint?: string;
+}> {
+  const enriched = await enrichPrintExtractedEvent(agendaItemToFlyerExtractedFields(item), {
+    linkedVenueId: undefined,
+  });
+  const lat = enriched.geo.lat;
+  const lng = enriched.geo.lng;
+  const hasPin = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+  const citySlugHint =
+    enriched.geo.citySlug ||
+    extractCitySlugFromAddressOrText(
+      [enriched.address, enriched.extracted.neighborhood, enriched.extracted.venueName]
+        .filter(Boolean)
+        .join(', ')
+    ) ||
+    undefined;
+
+  return {
+    venueName: enriched.extracted.venueName,
+    address: enriched.address,
+    neighborhood: enriched.extracted.neighborhood?.trim() || '',
+    coordinates: hasPin
+      ? { lat: lat!, lng: lng! }
+      : { lat: Number.NaN, lng: Number.NaN },
+    geoPrecision: enriched.geo.geoPrecision,
+    municipalityName: enriched.extracted.city?.trim() || null,
+    municipalityUf: enriched.extracted.state?.trim() || 'BA',
+    citySlugHint,
+  };
+}
 
 function agendaMultiExtractEnabled(): boolean {
   const flag = String(process.env.EVENT_AGENDA_MULTI_EXTRACT ?? 'true').trim().toLowerCase();
@@ -179,6 +241,9 @@ export class StoryProcessingPipeline {
       citySlugHint?: string | null;
       municipalityName?: string | null;
       municipalityUf?: string | null;
+      geoPrecision?: GeoPrecision;
+      ingestRowIndex?: number;
+      ingestRowTotal?: number;
     }
   ): Promise<
     | { kind: 'created'; eventId: string }
@@ -192,10 +257,15 @@ export class StoryProcessingPipeline {
     const nowIso = new Date().toISOString();
     const eventId = uuidv4();
     const dateYmd = isValidYmd(input.date) ? input.date : '';
+    const externalId = instagramIngestExternalId(
+      story.instagramMediaId,
+      input.ingestRowIndex,
+      input.ingestRowTotal
+    );
 
     const citySlug = resolveInstagramCitySlug({
       id: eventId,
-      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
+      externalId,
       title,
       dateYmd,
       startTimeHm: input.startTime || '',
@@ -212,17 +282,31 @@ export class StoryProcessingPipeline {
       municipalityUf: input.municipalityUf,
     });
 
-    const resolvedGeo = await resolveInstagramIngestGeo({
+    const flyerVenue = isFlyerTechnicalVenueId(story.venueId);
+    let resolvedGeo = await resolveInstagramIngestGeo({
       lat: input.coordinates.lat,
       lng: input.coordinates.lng,
       address: input.address,
       venueName: input.venueName,
       citySlug,
     });
+    if (
+      flyerVenue &&
+      input.geoPrecision &&
+      resolvedGeo == null &&
+      Number.isFinite(input.coordinates.lat) &&
+      Number.isFinite(input.coordinates.lng)
+    ) {
+      resolvedGeo = {
+        lat: input.coordinates.lat,
+        lng: input.coordinates.lng,
+        geoPrecision: input.geoPrecision,
+      };
+    }
 
     const doc = buildInstagramEventsCollectionDoc({
       id: eventId,
-      externalId: instagramExternalIdFromMediaId(story.instagramMediaId),
+      externalId,
       title,
       description: input.description,
       artists: input.artists,
@@ -283,14 +367,18 @@ export class StoryProcessingPipeline {
         };
 
   const createdIds: string[] = [];
-    for (const item of items) {
+    const agendaTotal = items.length;
+    for (let rowIndex = 0; rowIndex < items.length; rowIndex += 1) {
+      const item = items[rowIndex]!;
       const saved = await this.persistPendingFromAgendaItem(
         story,
         textForExtraction,
         permalink,
         item,
         defaultCoords,
-        venue
+        venue,
+        rowIndex,
+        agendaTotal
       );
       if (saved.kind === 'created') createdIds.push(saved.eventId);
     }
@@ -318,7 +406,9 @@ export class StoryProcessingPipeline {
     permalink: string,
     item: ParsedAgendaEvent,
     defaultCoords: { lat: number; lng: number },
-    venue: Record<string, unknown> | null
+    venue: Record<string, unknown> | null,
+    ingestRowIndex: number,
+    ingestRowTotal: number
   ): Promise<
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
@@ -328,30 +418,45 @@ export class StoryProcessingPipeline {
       String(venue?.name || '')
     );
     const flyerVenue = isFlyerTechnicalVenueId(story.venueId);
-    const address = flyerVenue
+    let address = flyerVenue
       ? item.address?.trim() || ''
       : item.address || String(venue?.address || '');
-    const neighborhoodRaw = flyerVenue
+    let neighborhoodRaw = flyerVenue
       ? normalizeIngestNeighborhood(item.neighborhood)
       : normalizeIngestNeighborhood(item.neighborhood) ||
         normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
-    const citySlugHint = flyerVenue
+    let citySlugHint = flyerVenue
       ? extractCitySlugFromAddressOrText(
           [address, neighborhoodRaw, venueName].filter(Boolean).join(', ')
         ) ?? undefined
       : undefined;
-    const venueHints = applyFeiraKnownVenueHints({
+    let venueHints = applyFeiraKnownVenueHints({
       venueName,
       neighborhood: neighborhoodRaw,
       citySlug: citySlugHint,
       municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
     });
-    const neighborhood = venueHints.neighborhood;
-    const resolvedVenueName = venueHints.venueName;
+    let neighborhood = venueHints.neighborhood;
+    let resolvedVenueName = venueHints.venueName;
     const priceStr = item.price != null ? `R$ ${item.price}` : '';
-    const coords = flyerVenue
-      ? { lat: Number.NaN, lng: Number.NaN }
-      : defaultCoords;
+    let coords = flyerVenue ? { lat: Number.NaN, lng: Number.NaN } : defaultCoords;
+    let geoPrecision: GeoPrecision | undefined;
+    let municipalityName = flyerVenue
+      ? null
+      : (venue?.municipalityName as string | undefined);
+    let municipalityUf = flyerVenue ? null : (venue?.municipalityUf as string | undefined);
+
+    if (flyerVenue) {
+      const geoResolved = await resolveFlyerDivulgadorGeoFromAgendaItem(item);
+      resolvedVenueName = geoResolved.venueName;
+      address = geoResolved.address;
+      neighborhood = geoResolved.neighborhood;
+      coords = geoResolved.coordinates;
+      geoPrecision = geoResolved.geoPrecision;
+      municipalityName = geoResolved.municipalityName ?? null;
+      municipalityUf = geoResolved.municipalityUf ?? 'BA';
+      citySlugHint = geoResolved.citySlugHint;
+    }
 
     return this.persistPendingEvent(story, [story.instagramMediaId], textForExtraction, permalink, {
       title: item.title,
@@ -365,8 +470,11 @@ export class StoryProcessingPipeline {
       artists: item.artists,
       description: item.description || undefined,
       citySlugHint,
-      municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
-      municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
+      municipalityName,
+      municipalityUf,
+      geoPrecision,
+      ingestRowIndex,
+      ingestRowTotal,
     });
   }
 
@@ -526,6 +634,56 @@ export class StoryProcessingPipeline {
     });
 
     const priceStr = extraction.event.price != null ? `R$ ${extraction.event.price}` : '';
+    let persistVenueName = venueHints.venueName;
+    let persistAddress = address;
+    let persistNeighborhood = venueHints.neighborhood;
+    let persistCoords = defaultCoords;
+    let persistCitySlugHint = citySlugHintExtraction;
+    let persistMunicipalityName = flyerVenue
+      ? null
+      : (venue?.municipalityName as string | undefined);
+    let persistMunicipalityUf = flyerVenue ? null : (venue?.municipalityUf as string | undefined);
+    let singleEventGeoPrecision: GeoPrecision | undefined;
+
+    if (flyerVenue) {
+      const enriched = await enrichPrintExtractedEvent(
+        {
+          title: extraction.event.title || 'Evento (revisar)',
+          artists: extraction.event.artists ?? [],
+          category: 'shows',
+          date:
+            extraction.event.date && isValidYmd(extraction.event.date)
+              ? extraction.event.date
+              : '',
+          startTime: extraction.event.startTime || '',
+          venueName: extractedVenueName || 'Local a confirmar',
+          neighborhood: neighborhoodRaw,
+          city: '',
+          state: 'BA',
+          suggestedAddress: addressFromCaption,
+          isOnline: false,
+          price: priceStr,
+          isFree: false,
+          ...(extraction.event.description
+            ? { description: extraction.event.description }
+            : {}),
+        },
+        { linkedVenueId: undefined }
+      );
+      persistVenueName = enriched.extracted.venueName;
+      persistAddress = enriched.address;
+      persistNeighborhood = enriched.extracted.neighborhood?.trim() || '';
+      const lat = enriched.geo.lat;
+      const lng = enriched.geo.lng;
+      if (lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+        persistCoords = { lat, lng };
+      }
+      singleEventGeoPrecision = enriched.geo.geoPrecision;
+      persistMunicipalityName = enriched.extracted.city?.trim() || null;
+      persistMunicipalityUf = enriched.extracted.state?.trim() || 'BA';
+      persistCitySlugHint = enriched.geo.citySlug || persistCitySlugHint;
+    }
+
     const saved = await this.persistPendingEvent(
       story,
       groupMediaIds,
@@ -537,15 +695,16 @@ export class StoryProcessingPipeline {
         startTime: extraction.event.startTime || '',
         endTime: extraction.event.endTime || undefined,
         priceStr,
-        venueName: venueHints.venueName,
-        address,
-        neighborhood: venueHints.neighborhood,
-        coordinates: defaultCoords,
+        venueName: persistVenueName,
+        address: persistAddress,
+        neighborhood: persistNeighborhood,
+        coordinates: persistCoords,
         artists: extraction.event.artists,
         description: extraction.event.description || undefined,
-        citySlugHint: citySlugHintExtraction,
-        municipalityName: flyerVenue ? null : (venue?.municipalityName as string | undefined),
-        municipalityUf: flyerVenue ? null : (venue?.municipalityUf as string | undefined),
+        citySlugHint: persistCitySlugHint,
+        municipalityName: persistMunicipalityName,
+        municipalityUf: persistMunicipalityUf,
+        geoPrecision: singleEventGeoPrecision,
       }
     );
 

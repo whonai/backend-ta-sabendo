@@ -18,7 +18,7 @@ import { flyerIaMongoUpsert } from '../events/flyerIaEventsCollectionDoc';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { invalidatePublicEventsListCache } from '../events/publicEventsListCache';
 import { upsertEventWithEnrichment } from '../events/eventIngestionService';
-import { instagramExternalIdFromMediaId } from '../events/instagramEventsCollectionDoc';
+import { instagramIngestExternalId } from '../events/instagramEventsCollectionDoc';
 import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
@@ -85,8 +85,7 @@ function instagramProvenanceFields(provenance: InstagramFlyerProvenance): Record
 }
 
 function externalIdForFlyerRow(mediaId: string, index: number, total: number): string {
-  const base = instagramExternalIdFromMediaId(mediaId);
-  return total > 1 ? `${base}__${index}` : base;
+  return instagramIngestExternalId(mediaId, index, total);
 }
 
 async function applyInstagramProvenance(

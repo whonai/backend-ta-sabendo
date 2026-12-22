@@ -145,7 +145,37 @@ export function storeOcrTextForReview(ocrText: string, captionHint?: string): st
   return `${ocr}\n\n${OCR_REVIEW_CAPTION_MARKER}\n\n${caption}`;
 }
 
+/** Sufixos Apify de carrossel/sidecar — chave de idempotência deve incluir o slide. */
+export function isInstagramCarouselSlideMediaId(mediaId: string): boolean {
+  const id = mediaId.trim();
+  return (
+    id.includes('__slide_') || id.includes('__img_') || id.includes('__row_')
+  );
+}
+
+/**
+ * Id externo estável para eventos IG (shortcode/parent ou slide completo).
+ * Carrossel: preserva `parent__slide_*` para slides 2…N não colidirem com o slide 1.
+ */
 export function instagramExternalIdFromMediaId(mediaId: string): string {
-  const base = mediaId.includes('__') ? mediaId.split('__')[0]! : mediaId;
+  const trimmed = mediaId.trim();
+  if (!trimmed) return '';
+  if (isInstagramCarouselSlideMediaId(trimmed)) {
+    return trimmed;
+  }
+  const base = trimmed.includes('__') ? trimmed.split('__')[0]! : trimmed;
   return base.trim();
+}
+
+/** Vários eventos no mesmo slide/imagem: sufixo `__0`, `__1`, … após a chave do slide. */
+export function instagramIngestExternalId(
+  mediaId: string,
+  rowIndex?: number,
+  totalRows?: number
+): string {
+  const base = instagramExternalIdFromMediaId(mediaId);
+  if (totalRows != null && totalRows > 1 && rowIndex != null) {
+    return `${base}__${rowIndex}`;
+  }
+  return base;
 }
