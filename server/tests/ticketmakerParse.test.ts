@@ -1,4 +1,7 @@
-import { parseTicketmakerEventDetailPage } from '../src/services/motor-ticketmaker/parseTicketmakerEventDetail';
+import {
+  isTicketmakerPrivateGuestPage,
+  parseTicketmakerEventDetailPage,
+} from '../src/services/motor-ticketmaker/parseTicketmakerEventDetail';
 import { parseTicketmakerListingFragment } from '../src/services/motor-ticketmaker/parseTicketmakerListingFragment';
 import { ticketmakerLocationMatchesTargetCities } from '../src/services/motor-ticketmaker/ticketmakerCityFilter';
 
@@ -36,6 +39,13 @@ describe('ticketmaker parsers', () => {
     expect(detail!.sourceUrl).not.toContain('utm_');
     expect(detail!.locationText).toMatch(/Salvador\/BA/i);
     expect(detail!.lat).toBeCloseTo(-12.952832, 3);
+  });
+
+  it('detecta página de link privado (sem detalhe do evento)', () => {
+    const privateHtml =
+      '<form action="/Home/ValidarDocumento"><h2>Identifique-se</h2>Link exclusivo</form>';
+    expect(isTicketmakerPrivateGuestPage(privateHtml)).toBe(true);
+    expect(parseTicketmakerEventDetailPage(privateHtml, 'https://vendas.ticketmaker.com.br/x/1-1')).toBeNull();
   });
 
   it('filtra listagem para Salvador', () => {

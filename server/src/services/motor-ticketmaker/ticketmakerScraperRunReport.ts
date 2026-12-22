@@ -101,6 +101,7 @@ export async function finalizeTicketmakerScraperRunReport(
         accepted: summary.accepted,
         skipped: summary.skipped,
         errors: summary.errors,
+        discard: summary.discard,
         savedPublished: summary.mongo.savedPublished,
         savedPendingLocation: summary.mongo.savedPendingLocation,
         upserted: summary.mongo.upserted,
