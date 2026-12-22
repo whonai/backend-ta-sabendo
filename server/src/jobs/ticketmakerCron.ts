@@ -32,7 +32,9 @@ export async function runTicketmakerIngestJob(
     console.log(
       `[collect:ticketmaker] status=${summary.status} partial=${summary.partial} durationMs=${summary.durationMs} ` +
         `discovered=${summary.discovered} skippedUnchanged=${summary.skippedUnchanged} fetched=${summary.fetched} ` +
-        `created=${summary.created} updated=${summary.updated} errors=${summary.errors}`
+        `created=${summary.created} updated=${summary.updated} errors=${summary.errors} ` +
+        `accepted=${summary.accepted} skipped=${summary.skipped} ` +
+        `discard=${JSON.stringify(summary.discard)}`
     );
 
     if (env.TICKETMAKER_DRY_RUN?.trim() !== '1') {

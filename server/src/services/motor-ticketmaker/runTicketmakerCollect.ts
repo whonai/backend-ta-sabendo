@@ -12,6 +12,10 @@ import {
   type TicketmakerMongoUpsertResult,
 } from './upsertTicketmakerEvents';
 import { listMissingEventPublishFields } from '../events/validateEventForPublish';
+import {
+  emptyTicketmakerDiscardCounts,
+  type TicketmakerCollectDiscardCounts,
+} from './ticketmakerCollectDiscard';
 
 export type TicketmakerJobStatus = 'ok' | 'partial' | 'degraded';
 
@@ -29,6 +33,7 @@ export type TicketmakerCollectSummary = {
   toYmd: string;
   accepted: number;
   skipped: number;
+  discard: TicketmakerCollectDiscardCounts;
   mongo: TicketmakerMongoUpsertResult;
   checkpointNextIndex: number;
 };
@@ -87,6 +92,7 @@ export async function runTicketmakerCollectBatch(
   let errors = 0;
   let accepted = 0;
   let skipped = 0;
+  const discard = emptyTicketmakerDiscardCounts();
   let partial = false;
 
   const emptyMongo: TicketmakerMongoUpsertResult = {
@@ -131,6 +137,7 @@ export async function runTicketmakerCollectBatch(
         toYmd: window.toYmd,
         accepted: 0,
         skipped: 0,
+        discard: { ...discard },
         mongo: emptyMongo,
         checkpointNextIndex: 0,
       };
@@ -195,6 +202,8 @@ export async function runTicketmakerCollectBatch(
     fetched = detailResult.fetched;
     errors += detailResult.errors;
     partial = partial || detailResult.partial;
+    discard.filteredCity += detailResult.discard.filteredCity;
+    discard.restrictedFromListing += detailResult.discard.restrictedFromListing;
 
     if (!options.dryRun) {
       await saveTicketmakerCheckpoint({
@@ -211,12 +220,14 @@ export async function runTicketmakerCollectBatch(
         mapLimit(async () => {
           if (!isSescEventInCollectRange(event.date, window)) {
             skipped += 1;
+            discard.outOfCollectWindow += 1;
             return;
           }
           try {
             const mapped = await mapTicketmakerEventToEventDraft(event, nowIso);
             if (mapped.outcome === 'skipped') {
               skipped += 1;
+              discard.mapSkipped += 1;
               if (mapped.skipReason) {
                 console.warn(`[collect:ticketmaker] skip ${event.externalId}: ${mapped.skipReason}`);
               }
@@ -241,6 +252,7 @@ export async function runTicketmakerCollectBatch(
           } catch (err: unknown) {
             errors += 1;
             skipped += 1;
+            discard.mapSkipped += 1;
             const message = err instanceof Error ? err.message : String(err);
             logTicketmakerIngestError({
               stage: 'map',
@@ -271,6 +283,7 @@ export async function runTicketmakerCollectBatch(
         toYmd: window.toYmd,
         accepted,
         skipped,
+        discard: { ...discard },
         mongo: emptyMongo,
         checkpointNextIndex: detailResult.nextIndex,
       };
@@ -297,6 +310,7 @@ export async function runTicketmakerCollectBatch(
       toYmd: window.toYmd,
       accepted,
       skipped,
+      discard: { ...discard },
       mongo,
       checkpointNextIndex: detailResult.nextIndex,
     };

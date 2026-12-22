@@ -62,6 +62,14 @@ function cleanTitle(raw: string): string {
     .trim();
 }
 
+/** Página de convite (PCD/sócio): redireciona para CPF — sem título/data/local do evento no HTML. */
+export function isTicketmakerPrivateGuestPage(html: string): boolean {
+  return (
+    /\/Home\/LinkPrivado/i.test(html) ||
+    (/Identifique-se/i.test(html) && /ValidarDocumento/i.test(html))
+  );
+}
+
 export function parseTicketmakerEventDetailPage(
   html: string,
   fallbackUrl: string

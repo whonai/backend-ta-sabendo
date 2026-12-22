@@ -34,6 +34,9 @@ async function main(): Promise<void> {
       updated: result.updated,
       errors: result.errors,
       partial: result.partial,
+      accepted: result.accepted,
+      skipped: result.skipped,
+      discard: result.discard,
     };
     console.log(JSON.stringify(payload));
 

@@ -2,7 +2,14 @@ import pLimit from 'p-limit';
 import { detectSescIsFree } from '../motor-sesc/sescIsFree';
 import { resolveTicketmakerCityFromLocationText } from './ticketmakerCityFilter';
 import { parseTicketmakerListingScheduleLine } from './ticketmakerDateParse';
-import { parseTicketmakerEventDetailPage } from './parseTicketmakerEventDetail';
+import {
+  isTicketmakerPrivateGuestPage,
+  parseTicketmakerEventDetailPage,
+} from './parseTicketmakerEventDetail';
+import {
+  emptyTicketmakerDiscardCounts,
+  type TicketmakerCollectDiscardCounts,
+} from './ticketmakerCollectDiscard';
 import type { TicketmakerListingStub } from './parseTicketmakerListingFragment';
 import { TicketmakerHttpError, ticketmakerFetchText } from './ticketmakerHttp';
 import { logTicketmakerIngestError } from './ticketmakerIngestLog';
@@ -21,7 +28,61 @@ export type CollectTicketmakerDetailsResult = {
   errors: number;
   nextIndex: number;
   partial: boolean;
+  discard: TicketmakerCollectDiscardCounts;
 };
+
+function pushNormalizedTicketmakerEvent(
+  events: TicketmakerNormalizedEvent[],
+  stub: TicketmakerListingStub,
+  input: {
+    title: string;
+    description: string;
+    startDate: Date;
+    endDate?: Date;
+    timeTbd: boolean;
+    locationText: string;
+    citySlug: string;
+    sourceUrl: string;
+    imageUrl?: string;
+    isFree: boolean;
+    minPriceBrl?: number;
+    lat?: number;
+    lng?: number;
+    detail?: TicketmakerNormalizedEvent['detail'];
+  }
+): void {
+  const venueParts = input.locationText.split(/\s*-\s*/);
+  const venueName =
+    venueParts.length >= 2 ? venueParts.slice(0, -1).join(' - ').trim() : input.locationText;
+
+  events.push({
+    externalId: stub.externalId,
+    title: input.title,
+    description: input.description,
+    date: input.startDate,
+    endDate: input.endDate,
+    timeTbd: input.timeTbd,
+    imageUrl: input.imageUrl || stub.imageUrl,
+    sourceUrl: input.sourceUrl,
+    locationText: input.locationText,
+    citySlug: input.citySlug,
+    venueName: venueName || stub.locationText,
+    address: input.locationText,
+    lat: input.lat,
+    lng: input.lng,
+    isFree: input.isFree,
+    priceText: resolvePriceText(input.isFree, input.minPriceBrl),
+    contentHash: stub.contentHash,
+    listing: {
+      title: stub.title,
+      locationText: stub.locationText,
+      scheduleLine: stub.scheduleLine,
+      imageUrl: stub.imageUrl,
+      contentHash: stub.contentHash,
+    },
+    detail: input.detail,
+  });
+}
 
 function resolvePriceText(isFree: boolean, minPrice?: number): string {
   if (isFree) return 'Gratuito';
@@ -40,6 +101,7 @@ export async function collectTicketmakerEventDetails(
   const startIndex = Math.max(0, options?.startIndex ?? 0);
 
   const events: TicketmakerNormalizedEvent[] = [];
+  const discard = emptyTicketmakerDiscardCounts();
   let fetched = 0;
   let errors = 0;
   let partial = false;
@@ -62,22 +124,72 @@ export async function collectTicketmakerEventDetails(
             const html = await ticketmakerFetchText(stub.canonicalUrl);
             fetched += 1;
             const detail = parseTicketmakerEventDetailPage(html, stub.canonicalUrl);
+            const listingSchedule = parseTicketmakerListingScheduleLine(stub.scheduleLine);
+
             if (!detail) {
+              if (isTicketmakerPrivateGuestPage(html)) {
+                const locationText = stub.locationText;
+                const citySlug = resolveTicketmakerCityFromLocationText(locationText);
+                if (!citySlug) {
+                  discard.filteredCity += 1;
+                  return;
+                }
+                const startDate = listingSchedule?.date;
+                if (!startDate || Number.isNaN(startDate.getTime())) {
+                  errors += 1;
+                  logTicketmakerIngestError({
+                    stage: 'detail_parse',
+                    errorCode: 'restricted_missing_date',
+                    externalId: stub.externalId,
+                    sourceUrl: stub.canonicalUrl,
+                    message: 'link privado sem data na listagem',
+                  });
+                  return;
+                }
+                const title = stub.title.trim();
+                if (!title) {
+                  errors += 1;
+                  logTicketmakerIngestError({
+                    stage: 'detail_parse',
+                    errorCode: 'restricted_missing_title',
+                    externalId: stub.externalId,
+                    sourceUrl: stub.canonicalUrl,
+                    message: 'link privado sem título na listagem',
+                  });
+                  return;
+                }
+                discard.restrictedFromListing += 1;
+                const isFree = detectSescIsFree(title, stub.canonicalUrl);
+                pushNormalizedTicketmakerEvent(events, stub, {
+                  title,
+                  description: title,
+                  startDate,
+                  timeTbd: listingSchedule?.timeTbd ?? true,
+                  locationText,
+                  citySlug,
+                  sourceUrl: stub.canonicalUrl,
+                  isFree,
+                });
+                return;
+              }
+
               errors += 1;
               logTicketmakerIngestError({
                 stage: 'detail_parse',
                 errorCode: 'parse_incomplete',
                 externalId: stub.externalId,
                 sourceUrl: stub.canonicalUrl,
-                message: 'campos mínimos ausentes no HTML',
+                message: 'campos mínimos ausentes no HTML (título, data ou canonical)',
               });
               return;
             }
 
             const citySlug = resolveTicketmakerCityFromLocationText(detail.locationText || stub.locationText);
-            if (!citySlug) return;
+            if (!citySlug) {
+              discard.filteredCity += 1;
+              return;
+            }
 
-            const listingSchedule = parseTicketmakerListingScheduleLine(stub.scheduleLine);
             const startDate = detail.startDate ?? listingSchedule?.date;
             if (!startDate || Number.isNaN(startDate.getTime())) {
               errors += 1;
@@ -92,35 +204,20 @@ export async function collectTicketmakerEventDetails(
             }
 
             const isFree = detectSescIsFree(`${detail.description} ${detail.title}`, detail.sourceUrl);
-            const venueParts = (detail.locationText || stub.locationText).split(/\s*-\s*/);
-            const venueName =
-              venueParts.length >= 2 ? venueParts.slice(0, -1).join(' - ').trim() : detail.locationText;
-
-            events.push({
-              externalId: stub.externalId,
+            pushNormalizedTicketmakerEvent(events, stub, {
               title: detail.title || stub.title,
               description: detail.description || detail.title,
-              date: startDate,
+              startDate,
               endDate: detail.endDate,
               timeTbd: detail.timeTbd ?? listingSchedule?.timeTbd ?? true,
-              imageUrl: detail.imageUrl || stub.imageUrl,
-              sourceUrl: detail.sourceUrl,
               locationText: detail.locationText || stub.locationText,
               citySlug,
-              venueName: venueName || stub.locationText,
-              address: detail.locationText || stub.locationText,
+              sourceUrl: detail.sourceUrl,
+              imageUrl: detail.imageUrl || stub.imageUrl,
+              isFree,
+              minPriceBrl: detail.minPriceBrl,
               lat: detail.lat,
               lng: detail.lng,
-              isFree,
-              priceText: resolvePriceText(isFree, detail.minPriceBrl),
-              contentHash: stub.contentHash,
-              listing: {
-                title: stub.title,
-                locationText: stub.locationText,
-                scheduleLine: stub.scheduleLine,
-                imageUrl: stub.imageUrl,
-                contentHash: stub.contentHash,
-              },
               detail,
             });
           } catch (err: unknown) {
@@ -154,5 +251,5 @@ export async function collectTicketmakerEventDetails(
     nextIndex = stubs.length;
   }
 
-  return { events, fetched, errors, nextIndex, partial };
+  return { events, fetched, errors, nextIndex, partial, discard };
 }
