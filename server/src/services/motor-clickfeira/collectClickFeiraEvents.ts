@@ -1,6 +1,7 @@
 import { formatEventTitle } from '../motor-sesc/formatEventTitle';
 import { ingestCollectWindow } from '../events/ingestCollectHorizon';
 import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
+import { sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
 import { clickFeiraListingUrlForPage } from './clickfeiraConstants';
 import {
   clickFeiraEventYmd,
@@ -8,15 +9,19 @@ import {
 } from './clickfeiraDateParse';
 import { clickFeiraFetchText, sleepClickFeiraRateLimit } from './clickfeiraHttp';
 import {
+  classifyClickFeiraListingCollectTarget,
   isClickFeiraBateVoltaListingCard,
   isClickFeiraFeiraLocalEvent,
+  resolveClickFeiraBahiaCitySlugFromListing,
   resolveClickFeiraGeoFromLocation,
+  type ClickFeiraListingCollectTarget,
 } from './clickfeiraLocation';
 import {
   findClickFeiraMongoDetailCacheForListing,
   resolveClickFeiraListingDetailCacheHit,
   type ClickFeiraMongoDetailCacheHit,
 } from './clickfeiraMongoDetailCache';
+import { findClickFeiraBahiaListingMongoDuplicates } from './clickfeiraMongoBahiaDedup';
 import { parseClickFeiraEventDetailPage } from './parseClickFeiraEventDetailPage';
 import { parseClickFeiraListingPage } from './parseClickFeiraListingPage';
 import type { ClickFeiraListingCard, ClickFeiraNormalizedEvent } from './types';
@@ -32,12 +37,20 @@ export type ClickFeiraCollectResult = {
   events: ClickFeiraNormalizedEvent[];
   listed: number;
   listedFeira: number;
+  listedBahia: number;
   discardedBateVolta: number;
   discardedForaFeira: number;
   discardedDate: number;
+  skipDuplicadoSalvador: number;
   detailErrors: number;
   detailSkippedComplete: number;
   touchedCompleteExternalIds: string[];
+};
+
+type ClickFeiraListingWorkItem = {
+  card: ClickFeiraListingCard;
+  target: ClickFeiraListingCollectTarget;
+  bahiaCitySlug?: string;
 };
 
 function shouldStopPaginationForHorizon(
@@ -55,6 +68,10 @@ function shouldStopPaginationForHorizon(
   if (ymds.length === 0) return false;
   const maxYmd = ymds.sort().at(-1)!;
   return maxYmd > toYmd;
+}
+
+function listingTitleForDedup(card: ClickFeiraListingCard): string {
+  return sanitizeEventTitle(formatEventTitle(card.title));
 }
 
 export async function collectClickFeiraEvents(
@@ -77,9 +94,11 @@ export async function collectClickFeiraEvents(
     events: [],
     listed: 0,
     listedFeira: 0,
+    listedBahia: 0,
     discardedBateVolta: 0,
     discardedForaFeira: 0,
     discardedDate: 0,
+    skipDuplicadoSalvador: 0,
     detailErrors: 0,
     detailSkippedComplete: 0,
     touchedCompleteExternalIds: [],
@@ -99,7 +118,7 @@ export async function collectClickFeiraEvents(
     aggregate.listed += cards.length;
 
     const horizonStop = shouldStopPaginationForHorizon(cards, window.toYmd, now);
-    const feiraCards: ClickFeiraListingCard[] = [];
+    const workItems: ClickFeiraListingWorkItem[] = [];
 
     for (const card of cards) {
       if (seenSlugs.has(card.slugExternalId)) continue;
@@ -121,23 +140,40 @@ export async function collectClickFeiraEvents(
         continue;
       }
 
-      if (
-        !isClickFeiraFeiraLocalEvent({
-          title: card.title,
-          locationText: card.locationText,
-        })
-      ) {
+      const target = classifyClickFeiraListingCollectTarget({
+        title: card.title,
+        locationText: card.locationText,
+      });
+      if (target === 'discard') {
         aggregate.discardedForaFeira += 1;
         seenSlugs.add(card.slugExternalId);
         continue;
       }
 
-      aggregate.listedFeira += 1;
-      feiraCards.push(card);
+      if (target === 'feira') {
+        aggregate.listedFeira += 1;
+        workItems.push({ card, target });
+        continue;
+      }
+
+      const bahiaCitySlug = resolveClickFeiraBahiaCitySlugFromListing({
+        title: card.title,
+        locationText: card.locationText,
+      });
+      if (!bahiaCitySlug) {
+        aggregate.discardedForaFeira += 1;
+        seenSlugs.add(card.slugExternalId);
+        continue;
+      }
+
+      aggregate.listedBahia += 1;
+      workItems.push({ card, target, bahiaCitySlug });
     }
 
-    if (!options.dryRun && !ignoreDetailCache && feiraCards.length > 0) {
-      const batchCache = await findClickFeiraMongoDetailCacheForListing(feiraCards, {
+    const cardsForDetailCache = workItems.map((row) => row.card);
+
+    if (!options.dryRun && !ignoreDetailCache && cardsForDetailCache.length > 0) {
+      const batchCache = await findClickFeiraMongoDetailCacheForListing(cardsForDetailCache, {
         mongoUri: options.mongoUri,
         onWarning: (message) => console.warn(message),
       });
@@ -146,7 +182,35 @@ export async function collectClickFeiraEvents(
       }
     }
 
-    for (const card of feiraCards) {
+    const bahiaDedupItems = workItems
+      .filter((row) => row.target === 'bahia' && row.bahiaCitySlug)
+      .map((row) => {
+        const schedule = parseClickFeiraListingDateText(row.card.dateText, now)!;
+        return {
+          slugExternalId: row.card.slugExternalId,
+          title: listingTitleForDedup(row.card),
+          startDate: schedule.start,
+          citySlug: row.bahiaCitySlug!,
+        };
+      });
+
+    let bahiaDuplicateSlugs = new Set<string>();
+    if (!options.dryRun && bahiaDedupItems.length > 0) {
+      bahiaDuplicateSlugs = await findClickFeiraBahiaListingMongoDuplicates(bahiaDedupItems, {
+        mongoUri: options.mongoUri,
+        onWarning: (message) => console.warn(message),
+      });
+    }
+
+    for (const work of workItems) {
+      const card = work.card;
+
+      if (work.target === 'bahia' && bahiaDuplicateSlugs.has(card.slugExternalId.trim())) {
+        aggregate.skipDuplicadoSalvador += 1;
+        seenSlugs.add(card.slugExternalId);
+        continue;
+      }
+
       if (!ignoreDetailCache) {
         const cacheHit = resolveClickFeiraListingDetailCacheHit(card, detailCache);
         if (cacheHit?.complete) {
@@ -178,13 +242,17 @@ export async function collectClickFeiraEvents(
           continue;
         }
 
-        const externalId = detail.wpPostId?.trim() || card.slugExternalId;
-        const geo =
-          detail.geo ??
-          resolveClickFeiraGeoFromLocation(card.locationText || 'Local a confirmar');
-        const title = formatEventTitle(card.title);
+        const citySlugHint =
+          work.target === 'bahia'
+            ? work.bahiaCitySlug!
+            : resolveClickFeiraGeoFromLocation(card.locationText).citySlug;
+
+        const geoFromDetail =
+          detail.geo ?? resolveClickFeiraGeoFromLocation(card.locationText, { citySlugHint });
+        const geo = resolveClickFeiraGeoFromLocation(geoFromDetail.venueName, { citySlugHint });
 
         if (
+          work.target === 'feira' &&
           !isClickFeiraFeiraLocalEvent({
             title: card.title,
             locationText: geo.venueName,
@@ -194,6 +262,15 @@ export async function collectClickFeiraEvents(
           seenSlugs.add(card.slugExternalId);
           continue;
         }
+
+        if (work.target === 'bahia' && !geo.citySlug.toLowerCase().endsWith('-ba')) {
+          aggregate.discardedForaFeira += 1;
+          seenSlugs.add(card.slugExternalId);
+          continue;
+        }
+
+        const externalId = detail.wpPostId?.trim() || card.slugExternalId;
+        const title = formatEventTitle(card.title);
 
         aggregate.events.push({
           externalId,

@@ -1,4 +1,7 @@
-import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
+import {
+  extractCitySlugFromAddressOrText,
+  municipalityToCitySlug,
+} from '../../utils/eventsIngestSchedule';
 import {
   CLICKFEIRA_MUNICIPALITY_NAME,
   CLICKFEIRA_STATE_UF,
@@ -79,9 +82,62 @@ export function isClickFeiraBateVoltaListingCard(parts: {
   return BATE_VOLTA_TITLE.test(parts.title);
 }
 
+export type ClickFeiraListingCollectTarget = 'feira' | 'bahia' | 'discard';
+
+const MUNICIPALITY_NAME_BY_CITY_SLUG: Record<string, string> = {
+  'feira-de-santana-ba': CLICKFEIRA_MUNICIPALITY_NAME,
+  'salvador-ba': 'Salvador',
+};
+
+function titleCaseMunicipalityFromCitySlug(citySlug: string): string {
+  const base = citySlug.replace(/-[a-z]{2}$/i, '').trim();
+  if (!base) return citySlug;
+  return base
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
 /**
- * Mantém apenas eventos locais de Feira de Santana.
- * Descarta Salvador/SSA e excursões; aceita menção explícita ou venue típico de Feira.
+ * Cidade na Bahia (fora de Feira) inferida na listagem — ex. Salvador-SSA em excursão local.
+ */
+export function resolveClickFeiraBahiaCitySlugFromListing(parts: {
+  title: string;
+  locationText: string;
+}): string | null {
+  if (isClickFeiraFeiraLocalEvent(parts)) return null;
+
+  const locationText = normalizeClickFeiraLocationText(parts.locationText);
+  const title = normalizeClickFeiraLocationText(parts.title);
+  const combined = `${title} ${locationText}`.trim();
+
+  const fromText = extractCitySlugFromAddressOrText(combined) ?? extractCitySlugFromAddressOrText(locationText);
+  if (fromText?.toLowerCase().endsWith('-ba')) return fromText.trim().toLowerCase();
+
+  if (textLooksLikeSalvadorArea(combined) || /\bsalvador\s*\/?\s*ba\b/i.test(locationText)) {
+    return 'salvador-ba';
+  }
+
+  if (/\b(vit[oó]ria\s+da\s+conquista|ilh[eé]us|itabuna|lauro\s+de\s+freitas|cama[cç]ari)\b/i.test(combined)) {
+    const slug = extractCitySlugFromAddressOrText(`${combined}, BA`);
+    if (slug?.toLowerCase().endsWith('-ba')) return slug.trim().toLowerCase();
+  }
+
+  return null;
+}
+
+export function classifyClickFeiraListingCollectTarget(parts: {
+  title: string;
+  locationText: string;
+}): ClickFeiraListingCollectTarget {
+  if (isClickFeiraFeiraLocalEvent(parts)) return 'feira';
+  if (resolveClickFeiraBahiaCitySlugFromListing(parts)) return 'bahia';
+  return 'discard';
+}
+
+/**
+ * Eventos com venue ou menção explícita em Feira de Santana (listagem local).
  */
 export function isClickFeiraFeiraLocalEvent(parts: {
   title: string;
@@ -100,22 +156,42 @@ export function isClickFeiraFeiraLocalEvent(parts: {
   return false;
 }
 
-export function resolveClickFeiraGeoFromLocation(locationText: string): {
+function inferCitySlugFromLocationText(locationText: string): string {
+  const fromText = extractCitySlugFromAddressOrText(locationText);
+  if (fromText?.toLowerCase().endsWith('-ba')) return fromText.trim().toLowerCase();
+  if (textLooksLikeSalvadorArea(locationText) || /\bsalvador\b/i.test(locationText)) {
+    return 'salvador-ba';
+  }
+  return CLICKFEIRA_TARGET_CITY_SLUG;
+}
+
+export function resolveClickFeiraGeoFromLocation(
+  locationText: string,
+  options?: { citySlugHint?: string }
+): {
   municipalityName: string;
   stateUf: string;
-  citySlug: typeof CLICKFEIRA_TARGET_CITY_SLUG;
+  citySlug: string;
   venueName: string;
   address: string;
 } {
   const venueName = normalizeClickFeiraLocationText(locationText) || 'Local a confirmar';
-  const cityLine = `${CLICKFEIRA_MUNICIPALITY_NAME} - ${CLICKFEIRA_STATE_UF}`;
+  const citySlug = (
+    options?.citySlugHint?.trim().toLowerCase() || inferCitySlugFromLocationText(locationText)
+  ).trim();
+  const stateUf =
+    citySlug.match(/-([a-z]{2})$/i)?.[1]?.toUpperCase() ?? CLICKFEIRA_STATE_UF;
+  const municipalityName =
+    MUNICIPALITY_NAME_BY_CITY_SLUG[citySlug] ?? titleCaseMunicipalityFromCitySlug(citySlug);
+  const cityLine = `${municipalityName} - ${stateUf}`;
+  const normalizedSlug =
+    municipalityName && stateUf
+      ? municipalityToCitySlug(municipalityName, stateUf).toLowerCase()
+      : citySlug;
   return {
-    municipalityName: CLICKFEIRA_MUNICIPALITY_NAME,
-    stateUf: CLICKFEIRA_STATE_UF,
-    citySlug: municipalityToCitySlug(
-      CLICKFEIRA_MUNICIPALITY_NAME,
-      CLICKFEIRA_STATE_UF
-    ) as typeof CLICKFEIRA_TARGET_CITY_SLUG,
+    municipalityName,
+    stateUf,
+    citySlug: normalizedSlug || citySlug,
     venueName,
     address: venueName === 'Local a confirmar' ? cityLine : `${venueName}, ${cityLine}`,
   };

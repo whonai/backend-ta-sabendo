@@ -1,5 +1,3 @@
-import type { CLICKFEIRA_TARGET_CITY_SLUG } from './clickfeiraConstants';
-
 export type ClickFeiraListingCard = {
   slugExternalId: string;
   title: string;
@@ -19,7 +17,7 @@ export type ClickFeiraNormalizedEvent = {
   timeTbd: boolean;
   municipalityName: string;
   stateUf: string;
-  citySlug: typeof CLICKFEIRA_TARGET_CITY_SLUG;
+  citySlug: string;
   venueName: string;
   address: string;
   structuredAttractionText?: string;

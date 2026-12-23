@@ -10,7 +10,6 @@ import { ingestCityCenter } from '../geo/ingestCityCenters';
 import { geocodeAddressNominatim } from '../geo/nominatimGeocode';
 import { classifySescEventCategory } from '../motor-sesc/sescCategory';
 import { formatEventTitle } from '../motor-sesc/formatEventTitle';
-import { isClickFeiraFeiraLocalEvent } from './clickfeiraLocation';
 import { CLICKFEIRA_SOURCE } from './clickfeiraConstants';
 import type { ClickFeiraNormalizedEvent } from './types';
 
@@ -42,16 +41,10 @@ export async function mapClickFeiraEventToEventDraft(
     return { draft: {}, outcome: 'skipped', skipReason: 'externalId ausente' };
   }
 
-  if (
-    !isClickFeiraFeiraLocalEvent({
-      title: event.title,
-      locationText: event.venueName,
-    })
-  ) {
-    return { draft: {}, outcome: 'skipped', skipReason: 'fora de Feira de Santana' };
-  }
-
   const citySlug = event.citySlug.trim().toLowerCase();
+  if (!citySlug.endsWith('-ba')) {
+    return { draft: {}, outcome: 'skipped', skipReason: 'cidade fora da Bahia' };
+  }
   const venueHints = applyFeiraKnownVenueHints({
     venueName: event.venueName,
     citySlug,

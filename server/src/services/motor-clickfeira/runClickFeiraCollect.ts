@@ -16,6 +16,8 @@ export type ClickFeiraCollectSummary = {
   toYmd: string;
   listed: number;
   listedFeira: number;
+  listedBahia: number;
+  skipDuplicadoSalvador: number;
   fetched: number;
   accepted: number;
   skipped: number;
@@ -34,6 +36,8 @@ export async function runClickFeiraCollectBatch(
   const nowIso = new Date().toISOString();
   let listed = 0;
   let listedFeira = 0;
+  let listedBahia = 0;
+  let skipDuplicadoSalvador = 0;
   let fetched = 0;
   let accepted = 0;
   let skipped = 0;
@@ -46,13 +50,22 @@ export async function runClickFeiraCollectBatch(
     const collected = await collectClickFeiraEvents({ dryRun, env });
     listed = collected.listed;
     listedFeira = collected.listedFeira;
+    listedBahia = collected.listedBahia;
+    skipDuplicadoSalvador = collected.skipDuplicadoSalvador;
     fetched = collected.events.length;
     errors = collected.detailErrors;
 
-    if (collected.discardedBateVolta > 0 || collected.discardedForaFeira > 0) {
+    if (
+      collected.discardedBateVolta > 0 ||
+      collected.discardedForaFeira > 0 ||
+      collected.skipDuplicadoSalvador > 0
+    ) {
       console.log(
-        `[collect:clickfeira] descartes listagem: bate-volta=${collected.discardedBateVolta} foraFeira=${collected.discardedForaFeira} data=${collected.discardedDate}`
+        `[collect:clickfeira] descartes listagem: bate-volta=${collected.discardedBateVolta} foraFeira=${collected.discardedForaFeira} skipDuplicadoSalvador=${collected.skipDuplicadoSalvador} data=${collected.discardedDate}`
       );
+    }
+    if (collected.listedBahia > 0) {
+      console.log(`[collect:clickfeira] listagem BA (Salvador/outras): ${collected.listedBahia}`);
     }
     if (collected.detailSkippedComplete > 0) {
       console.log(
@@ -93,6 +106,8 @@ export async function runClickFeiraCollectBatch(
         toYmd: window.toYmd,
         listed,
         listedFeira,
+        listedBahia,
+        skipDuplicadoSalvador,
         fetched,
         accepted,
         skipped,
@@ -128,7 +143,7 @@ export async function runClickFeiraCollectBatch(
     }
 
     console.log(
-      `[collect:clickfeira] listados=${listed} feiraListagem=${listedFeira} fetched=${fetched} accepted=${accepted} skipped=${skipped} errors=${errors}`
+      `[collect:clickfeira] listados=${listed} feiraListagem=${listedFeira} bahiaListagem=${listedBahia} skipDuplicadoSalvador=${skipDuplicadoSalvador} fetched=${fetched} accepted=${accepted} skipped=${skipped} errors=${errors}`
     );
     console.log(
       `[collect:clickfeira] upsert=${mongo.upserted} modified=${mongo.modified} published=${mongo.savedPublished}`
@@ -139,6 +154,8 @@ export async function runClickFeiraCollectBatch(
       toYmd: window.toYmd,
       listed,
       listedFeira,
+      listedBahia,
+      skipDuplicadoSalvador,
       fetched,
       accepted,
       skipped,
