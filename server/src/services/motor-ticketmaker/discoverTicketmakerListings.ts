@@ -4,8 +4,8 @@ import {
   TICKETMAKER_MARKETING_ORIGINS,
 } from './ticketmakerConstants';
 import {
-  TICKETMAKER_HTTP_USER_AGENT,
   describeTicketmakerFetchError,
+  ticketmakerBrowserHeaders,
   ticketmakerFetchResponse,
   ticketmakerHttpTimeoutMs,
   ticketmakerMarketingHttpTimeoutMs,
@@ -151,16 +151,14 @@ async function renewTicketmakerMarketingSession(
 
 function marketingPostHeaders(session: TicketmakerMarketingSession): Record<string, string> {
   const xsrf = decodeXsrfCookie(session.cookieJar);
-  const headers: Record<string, string> = {
-    'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
+  const headers = ticketmakerBrowserHeaders({
     'Content-Type': 'application/x-www-form-urlencoded',
-    Accept: 'text/html,application/json,*/*',
     'X-CSRF-TOKEN': session.csrfToken,
     'X-Requested-With': 'XMLHttpRequest',
     Origin: TICKETMAKER_MARKETING_ORIGIN,
     Referer: `${TICKETMAKER_MARKETING_ORIGIN}/`,
     Cookie: serializeCookies(session.cookieJar),
-  };
+  });
   if (xsrf) {
     headers['X-XSRF-TOKEN'] = xsrf;
   }
@@ -173,11 +171,12 @@ async function ticketmakerPostFormOnce(
   session: TicketmakerMarketingSession
 ): Promise<Response> {
   const formFields = { ...body, _token: session.csrfToken };
-  return fetch(`${TICKETMAKER_MARKETING_ORIGIN}${path}`, {
+  return ticketmakerFetchResponse(`${TICKETMAKER_MARKETING_ORIGIN}${path}`, {
     method: 'POST',
     headers: marketingPostHeaders(session),
     body: new URLSearchParams(formFields).toString(),
-    signal: AbortSignal.timeout(ticketmakerHttpTimeoutMs()),
+    timeoutMs: ticketmakerHttpTimeoutMs(),
+    throwOnHttpError: false,
   });
 }
 

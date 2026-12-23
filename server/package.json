@@ -52,6 +52,7 @@
     "tesseract.js": "^5.1.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.1.6",
+    "undici": "^7.30.5",
     "uuid": "^11.1.0",
     "web-push": "^4.0.0"
   },

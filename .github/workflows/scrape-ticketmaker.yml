@@ -22,6 +22,7 @@ jobs:
       GITHUB_RUN_ID: ${{ github.run_id }}
       TICKETMAKER_MAX_DURATION_MS: 780000
       TICKETMAKER_CONCURRENCY: 5
+      TICKETMAKER_PROXY_URL: ${{ secrets.TICKETMAKER_PROXY_URL }}
 
     steps:
       - name: Checkout
@@ -44,8 +45,12 @@ jobs:
         working-directory: server
         run: npm ci
 
+      - name: Diagnóstico rede TicketMaker (curl)
+        run: curl -I --max-time 10 https://ticketmaker.com.br || true
+
       - name: Coleta TicketMaker e upsert no Mongo
         working-directory: server
         env:
           NODE_ENV: production
+          TICKETMAKER_PROXY_URL: ${{ secrets.TICKETMAKER_PROXY_URL }}
         run: npm run collect:ticketmaker

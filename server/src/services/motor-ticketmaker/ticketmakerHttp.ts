@@ -1,5 +1,43 @@
+import { Agent, ProxyAgent, type Dispatcher } from 'undici';
+
 export const TICKETMAKER_HTTP_USER_AGENT =
-  'TaRolandoMotorTicketMaker/1.0 (event-ingest; contact@tarolando.app)';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const TICKETMAKER_CONNECT_OPTIONS = { timeout: 25_000, family: 4 as const };
+
+let ticketmakerFetchDispatcher: Dispatcher | undefined;
+
+export function getTicketmakerFetchDispatcher(
+  env: NodeJS.ProcessEnv = process.env
+): Dispatcher {
+  if (ticketmakerFetchDispatcher) return ticketmakerFetchDispatcher;
+
+  const proxyUrl = env.TICKETMAKER_PROXY_URL?.trim();
+  if (proxyUrl) {
+    ticketmakerFetchDispatcher = new ProxyAgent({
+      uri: proxyUrl,
+      connect: TICKETMAKER_CONNECT_OPTIONS,
+    });
+  } else {
+    ticketmakerFetchDispatcher = new Agent({
+      connect: TICKETMAKER_CONNECT_OPTIONS,
+    });
+  }
+  return ticketmakerFetchDispatcher;
+}
+
+/** Headers padrão de navegador para requisições ao Ticket Maker. */
+export function ticketmakerBrowserHeaders(
+  extra?: Record<string, string>
+): Record<string, string> {
+  return {
+    'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
+    Accept:
+      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'pt-BR,pt;q=0.9',
+    ...extra,
+  };
+}
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MARKETING_TIMEOUT_MS = 15_000;
@@ -45,10 +83,26 @@ function shouldRetryHttpStatus(status: number): boolean {
 export type TicketmakerFetchInit = RequestInit & {
   timeoutMs?: number;
   maxAttempts?: number;
+  /** Quando false, devolve Response mesmo com HTTP não-OK (ex.: 419 CSRF na descoberta). */
+  throwOnHttpError?: boolean;
+  dispatcher?: Dispatcher;
 };
 
 function ticketmakerBackoffMs(attempt: number): number {
   return 200 * 2 ** (attempt - 1) + jitterMs(120);
+}
+
+function ticketmakerHeaderRecord(
+  headers: RequestInit['headers']
+): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  if (headers instanceof Headers) {
+    return Object.fromEntries(headers.entries());
+  }
+  if (Array.isArray(headers)) {
+    return Object.fromEntries(headers);
+  }
+  return headers;
 }
 
 export async function ticketmakerFetchResponse(
@@ -63,19 +117,28 @@ export async function ticketmakerFetchResponse(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const {
+        timeoutMs: _timeoutMs,
+        maxAttempts: _maxAttempts,
+        throwOnHttpError: _throwOnHttpError,
+        dispatcher: initDispatcher,
+        headers: initHeaders,
+        ...fetchInit
+      } = init ?? {};
       const response = await fetch(url, {
-        ...init,
+        ...fetchInit,
         signal: controller.signal,
-        headers: {
-          'User-Agent': TICKETMAKER_HTTP_USER_AGENT,
-          Accept: 'text/html,application/json,*/*',
-          ...(init?.headers ?? {}),
-        },
-      });
-      if (response.status === 404) {
+        dispatcher: initDispatcher ?? getTicketmakerFetchDispatcher(),
+        headers: ticketmakerBrowserHeaders(ticketmakerHeaderRecord(initHeaders)),
+      } as RequestInit);
+      const passThroughHttpError = init?.throwOnHttpError === false;
+      if (response.status === 404 && !passThroughHttpError) {
         throw new TicketmakerHttpError(`HTTP 404 em ${url}`, { status: 404, retryable: false });
       }
       if (!response.ok) {
+        if (passThroughHttpError) {
+          return response;
+        }
         const retryable = shouldRetryHttpStatus(response.status);
         if (!retryable || attempt >= maxAttempts) {
           throw new TicketmakerHttpError(`HTTP ${response.status} em ${url}`, {
