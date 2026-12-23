@@ -20,6 +20,15 @@ export class SymplaListingEarlyStop {
     this.countingEnabled = true;
   }
 
+  /**
+   * Desliga a contagem (ex.: antes da fila de páginas individuais).
+   * Não altera `tripped` da listagem; só impede novos disparos por `observeStartDate`.
+   */
+  disableObservation(): void {
+    this.countingEnabled = false;
+    this.consecutiveBeyondWindow = 0;
+  }
+
   observeStartDate(startIso: string | null | undefined, window: SymplaCollectDateWindow): void {
     if (this.tripped || !this.countingEnabled) return;
     if (!startIso?.trim()) {

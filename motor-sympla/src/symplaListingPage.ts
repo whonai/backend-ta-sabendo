@@ -289,7 +289,6 @@ export function appendUniqueSymplaListingEventUrls(
 
 export type SymplaListingVitrinePaginationInput = {
   aborted: boolean;
-  earlyStopTripped: boolean;
   slotsRemaining: number;
   workItemsAllocated: number;
   listingPageNum: number;
@@ -298,12 +297,12 @@ export type SymplaListingVitrinePaginationInput = {
 
 /**
  * Continua vitrine (`?page=2`…) enquanto faltar trabalho inédito (páginas individuais / API completa)
- * e ainda há páginas permitidas.
+ * e ainda há páginas permitidas. Early stop da listagem só limita scroll, não esta paginação.
  */
 export function shouldContinueSymplaListingVitrinePagination(
   input: SymplaListingVitrinePaginationInput
 ): boolean {
-  if (input.aborted || input.earlyStopTripped) return false;
+  if (input.aborted) return false;
   if (input.slotsRemaining <= 0) return false;
   if (input.workItemsAllocated >= input.slotsRemaining) return false;
   if (input.listingPageNum >= input.maxListingPages) return false;

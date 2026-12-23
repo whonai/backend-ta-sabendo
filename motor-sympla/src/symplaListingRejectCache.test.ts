@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   loadSymplaListingRejectCache,
   loadSymplaListingRejectCacheState,
+  mergeSymplaListingRejectCacheEntries,
   persistSymplaListingRejectCache,
   SYMPLA_LISTING_REJECT_CACHE_MS,
 } from './symplaListingRejectCache.js';
@@ -13,6 +14,14 @@ import { selectSymplaListingWorkItems } from './symplaListingWorkSelection.js';
 
 test('SYMPLA_LISTING_REJECT_CACHE_MS é 24 horas', () => {
   assert.equal(SYMPLA_LISTING_REJECT_CACHE_MS, 86_400_000);
+});
+
+test('mergeSymplaListingRejectCacheEntries mantém a rejeição mais recente', () => {
+  const merged = mergeSymplaListingRejectCacheEntries(
+    { a: { reason: 'wrong_city', rejectedAt: '2026-01-01T00:00:00.000Z' } },
+    { a: { reason: 'out_of_date_window', rejectedAt: '2026-01-02T00:00:00.000Z' } }
+  );
+  assert.equal(merged.a?.reason, 'out_of_date_window');
 });
 
 test('persist e load do cache de rejeição por cidade', async () => {

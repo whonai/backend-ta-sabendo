@@ -25,7 +25,6 @@ test('appendUniqueSymplaListingEventUrls deduplica mantendo ordem', () => {
 test('shouldContinueSymplaListingVitrinePagination avança com vagas de trabalho inéditas', () => {
   const base = {
     aborted: false,
-    earlyStopTripped: false,
     slotsRemaining: 30,
     listingPageNum: 1,
     maxListingPages: 6,
@@ -45,5 +44,18 @@ test('shouldContinueSymplaListingVitrinePagination avança com vagas de trabalho
       listingPageNum: 6,
     }),
     false
+  );
+});
+
+test('shouldContinueSymplaListingVitrinePagination ignora early stop da listagem', () => {
+  assert.equal(
+    shouldContinueSymplaListingVitrinePagination({
+      aborted: false,
+      slotsRemaining: 30,
+      workItemsAllocated: 2,
+      listingPageNum: 1,
+      maxListingPages: 6,
+    }),
+    true
   );
 });

@@ -256,7 +256,9 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const apiEventsById = new Map<string, NormalizedSymplaEvent>();
   const listingRejectedIds = new Set<string>();
   const listingRejectedReasonById = new Map<string, SymplaListingRejectReason>();
-  const listingRejectCacheState = await loadSymplaListingRejectCacheState(citySlug, outputDir);
+  const listingRejectCacheState = await loadSymplaListingRejectCacheState(citySlug, outputDir, {
+    onWarning: (message) => console.warn(message),
+  });
   const cachedListingRejectIds = listingRejectCacheState.blockedIds;
   for (const id of cachedListingRejectIds) {
     listingRejectedIds.add(id);
@@ -403,12 +405,22 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     const workItemsAllocated = countListingWorkSlots(listingUrlsForWorkSelection());
     return shouldContinueSymplaListingVitrinePagination({
       aborted: crawlState.aborted,
-      earlyStopTripped: listingEarlyStop.tripped,
       slotsRemaining,
       workItemsAllocated,
       listingPageNum,
       maxListingPages: listingMaxPages,
     });
+  };
+
+  const flushListingRejectCache = async (rejectedAtIso: string): Promise<void> => {
+    await persistSymplaListingRejectCache(
+      citySlug,
+      outputDir,
+      listingRejectedIds,
+      listingRejectedReasonById,
+      rejectedAtIso,
+      { onWarning: (message) => console.warn(message) }
+    );
   };
 
   const proxyConfiguration = resolveSymplaProxyConfiguration();
@@ -459,7 +471,6 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
   const crawler = new PlaywrightCrawler({
     maxConcurrency,
-    maxRequestsPerCrawl: 1 + maxEventPages,
     maxRequestsPerMinute,
     ...(proxyConfiguration ? { proxyConfiguration } : {}),
     browserPoolOptions: {
@@ -683,13 +694,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           return;
         }
 
-        await persistSymplaListingRejectCache(
-          citySlug,
-          outputDir,
-          listingRejectedIds,
-          listingRejectedReasonById,
-          runStartedAt
-        );
+        await flushListingRejectCache(runStartedAt);
 
         const listingWork = selectSymplaListingWorkItems({
           listingUrlsInOrder: uniqueUrls,
@@ -747,15 +752,27 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         }
 
+        listingEarlyStop.disableObservation();
+
         if (toEnqueue.length > 0) {
           log.info(
             `[Sympla listagem ${citySlug}] fila raspagem: ${toEnqueue.length} página(s) individual(is)` +
               (skippedFreshThisBatch > 0 ? ` (${skippedFreshThisBatch} pulados Mongo <24h)` : '')
           );
-          await enqueueLinks({
+          const enqueueResult = await enqueueLinks({
             urls: toEnqueue,
             label: EVENT_LABEL,
           });
+          const enqueuedCount = enqueueResult.processedRequests.length;
+          if (enqueuedCount < toEnqueue.length) {
+            log.warning(
+              `[Sympla listagem ${citySlug}] apenas ${enqueuedCount}/${toEnqueue.length} página(s) enfileirada(s) no Crawlee.`
+            );
+          } else {
+            log.info(
+              `[Sympla listagem ${citySlug}] ${enqueuedCount} página(s) enfileirada(s) para raspagem (sem limite artificial de requests).`
+            );
+          }
         } else {
           log.info(
             `Sympla: nenhuma página individual enfileirada (salvos=${collected.length}, ` +
@@ -802,11 +819,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           }
           log.warning(`Não foi possível extrair evento: ${request.url}`);
           syncCounters();
+          await flushListingRejectCache(scrapedAt);
           return;
         }
 
         await acceptSymplaEvent(runtime, parsed, tracedExternalIds);
         syncCounters();
+        await flushListingRejectCache(scrapedAt);
+        return;
       }
     },
     failedRequestHandler({ request, log }, error) {
@@ -821,13 +841,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     },
   ]);
 
-  await persistSymplaListingRejectCache(
-    citySlug,
-    outputDir,
-    listingRejectedIds,
-    listingRejectedReasonById,
-    new Date().toISOString()
-  );
+  await flushListingRejectCache(new Date().toISOString());
 
   const saved = await saveEvents(collected, { citySlug, outputDir });
   return {
