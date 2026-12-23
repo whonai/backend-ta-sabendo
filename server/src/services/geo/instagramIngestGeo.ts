@@ -5,6 +5,7 @@ import {
   validateGeocodeForCityTarget,
 } from './ingestGeoValidation';
 import { geocodeStructuredNominatim } from './nominatimStructuredGeocode';
+import { isCoordOnCityTerrestrialLand } from './cityTerrestrialGeo';
 
 export type ResolvedInstagramGeo = {
   lat: number;
@@ -21,8 +22,12 @@ export async function resolveInstagramIngestGeo(input: {
 }): Promise<ResolvedInstagramGeo | null> {
   const target = cityGeoTargetFromSlug(input.citySlug);
 
+  const coordOnLand = (lat: number, lng: number): boolean =>
+    validateGeocodeForCityTarget(lat, lng, target) &&
+    isCoordOnCityTerrestrialLand(target.citySlug, lat, lng);
+
   if (Number.isFinite(input.lat) && Number.isFinite(input.lng)) {
-    if (validateGeocodeForCityTarget(input.lat, input.lng, target)) {
+    if (coordOnLand(input.lat, input.lng)) {
       return { lat: input.lat, lng: input.lng, geoPrecision: 'exact' };
     }
   }
@@ -36,7 +41,8 @@ export async function resolveInstagramIngestGeo(input: {
     });
     if (
       hit &&
-      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address)
+      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address) &&
+      isCoordOnCityTerrestrialLand(target.citySlug, hit.lat, hit.lng)
     ) {
       return { lat: hit.lat, lng: hit.lng, geoPrecision: 'exact' };
     }
@@ -51,7 +57,8 @@ export async function resolveInstagramIngestGeo(input: {
     });
     if (
       hit &&
-      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address)
+      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address) &&
+      isCoordOnCityTerrestrialLand(target.citySlug, hit.lat, hit.lng)
     ) {
       return { lat: hit.lat, lng: hit.lng, geoPrecision: 'approximate' };
     }

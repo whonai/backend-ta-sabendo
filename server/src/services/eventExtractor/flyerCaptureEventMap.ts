@@ -10,6 +10,10 @@ import { consolidateSameSessionFlyerEvents } from './flyerConsolidateSameSession
 import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
 import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 import { readFlyerFieldProvenanceFromCaptureRow } from './flyerFieldProvenance';
+import {
+  buildFlyerAddressRaw,
+  parseFlyerLocationCandidatesFromGemini,
+} from './flyerLocationCandidates';
 
 export { resolveDayMonthToYmd } from './flyerResolveEventDate';
 
@@ -175,6 +179,14 @@ export function mapCaptureEventToFlyerFields(
   }
 
   const priceLabel = gratuito ? 'Gratuito' : precoTexto;
+  const locationCandidates = parseFlyerLocationCandidatesFromGemini(data);
+  const addressRaw = buildFlyerAddressRaw({
+    venueName: localNome,
+    neighborhood: bairro,
+    suggestedAddress,
+    city,
+    state,
+  });
 
   return {
     title,
@@ -202,6 +214,8 @@ export function mapCaptureEventToFlyerFields(
     ...(titleResolved.titleInferred ? { titleInferred: true } : {}),
     ...(analytics.confidence ? { confidence: analytics.confidence } : {}),
     ...(analytics.reviewReason ? { reviewReason: analytics.reviewReason } : {}),
+    ...(locationCandidates.length > 0 ? { locationCandidates } : {}),
+    ...(addressRaw ? { addressRaw } : {}),
   };
 }
 

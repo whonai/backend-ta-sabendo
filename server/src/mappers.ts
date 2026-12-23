@@ -188,7 +188,14 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     endTime: (raw.endTime as string | undefined) || fromEnd,
   });
 
+  const rawGeoStatus = String(raw.geoStatus ?? '').trim() as
+    | 'verified'
+    | 'fallback_center'
+    | 'needs_review'
+    | '';
+
   let hasGeo =
+    rawGeoStatus !== 'needs_review' &&
     coords?.lat != null &&
     coords?.lng != null &&
     Number.isFinite(coords.lat) &&
@@ -275,6 +282,12 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
         ? Number(raw.eventPushLastSubscriptionCount)
         : undefined,
     ...(geoPrecision ? { geoPrecision } : {}),
+    ...(rawGeoStatus === 'verified' ||
+    rawGeoStatus === 'fallback_center' ||
+    rawGeoStatus === 'needs_review'
+      ? { geoStatus: rawGeoStatus }
+      : {}),
+    ...(raw.addressRaw ? { addressRaw: String(raw.addressRaw) } : {}),
     ...(artists ? { artists } : {}),
     ...(sportMatch.sportCompetition ? { sportCompetition: sportMatch.sportCompetition } : {}),
     ...(sportMatch.sportMatchNote ? { sportMatchNote: sportMatch.sportMatchNote } : {}),
@@ -356,6 +369,9 @@ export function toAdminPendingEventListItem(
     reviewReason: raw.reviewReason as string | undefined,
     pendingReason: raw.pendingReason as string | undefined,
     fieldProvenance: flyerFieldProvenanceForAdmin(raw.fieldProvenance),
+    geoStatus: raw.geoStatus as AdminPendingEventListItem['geoStatus'],
+    addressRaw: raw.addressRaw ? String(raw.addressRaw) : undefined,
+    geoPrecision: raw.geoPrecision as AdminPendingEventListItem['geoPrecision'],
   };
 }
 

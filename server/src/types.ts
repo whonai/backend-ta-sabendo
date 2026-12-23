@@ -86,6 +86,10 @@ export type AppEvent = {
   eventPushLastSubscriptionCount?: number;
   /** Qualidade da geolocalização na ingestão (Sympla / flyer / Instagram). */
   geoPrecision?: 'exact' | 'approximate' | 'neighborhood' | 'city_center' | 'pending';
+  /** Confiança do pin no mapa (curadoria / anti-água). */
+  geoStatus?: 'verified' | 'fallback_center' | 'needs_review';
+  /** Texto bruto de local extraído do material (OCR / Gemini). */
+  addressRaw?: string;
   /** Atrações / artistas (detalhe do evento; omitido na listagem enxuta). */
   artists?: string[];
   /** Contexto de 1 linha no card (listagem pública). */
@@ -119,6 +123,7 @@ export type AdminEventPatchPayload = Pick<
   | 'municipalityName'
   | 'municipalityUf'
   | 'geoPrecision'
+  | 'geoStatus'
   | 'artists'
 > & {
   citySlug?: string;
@@ -183,6 +188,9 @@ export type AdminPendingEventListItem = {
   flyerExtractConfidence?: 'high' | 'medium' | 'low';
   autoPublished?: boolean;
   fieldProvenance?: AdminFlyerFieldProvenanceRow[];
+  geoStatus?: 'verified' | 'fallback_center' | 'needs_review';
+  addressRaw?: string;
+  geoPrecision?: AppEvent['geoPrecision'];
 };
 
 export type MonitoredInstagramProfile = {

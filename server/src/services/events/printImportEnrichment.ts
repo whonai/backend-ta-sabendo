@@ -366,6 +366,7 @@ export async function enrichPrintExtractedEvent(
       neighborhood: draft.neighborhood,
       city: draft.city || '',
       state: draft.state || 'BA',
+      locationCandidates: draft.locationCandidates,
     },
     { enableWebSearchVenueFallback: true }
   );
@@ -386,7 +387,11 @@ export async function enrichPrintExtractedEvent(
     }
   }
 
-  const geoFound = resolvedGeo.lat != null && resolvedGeo.lng != null;
+  const geoFound =
+    resolvedGeo.mapPinVisible !== false &&
+    resolvedGeo.geoStatus !== 'needs_review' &&
+    resolvedGeo.lat != null &&
+    resolvedGeo.lng != null;
 
   const flags = buildIncompleteAndInferred({
     extracted: draft,

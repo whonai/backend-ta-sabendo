@@ -97,6 +97,31 @@ export const FLYER_CAPTURE_EVENT_SCHEMA = {
       nullable: true,
       description: 'Faixa de preço ou "Gratuito" como aparece no material; null se não houver.',
     },
+    candidatos_local: {
+      type: 'array',
+      nullable: true,
+      description:
+        'Até 3 consultas prontas para geocodificação (OSM), da mais confiável à menos.',
+      items: {
+        type: 'object',
+        properties: {
+          local_nome: { type: 'string', nullable: true },
+          bairro: { type: 'string', nullable: true },
+          referencia: { type: 'string', nullable: true },
+          cidade: { type: 'string', nullable: true },
+          consulta_normalizada: {
+            type: 'string',
+            description:
+              'Frase única: local + logradouro/bairro + Salvador ou Feira de Santana, BA, Brazil quando couber.',
+          },
+          confianca_geo: {
+            type: 'string',
+            enum: ['ALTA', 'MEDIA', 'BAIXA'],
+          },
+        },
+        required: ['consulta_normalizada', 'confianca_geo'],
+      },
+    },
   },
   required: [
     'titulo_evento',
@@ -205,6 +230,11 @@ export function buildFlyerCaptureVisionPrompt(ctx: FlyerCapturePromptContext | s
     '    - "motivo_revisao": uma frase objetiva em português (ex.: "Dados completos e claros", "Sem data explícita", "Agenda resumida com vários horários", "Local indica apenas bairro/região").',
     '',
     '12. PREÇO: gratuito=true só com evidência; preco_texto com o texto do cartaz/legenda; se desconhecido, null e fonte_preco=AUSENTE.',
+    '',
+    '13. GEOLOCALIZAÇÃO (candidatos_local): Para cada evento presencial em Salvador ou Feira de Santana, preencha "candidatos_local" (1 a 3 itens) com consultas curtas para mapa:',
+    '   - "consulta_normalizada": frase completa para busca (ex.: "Teatro FECAPO, Tomba, Feira de Santana, BA, Brazil").',
+    '   - Inclua local_nome, bairro, referencia (ponto de referência) e cidade quando houver no material.',
+    '   - "confianca_geo": ALTA quando endereço ou local inequívoco; MEDIA com bairro+local; BAIXA só com pista fraca.',
     '',
     'Retorne estritamente JSON com a chave "events" (array). Se necessário por compatibilidade, pode repetir em "eventos".',
   ]

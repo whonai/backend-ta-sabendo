@@ -24,6 +24,10 @@ import { resolveFlyerDisplayTitle } from './flyerResolveDisplayTitle';
 import { propagateFlyerSessionDates } from './flyerSessionDatePropagation';
 import { partitionFlyerExtractRows } from './flyerGenericNoticeFilter';
 import { logFlyerGeminiExtractionSummary } from './flyerGeminiExtractionLog';
+import {
+  buildFlyerAddressRaw,
+  parseFlyerLocationCandidatesFromGemini,
+} from './flyerLocationCandidates';
 
 export type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
 import type { GeminiFlyerExtractedFields } from './flyerIaExtractedFields';
@@ -112,6 +116,14 @@ export function coerceFlyerEventItem(
   const descriptionRaw = data.description != null ? String(data.description).trim() : '';
   const confidence = mapGeminiConfiancaExtracao(data.confianca_extracao ?? data.confidence);
   const reviewReason = normalizeFlyerReviewReason(data.motivo_revisao ?? data.reviewReason);
+  const locationCandidates = parseFlyerLocationCandidatesFromGemini(data);
+  const addressRaw = buildFlyerAddressRaw({
+    venueName: String(data.venueName || '').trim(),
+    neighborhood: String(data.neighborhood || '').trim(),
+    suggestedAddress: String(data.suggestedAddress || '').trim(),
+    city: String(data.city || '').trim(),
+    state,
+  });
   return {
     title,
     ...(descriptionRaw.length >= 2 ? { description: descriptionRaw } : {}),
@@ -138,6 +150,8 @@ export function coerceFlyerEventItem(
     ...(confidence ? { confidence } : {}),
     ...(reviewReason ? { reviewReason } : {}),
     ...(startTimeMissing ? { startTimeMissing: true } : {}),
+    ...(locationCandidates.length > 0 ? { locationCandidates } : {}),
+    ...(addressRaw ? { addressRaw } : {}),
   };
 }
 

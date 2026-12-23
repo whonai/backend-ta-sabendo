@@ -1,12 +1,12 @@
 import type { GeoPrecision } from './ingestGeoValidation';
-import {
-  cityGeoTargetFromSlug,
-  validateGeocodeForCityTarget,
-} from './ingestGeoValidation';
-import { geocodeAddressNominatim } from './nominatimGeocode';
+import { cityGeoTargetFromSlug } from './ingestGeoValidation';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 import type { FlyerIaResolvedGeo } from './flyerIaGeoTypes';
-import { tryResolveFlyerVenueViaWebSearch } from './webSearchVenueAddress';
+import type { FlyerLocationCandidate } from './eventGeoTypes';
+import {
+  resolveEventGeoZeroLoss,
+  resolutionToFlyerIaResolvedGeo,
+} from './eventGeoResolution';
 
 export type { FlyerIaResolvedGeo } from './flyerIaGeoTypes';
 
@@ -207,81 +207,18 @@ export async function resolveFlyerIaGeo(
     neighborhood?: string;
     city: string;
     state: string;
+    locationCandidates?: FlyerLocationCandidate[];
   },
   options?: { enableWebSearchVenueFallback?: boolean }
 ): Promise<FlyerIaResolvedGeo> {
-  const city = input.city.trim();
-  const state = input.state.trim().toUpperCase().slice(0, 2) || 'BA';
-  const citySlug = municipalityToCitySlug(city || 'Feira de Santana', state);
-  const target = cityGeoTargetFromSlug(citySlug);
-
-  const suburb = (input.neighborhood || '').trim();
-  const venue = (input.venueName || '').trim();
-  const suggested = (input.suggestedAddress || '').trim();
-
-  const cascade = buildFlyerIaGeocodeCascade({
-    suggestedAddress: suggested,
-    venueName: venue,
-    neighborhood: suburb,
-    city: target.cityName,
-    state: target.stateCode,
+  const resolution = await resolveEventGeoZeroLoss({
+    ...input,
+    enableWebSearchVenueFallback: options?.enableWebSearchVenueFallback,
   });
 
-  for (const step of cascade) {
-    const hit = await geocodeAddressNominatim(step.query);
-    if (
-      hit &&
-      validateGeocodeForCityTarget(hit.lat, hit.lng, target, hit.address)
-    ) {
-      // Para na primeira coordenada válida — não dispara buscas seguintes na cascata.
-      return {
-        lat: hit.lat,
-        lng: hit.lng,
-        geoPrecision: step.precision,
-        citySlug,
-        location: { type: 'Point', coordinates: [hit.lng, hit.lat] },
-        resolvedAddress: formatResolvedAddress({
-          displayName: hit.displayName,
-          suggestedAddress: suggested,
-          venueName: venue,
-          neighborhood: suburb,
-          city: target.cityName,
-          state: target.stateCode,
-        }),
-      };
-    }
-  }
-
-  if (options?.enableWebSearchVenueFallback) {
-    const webHit = await tryResolveFlyerVenueViaWebSearch({
-      venueName: venue,
-      neighborhood: suburb,
-      city: target.cityName,
-      state: target.stateCode,
-    });
-    if (webHit) {
-      return {
-        ...webHit.geo,
-        canonicalVenueName: webHit.canonicalVenueName,
-      };
-    }
-  }
-
+  const base = resolutionToFlyerIaResolvedGeo(resolution);
   return {
-    lat: target.centerLat,
-    lng: target.centerLng,
-    geoPrecision: 'city_center',
-    citySlug,
-    location: {
-      type: 'Point',
-      coordinates: [target.centerLng, target.centerLat],
-    },
-    resolvedAddress: formatResolvedAddress({
-      suggestedAddress: suggested,
-      venueName: venue,
-      neighborhood: suburb,
-      city: target.cityName,
-      state: target.stateCode,
-    }),
+    ...base,
+    mapPinVisible: resolution.mapPinVisible,
   };
 }

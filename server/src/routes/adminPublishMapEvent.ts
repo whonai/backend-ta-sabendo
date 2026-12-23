@@ -5,7 +5,8 @@ import VenueModel from '../models/venue';
 import { toAppEvent } from '../mappers';
 import { EventCategory, ReputationLevel } from '../types';
 import { ensureEventScheduleFields, formatYmdInBahia } from '../utils/eventSchedule';
-import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
+import { resolveEventGeoZeroLoss } from '../services/geo/eventGeoResolution';
+import type { EventGeoStatus } from '../services/geo/eventGeoTypes';
 import { ensureMunicipalityOnRecord } from '../services/geo/municipalityResolver';
 import { normalizeEventPayload } from '../services/events/normalizeEventPayload';
 import { findExactContentDuplicate } from '../utils/eventContentDuplicate';
@@ -73,11 +74,12 @@ function hasFinitePin(lat?: number | null, lng?: number | null): boolean {
 }
 
 async function resolveGeoForPublish(body: AdminPublishMapEventBody): Promise<{
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   geoPrecision: GeoPrecision;
+  geoStatus: EventGeoStatus;
   address: string;
-  location: { type: 'Point'; coordinates: [number, number] };
+  location: { type: 'Point'; coordinates: [number, number] } | null;
 }> {
   const city = (body.municipalityName || '').trim();
   const state = (body.municipalityUf || '').trim().toUpperCase().slice(0, 2);
@@ -95,25 +97,31 @@ async function resolveGeoForPublish(body: AdminPublishMapEventBody): Promise<{
       lat,
       lng,
       geoPrecision: 'exact',
+      geoStatus: 'verified',
       address,
       location: { type: 'Point', coordinates: [lng, lat] },
     };
   }
 
-  const geo = await resolveFlyerIaGeo({
+  const resolution = await resolveEventGeoZeroLoss({
     suggestedAddress,
     venueName,
     neighborhood,
     city,
     state,
+    enableWebSearchVenueFallback: true,
   });
 
   return {
-    lat: geo.lat,
-    lng: geo.lng,
-    geoPrecision: geo.geoPrecision,
-    address: suggestedAddress || geo.resolvedAddress,
-    location: geo.location,
+    lat: resolution.lat,
+    lng: resolution.lng,
+    geoPrecision: resolution.geoPrecision,
+    geoStatus: resolution.geoStatus,
+    address: suggestedAddress || resolution.resolvedAddress,
+    location:
+      resolution.mapPinVisible && resolution.lat != null && resolution.lng != null
+        ? { type: 'Point', coordinates: [resolution.lng, resolution.lat] }
+        : null,
   };
 }
 
@@ -147,11 +155,19 @@ router.post('/events/geocode-map', async (req, res) => {
       lat: geo.lat,
       lng: geo.lng,
       geoPrecision: geo.geoPrecision,
+      geoStatus: geo.geoStatus,
       resolvedAddress: geo.address,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Falha ao geocodificar';
-    res.status(502).json({ message, code: 'geocode_map_failed' });
+    res.json({
+      isOnline: false,
+      lat: null,
+      lng: null,
+      geoPrecision: 'pending',
+      geoStatus: 'needs_review',
+      resolvedAddress: message,
+    });
   }
 });
 
@@ -211,6 +227,7 @@ router.post('/events/publish-map', async (req, res) => {
     let lng: number | undefined;
     let address = (body.suggestedAddress || '').trim();
     let geoPrecision: GeoPrecision | undefined;
+    let geoStatus: EventGeoStatus | undefined;
     let location: { type: 'Point'; coordinates: [number, number] } | undefined;
 
     if (!isOnline) {
@@ -220,11 +237,12 @@ router.post('/events/publish-map', async (req, res) => {
         body.lng = venueCoords!.lng;
       }
       const geo = await resolveGeoForPublish({ ...body, venueName });
-      lat = geo.lat;
-      lng = geo.lng;
+      lat = geo.lat ?? undefined;
+      lng = geo.lng ?? undefined;
       address = geo.address;
       geoPrecision = geo.geoPrecision;
-      location = geo.location;
+      geoStatus = geo.geoStatus;
+      location = geo.location ?? undefined;
     } else {
       address = 'Evento online';
     }
@@ -267,6 +285,7 @@ router.post('/events/publish-map', async (req, res) => {
       source: 'curator_map',
       ...(venueId ? { venueId } : {}),
       ...(isOnline ? { isOnline: true } : {}),
+      ...(geoStatus ? { geoStatus } : {}),
       ...(lat != null && lng != null
         ? {
             coordinates: { lat, lng },

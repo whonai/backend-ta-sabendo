@@ -7,6 +7,7 @@ import {
 import { isValidYmd, normalizeHm } from '../../utils/eventSchedule';
 import { instagramIngestMongoUpdate } from './instagramEventsCollectionDoc';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
+import type { EventGeoStatus, FlyerLocationCandidate } from '../geo/eventGeoTypes';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 import {
   sanitizeFlyerFieldProvenance,
@@ -33,6 +34,9 @@ export type FlyerIaPublishInput = {
   lat?: number | null;
   lng?: number | null;
   geoPrecision?: GeoPrecision;
+  geoStatus?: EventGeoStatus;
+  addressRaw?: string;
+  locationCandidates?: FlyerLocationCandidate[];
   imageUrl?: string;
   externalLink?: string;
   status?: 'pending' | 'published';
@@ -78,8 +82,13 @@ export function buildFlyerIaEventsCollectionDoc(
 
   const lat = input.lat;
   const lng = input.lng;
+  const mapPinVisible = input.geoStatus !== 'needs_review';
   const hasGeo =
-    lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+    mapPinVisible &&
+    lat != null &&
+    lng != null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng);
 
   const priceRaw = (input.price || '').trim();
   const isFree = input.isFree ?? /^gr[aá]tis$/i.test(priceRaw);
@@ -121,6 +130,11 @@ export function buildFlyerIaEventsCollectionDoc(
         }
       : {}),
     ...(hasGeo && input.geoPrecision ? { geoPrecision: input.geoPrecision } : {}),
+    ...(input.geoStatus ? { geoStatus: input.geoStatus } : {}),
+    ...(input.addressRaw?.trim() ? { addressRaw: input.addressRaw.trim() } : {}),
+    ...(input.locationCandidates?.length
+      ? { locationCandidates: input.locationCandidates }
+      : {}),
     price: isFree ? 'Gratuito' : priceRaw || undefined,
     isFree,
     ...(input.imageUrl?.trim() ? { imageUrl: input.imageUrl.trim() } : {}),

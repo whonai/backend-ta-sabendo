@@ -282,6 +282,7 @@ router.patch('/events/:id', async (req, res) => {
     'municipalityName',
     'municipalityUf',
     'geoPrecision',
+    'geoStatus',
     'citySlug',
     'isOnline',
   ] as const;
@@ -342,8 +343,13 @@ router.patch('/events/:id', async (req, res) => {
     if (body.geoPrecision !== undefined) {
       patch.geoPrecision = body.geoPrecision;
     }
+    if (body.geoStatus !== undefined) {
+      patch.geoStatus = body.geoStatus;
+    }
   } else if (body.geoPrecision !== undefined) {
     patch.geoPrecision = body.geoPrecision;
+  } else if (body.geoStatus !== undefined) {
+    patch.geoStatus = body.geoStatus;
   }
 
   const nextStatus = body.status !== undefined ? String(body.status) : String(patch.status || '');
@@ -380,18 +386,8 @@ router.patch('/events/:id', async (req, res) => {
     ) {
       clearCoordinatesForGeocodeRefresh(patch);
     }
-    try {
-      const { doc: withGeo } = await ensureEventGeoOnPublish(patch);
-      Object.assign(patch, withGeo);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      // eslint-disable-next-line no-console
-      console.error('[admin] patch geocode', message);
-      return res.status(502).json({
-        code: 'patch_geocode_failed',
-        message: `Não foi possível geocodificar antes de salvar: ${message}`,
-      });
-    }
+    const { doc: withGeo } = await ensureEventGeoOnPublish(patch);
+    Object.assign(patch, withGeo);
   }
 
   if (typeof patch.title === 'string' && patch.title.trim()) {
@@ -517,18 +513,8 @@ router.post('/events/:id/approve', async (req, res) => {
       missingFields: missingBeforePublish,
     });
   }
-  try {
-    const { doc: withGeo } = await ensureEventGeoOnPublish(publishDoc);
-    publishDoc = withGeo;
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    // eslint-disable-next-line no-console
-    console.error('[admin] approve geocode', message);
-    return res.status(502).json({
-      code: 'approve_geocode_failed',
-      message: `Não foi possível geocodificar para publicar: ${message}`,
-    });
-  }
+  const { doc: withGeo } = await ensureEventGeoOnPublish(publishDoc);
+  publishDoc = withGeo;
   const normalizedPublish = normalizeEventPayload(publishDoc, { preserveCuratorialStatus: false });
   normalizedPublish.status = 'published';
 
@@ -654,16 +640,8 @@ router.post('/events/:id/duplicate-dates', async (req, res) => {
           missingFields: missing,
         });
       }
-      try {
-        const { doc: withGeo } = await ensureEventGeoOnPublish(clone);
-        Object.assign(clone, withGeo);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        return res.status(502).json({
-          code: 'duplicate_geocode_failed',
-          message: `Não foi possível geocodificar: ${message}`,
-        });
-      }
+      const { doc: withGeo } = await ensureEventGeoOnPublish(clone);
+      Object.assign(clone, withGeo);
     }
 
     const normalized = normalizeEventPayload(clone, { preserveCuratorialStatus: false });

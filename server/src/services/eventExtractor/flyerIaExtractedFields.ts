@@ -1,5 +1,6 @@
 import type { FlyerExtractConfidence } from './flyerIaGeminiConfidence';
 import type { FlyerExtractFieldProvenance } from './flyerFieldProvenance';
+import type { FlyerLocationCandidate } from '../geo/eventGeoTypes';
 
 export type GeminiFlyerExtractedFields = {
   title: string;
@@ -31,4 +32,8 @@ export type GeminiFlyerExtractedFields = {
   startTimeMissing?: boolean;
   /** Proveniência por campo (literal vs inferido vs ausente). */
   fieldProvenance?: FlyerExtractFieldProvenance;
+  /** Consultas Gemini para cascata de geocode (Flyer IA). */
+  locationCandidates?: FlyerLocationCandidate[];
+  /** Texto bruto de local antes da normalização (curadoria). */
+  addressRaw?: string;
 };

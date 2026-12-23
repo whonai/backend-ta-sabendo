@@ -8,6 +8,7 @@ export type FlyerIaExtractGeoJson = {
   lat: number | null;
   lng: number | null;
   geoPrecision: string | null;
+  geoStatus?: string | null;
   citySlug: string | null;
   location: { type: 'Point'; coordinates: [number, number] } | null;
   resolvedAddress: string;
@@ -40,6 +41,7 @@ function mapEnrichedGeoToJson(geo: FlyerIaResolvedGeo & { found: boolean; resolv
     lat: geo.lat,
     lng: geo.lng,
     geoPrecision: geo.geoPrecision,
+    geoStatus: geo.geoStatus ?? null,
     citySlug: geo.citySlug,
     location: geo.location,
     resolvedAddress: geo.resolvedAddress,

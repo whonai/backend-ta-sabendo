@@ -30,6 +30,11 @@ import {
   resolveMunicipalityCenterById,
 } from '../geo/municipalityResolver';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
+import {
+  applyEventGeoResolutionToDoc,
+  resolveEventGeoZeroLoss,
+} from '../geo/eventGeoResolution';
+import type { FlyerLocationCandidate } from '../geo/eventGeoTypes';
 import { dayDiffYmd, formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
 import type { EnrichedFlyerExtractRow } from './flyerIaImageExtractService';
 import { isDateBeyondPublicListHorizon } from './printImportEnrichment';
@@ -71,6 +76,9 @@ export type FlyerPersistBody = FlyerIaPublishInput & {
   extractionHints?: FlyerExtractionHints;
   /** Id fixo (ex. shortcode IG + índice no lote) em vez de UUID aleatório. */
   fixedExternalId?: string;
+  addressRaw?: string;
+  locationCandidates?: FlyerLocationCandidate[];
+  geoStatus?: 'verified' | 'fallback_center' | 'needs_review';
 };
 
 function shouldApplyIngestAutoPublishPolicy(body: FlyerPersistBody): boolean {
@@ -109,18 +117,28 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
   const hasFinitePin =
     lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
 
+  let geoStatus = body.geoStatus;
+
   if (!body.isOnline && !hasFinitePin) {
-    const geo = await resolveFlyerIaGeo({
+    const resolution = await resolveEventGeoZeroLoss({
       suggestedAddress: body.suggestedAddress,
       venueName: body.venueName,
       neighborhood: body.neighborhood,
       city: body.city,
       state: body.state,
+      locationCandidates: body.locationCandidates,
+      enableWebSearchVenueFallback: true,
     });
-    lat = geo.lat;
-    lng = geo.lng;
-    geoPrecision = geo.geoPrecision;
-    if (!address) address = geo.resolvedAddress;
+    geoStatus = resolution.geoStatus;
+    if (resolution.mapPinVisible && resolution.lat != null && resolution.lng != null) {
+      lat = resolution.lat;
+      lng = resolution.lng;
+    } else {
+      lat = null;
+      lng = null;
+    }
+    geoPrecision = resolution.geoPrecision;
+    if (!address) address = resolution.resolvedAddress;
   }
 
   if (body.venueId) {
@@ -200,7 +218,10 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
       lat: lat ?? null,
       lng: lng ?? null,
       geoPrecision,
+      geoStatus,
       address,
+      addressRaw: body.addressRaw,
+      locationCandidates: body.locationCandidates,
       incompleteFields,
       municipalityIbgeId: municipalityIbgeId || undefined,
       municipalityName: municipalityName || undefined,
@@ -210,6 +231,18 @@ export async function prepareFlyerPersistDoc(body: FlyerPersistBody): Promise<{
     },
     externalId
   );
+
+  if (geoStatus) {
+    applyEventGeoResolutionToDoc(doc, {
+      lat: lat ?? null,
+      lng: lng ?? null,
+      geoPrecision: geoPrecision || 'pending',
+      geoStatus,
+      citySlug: String(doc.citySlug || ''),
+      resolvedAddress: address || '',
+      mapPinVisible: geoStatus !== 'needs_review',
+    });
+  }
 
   const venueDoc = body.venueId
     ? ((await VenueModel.findOne({ id: body.venueId }).lean()) as Record<string, unknown> | null)
