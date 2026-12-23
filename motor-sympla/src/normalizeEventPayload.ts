@@ -12,6 +12,7 @@ import {
   syncEventLocationGeoJson,
   writeEventGeoPoint,
 } from './eventGeoIntegrity.js';
+import { applyTouristDistrictMunicipalityRemap } from './touristDistrictMunicipalityAliases.js';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -96,7 +97,10 @@ export function normalizeEventIngestPayload(
   options: NormalizeEventIngestOptions = {}
 ): Record<string, unknown> {
   const doc = { ...input };
-  const citySlug = resolveCitySlug(doc, options.fallbackCitySlug);
+  let citySlug = resolveCitySlug(doc, options.fallbackCitySlug);
+  doc.citySlug = citySlug;
+  applyTouristDistrictMunicipalityRemap(doc);
+  citySlug = String(doc.citySlug || citySlug).trim().toLowerCase();
   doc.citySlug = citySlug;
 
   const target = cityGeoTargetFromSlug(citySlug);

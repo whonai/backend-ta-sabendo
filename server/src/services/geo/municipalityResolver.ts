@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { MUNICIPALITIES_DATA_FILE } from '../../constants/municipality';
+import { lookupTouristDistrictByCitySlug } from '@ta-rolando/motor-sympla';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 
 export type MunicipalityCatalogEntry = {
@@ -98,11 +99,27 @@ export function resolveMunicipalityByCitySlug(citySlug: string): MunicipalityFie
   const slug = citySlug.trim().toLowerCase();
   if (!slug) return null;
   const rows = loadCatalog();
-  for (const row of rows) {
-    if (municipalityToCitySlug(row.name, row.uf) === slug) {
-      return municipalityFieldsFromCatalogEntry(row);
+  const matchRow = (targetSlug: string): MunicipalityFields | null => {
+    for (const row of rows) {
+      if (municipalityToCitySlug(row.name, row.uf) === targetSlug) {
+        return municipalityFieldsFromCatalogEntry(row);
+      }
     }
+    return null;
+  };
+
+  const direct = matchRow(slug);
+  if (direct) return direct;
+
+  const district = lookupTouristDistrictByCitySlug(slug);
+  if (district) {
+    const officialSlug = municipalityToCitySlug(
+      district.municipalityName,
+      district.municipalityUf
+    );
+    return matchRow(officialSlug);
   }
+
   return null;
 }
 

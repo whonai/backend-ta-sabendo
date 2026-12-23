@@ -1,3 +1,4 @@
+import { touristDistrictAliasCitySlugsForOfficialSlug } from '@ta-rolando/motor-sympla';
 import { PUBLIC_EVENT_STATUS_FILTER } from '../../utils/publicEvents';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 import {
@@ -42,9 +43,14 @@ export function buildCitySlugScopeFilter(citySlug: string): Record<string, unkno
     return { citySlug: slug };
   }
   const { municipalityIbgeId } = municipality;
+  const districtAliasSlugs = touristDistrictAliasCitySlugsForOfficialSlug(slug);
+  const citySlugClauses: Record<string, unknown>[] = [{ citySlug: slug }];
+  for (const aliasSlug of districtAliasSlugs) {
+    citySlugClauses.push({ citySlug: aliasSlug });
+  }
   return {
     $or: [
-      { citySlug: slug },
+      ...citySlugClauses,
       {
         municipalityIbgeId,
         $or: [{ citySlug: { $exists: false } }, { citySlug: null }, { citySlug: '' }],
@@ -64,8 +70,13 @@ export function buildMunicipalityScopeFilter(
   if (!slug) {
     return { municipalityIbgeId: ibgeId };
   }
+  const districtAliasSlugs = touristDistrictAliasCitySlugsForOfficialSlug(slug);
+  const slugClauses: Record<string, unknown>[] = [{ citySlug: slug }];
+  for (const aliasSlug of districtAliasSlugs) {
+    slugClauses.push({ citySlug: aliasSlug });
+  }
   return {
-    $or: [{ municipalityIbgeId: ibgeId }, { citySlug: slug }],
+    $or: [{ municipalityIbgeId: ibgeId }, ...slugClauses],
   };
 }
 

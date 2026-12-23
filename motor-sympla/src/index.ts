@@ -69,6 +69,17 @@ export {
   type NormalizeEventIngestOptions,
 } from './normalizeEventPayload.js';
 export {
+  applyTouristDistrictMunicipalityRemap,
+  lookupTouristDistrictByCitySlug,
+  lookupTouristDistrictByPlaceName,
+  preserveTouristDistrictLabelOnEventDoc,
+  remapTouristDistrictToOfficialMunicipality,
+  resolveOfficialCitySlugFromDistrictSlug,
+  touristDistrictAliasCitySlugsForOfficialSlug,
+  type RemappedOfficialMunicipality,
+  type TouristDistrictMunicipality,
+} from './touristDistrictMunicipalityAliases.js';
+export {
   assertEventGeoQueryable,
   readEventGeoPoint,
   syncEventLocationGeoJson,

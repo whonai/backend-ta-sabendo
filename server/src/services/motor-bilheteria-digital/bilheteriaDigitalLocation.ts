@@ -1,3 +1,4 @@
+import { lookupTouristDistrictByPlaceName } from '@ta-rolando/motor-sympla';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
 
 const CITY_UF_LINE = /^(.+?)\s*-\s*([A-Z]{2})$/;
@@ -10,12 +11,20 @@ export function parseBilheteriaDigitalCityLine(cityLine: string): {
   const normalized = cityLine.replace(/\s+/g, ' ').trim();
   const match = normalized.match(CITY_UF_LINE);
   if (match) {
-    const municipalityName = match[1]!.trim();
+    const rawName = match[1]!.trim();
     const stateUf = match[2]!.toUpperCase();
+    const district = lookupTouristDistrictByPlaceName(rawName, stateUf);
+    if (district) {
+      return {
+        municipalityName: district.municipalityName,
+        stateUf: district.municipalityUf,
+        citySlug: municipalityToCitySlug(district.municipalityName, district.municipalityUf),
+      };
+    }
     return {
-      municipalityName,
+      municipalityName: rawName,
       stateUf,
-      citySlug: municipalityToCitySlug(municipalityName, stateUf),
+      citySlug: municipalityToCitySlug(rawName, stateUf),
     };
   }
   return {
