@@ -37,6 +37,11 @@ on:
           - '4'
           - '5'
         default: ''
+      ignore_cache:
+        description: 'Reprocessar eventos mesmo se atualizados nas últimas 24h (SYMPLA_IGNORE_CACHE=true)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   # Crons distintos (tier 1 vs tier 2) não se cancelam; dispatch usa run_id.
@@ -59,6 +64,7 @@ jobs:
       SYMPLA_SCHEDULE_TZ: America/Sao_Paulo
       # Listagem: hoje → +45d (alinhado ao horizonte do app e do Pida)
       SYMPLA_LISTING_WINDOW_DAYS: '45'
+      SYMPLA_IGNORE_CACHE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ignore_cache == 'true' && 'true' || '' }}
 
     steps:
       - name: Checkout

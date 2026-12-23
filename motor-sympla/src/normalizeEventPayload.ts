@@ -13,6 +13,7 @@ import {
   writeEventGeoPoint,
 } from './eventGeoIntegrity.js';
 import { applyTouristDistrictMunicipalityRemap } from './touristDistrictMunicipalityAliases.js';
+import { sanitizeArtistsList } from './sanitizeArtistsList.js';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -156,6 +157,15 @@ export function normalizeEventIngestPayload(
   }
 
   doc.category = classifyAndNormalizeEventCategory(doc);
+
+  if (doc.artists != null) {
+    const artists = sanitizeArtistsList(doc.artists);
+    if (artists.length > 0) {
+      doc.artists = artists;
+    } else {
+      delete doc.artists;
+    }
+  }
 
   return finishNormalizedEvent(doc);
 }

@@ -2,9 +2,9 @@ const NON_ARTIST_TOPIC_LABEL_RE =
   /^(?:observa[cç][õo]es?|informa[cç][õo]es?|avisos?|importante|aten[cç][aã]o|regras?|pol[ií]tica|classifica[cç][aã]o|idade\s+m[ií]nima|documento|acesso|estacionamento|card[aá]pio|sobre\s+o\s+evento|detalhes|descri[cç][aã]o(?:\s+do\s+evento)?)\b/iu;
 
 const ARTIST_PROSE_MARKERS_RE =
-  /\b(não\s+(?:é|será|serao)\s+permitid|proibid|é\s+obrigat[oó]ri|trazer\s+documento|menores\s+de|classifica[cç][aã]o\s+indicativa|link\s+na\s+bio|chama\s+no\s+direct|ingressos?\s+(?:à\s+venda|pelo|via|no\s+sympla)|estacionamento|open\s+food|open\s+bar|chegue\s+cedo|porte\s+de|vetado|vedad[ao])\b/iu;
+  /\b(não\s+(?:é|será|serao)\s+permitid|proibid|é\s+obrigat[oó]ri|trazer\s+documento|menores\s+de|classifica[cç][aã]o\s+indicativa|link\s+na\s+bio|chama\s+no\s+direct|ingressos?\s+(?:à\s+venda|pelo|via|no\s+sympla|esgotados?|limitados?)|\blote[s]?\b|estacionamento|open\s+food|open\s+bar|chegue\s+cedo|porte\s+de|vetado|vedad[ao]|sujeito\s+a|abertura\s+(?:dos?\s+)?port[oõ]es?|abertura\s+do\s+evento|censura|observa[cç][aã]o|aten[cç][aã]o)\b/iu;
 
-const MAX_ARTIST_NAME_WORDS = 7;
+const MAX_ARTIST_NAME_WORDS = 5;
 const MAX_ARTIST_NAME_CHARS = 80;
 
 export const EVENT_ARTIST_SECTION_LABEL_RE =

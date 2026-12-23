@@ -85,6 +85,7 @@ import { resolveSymplaProxyConfiguration } from './symplaProxyConfiguration.js';
 import { shouldTrackSymplaRateLimitResponse } from './symplaHttpRateLimitSignals.js';
 import { resolveMaxEventPagesForTier, SYMPLA_MAX_EVENT_PAGES_TIER_1 } from './cities.js';
 import { findRecentlyUpdatedSymplaExternalIds } from './symplaMongoFreshSkip.js';
+import { symplaIgnoreCache } from './symplaIgnoreCache.js';
 import { isSymplaTracedExternalId, resolveSymplaTraceExternalIds, symplaTraceLog } from './symplaTraceExternalId.js';
 
 export const DEFAULT_MAX_EVENT_PAGES = SYMPLA_MAX_EVENT_PAGES_TIER_1;
@@ -392,6 +393,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       pendingFresh.length > 0
         ? findRecentlyUpdatedSymplaExternalIds(pendingFresh, {
             onWarning: (message) => log.warning(message),
+            env: process.env,
           })
         : Promise.resolve(new Set<string>()),
       pendingReject.length > 0
@@ -795,6 +797,10 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         ];
 
         await refreshFreshMongoForListingIds(log, listingExternalIds);
+
+        if (symplaIgnoreCache()) {
+          log.info('[Sympla Mongo] SYMPLA_IGNORE_CACHE ativo — reprocessando páginas de evento (sem pular cache fresco).');
+        }
 
         if (freshMongoIds.size > 0) {
           log.info(

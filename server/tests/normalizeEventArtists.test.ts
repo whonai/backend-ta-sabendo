@@ -18,4 +18,13 @@ describe('normalizeEventArtists', () => {
     expect(normalizeEventArtistsFromValues([])).toBeUndefined();
     expect(normalizeEventArtistsFromDocument({})).toBeUndefined();
   });
+
+  it('remove observações misturadas em artists', () => {
+    expect(
+      normalizeEventArtistsFromValues([
+        'Ivete Sangalo',
+        'Observação: horário de abertura sujeito a alteração',
+      ])
+    ).toEqual(['Ivete Sangalo']);
+  });
 });

@@ -10,6 +10,7 @@ import {
   sanitizeEventTitle,
   sanitizeEventVenueName,
 } from '../../utils/sanitizePublicEventText';
+import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 export type { NormalizeEventIngestOptions };
 
@@ -36,6 +37,13 @@ export function normalizeEventPayload(
   }
   if (typeof doc.neighborhood === 'string' && doc.neighborhood.trim()) {
     doc.neighborhood = sanitizeEventNeighborhood(doc.neighborhood);
+  }
+
+  const artists = normalizeEventArtistsFromValues(doc.artists, doc.artist);
+  if (artists?.length) {
+    doc.artists = artists;
+  } else if ('artists' in doc) {
+    delete doc.artists;
   }
 
   return doc;

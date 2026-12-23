@@ -1,4 +1,5 @@
 import { isPlausibleEventArtistName } from './eventArtistNameQuality';
+import { sanitizeArtistsList } from './sanitizeArtistsList';
 import { formatEventTitle } from './sanitizePublicEventText';
 
 function normalizeArtistName(raw: string): string {
@@ -24,27 +25,17 @@ export function normalizeEventArtistsFromValues(
   artistsRaw: unknown,
   legacyArtistRaw?: unknown
 ): string[] | undefined {
-  const parsed: string[] = [];
-
-  if (Array.isArray(artistsRaw)) {
-    for (const entry of artistsRaw) {
-      if (entry == null) continue;
-      const normalized = normalizeArtistName(String(entry));
-      if (normalized && isPlausibleEventArtistName(normalized)) parsed.push(normalized);
-    }
-  } else if (typeof artistsRaw === 'string' && artistsRaw.trim()) {
-    for (const part of artistsRaw.split(/[,;|/•]+/)) {
-      const normalized = normalizeArtistName(part);
-      if (normalized && isPlausibleEventArtistName(normalized)) parsed.push(normalized);
-    }
-  }
+  const sanitized = sanitizeArtistsList(artistsRaw);
+  const parsed = sanitized
+    .map((name) => normalizeArtistName(name))
+    .filter((name) => name && isPlausibleEventArtistName(name));
 
   if (parsed.length === 0) {
-    const legacy =
-      legacyArtistRaw != null && String(legacyArtistRaw).trim()
-        ? normalizeArtistName(String(legacyArtistRaw))
-        : '';
-    if (legacy && isPlausibleEventArtistName(legacy)) return [legacy];
+    const legacySanitized = sanitizeArtistsList(legacyArtistRaw);
+    if (legacySanitized.length === 1) {
+      const legacy = normalizeArtistName(legacySanitized[0]!);
+      if (legacy && isPlausibleEventArtistName(legacy)) return [legacy];
+    }
     return undefined;
   }
 

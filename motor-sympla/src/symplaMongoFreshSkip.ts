@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { symplaIgnoreCache } from './symplaIgnoreCache.js';
 
 export const SYMPPLA_MONGO_FRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -38,6 +39,7 @@ export type FindFreshSymplaIdsOptions = {
   mongoUri?: string;
   freshWithinMs?: number;
   nowMs?: number;
+  env?: NodeJS.ProcessEnv;
 };
 
 /**
@@ -49,7 +51,12 @@ export async function findRecentlyUpdatedSymplaExternalIds(
   externalIds: string[],
   options?: FindFreshSymplaIdsOptions & { onWarning?: (message: string) => void }
 ): Promise<Set<string>> {
-  const uri = (options?.mongoUri ?? process.env.MONGODB_URI ?? '').trim();
+  const env = options?.env ?? process.env;
+  if (symplaIgnoreCache(env)) {
+    return new Set();
+  }
+
+  const uri = (options?.mongoUri ?? env.MONGODB_URI ?? '').trim();
   const unique = [...new Set(externalIds.map((id) => id.trim()).filter(Boolean))];
   if (!uri || unique.length === 0) {
     return new Set();

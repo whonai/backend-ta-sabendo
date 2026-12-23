@@ -2,9 +2,9 @@ import { extractAttractionNamesFromEventTitle } from './extractAttractionFromEve
 import {
   EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE,
   EVENT_ARTIST_SECTION_LABEL_RE,
-  filterPlausibleEventArtistNames,
   isPlausibleEventArtistName,
 } from './eventArtistNameQuality';
+import { sanitizeArtistsList } from './sanitizeArtistsList';
 
 const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
 
@@ -81,7 +81,5 @@ export function extractAttractionNamesFromEventTitleAndDescription(
 ): string[] {
   const fromTitle = extractAttractionNamesFromEventTitle(title);
   const fromDescription = extractAttractionNamesFromEventDescription(description || '');
-  return filterPlausibleEventArtistNames(
-    dedupeAttractionNames([...fromTitle, ...fromDescription])
-  );
+  return sanitizeArtistsList(dedupeAttractionNames([...fromTitle, ...fromDescription]));
 }

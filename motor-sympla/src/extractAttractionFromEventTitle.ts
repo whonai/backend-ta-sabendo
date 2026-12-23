@@ -3,9 +3,9 @@
 import {
   EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE,
   EVENT_ARTIST_SECTION_LABEL_RE,
-  filterPlausibleEventArtistNames,
   isPlausibleEventArtistName,
 } from './eventArtistNameQuality.js';
+import { sanitizeArtistsList } from './sanitizeArtistsList.js';
 
 const FORMAT_PREFIX_WITH_CONNECTOR_RE =
   /^(?<format>roda\s+de\s+samba|samba\s+de\s+roda|show|live|dj\s+set|set\s+de\s+dj|apresenta[cç][aã]o|sarau|pe[cç]a|espet[aá]culo|festa|noite\s+de|dia\s+de|baile|pocket\s+show|ac[uú]stico|encontro\s+com)\s+(?:do|da|de|dos|das|com|o|a)\s+(?<attraction>.+)$/iu;
@@ -126,7 +126,5 @@ export function extractAttractionNamesFromEventTitleAndDescription(
 ): string[] {
   const fromTitle = extractAttractionNamesFromEventTitle(title);
   const fromDescription = extractAttractionNamesFromEventDescription(description || '');
-  return filterPlausibleEventArtistNames(
-    dedupeAttractionNames([...fromTitle, ...fromDescription])
-  );
+  return sanitizeArtistsList(dedupeAttractionNames([...fromTitle, ...fromDescription]));
 }

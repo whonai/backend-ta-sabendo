@@ -122,3 +122,5 @@ export {
   symplaEventUpdatedAtMs,
   SYMPPLA_MONGO_FRESH_WINDOW_MS,
 } from './symplaMongoFreshSkip.js';
+export { symplaIgnoreCache } from './symplaIgnoreCache.js';
+export { sanitizeArtistsList } from './sanitizeArtistsList.js';
