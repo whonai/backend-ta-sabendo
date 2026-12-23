@@ -1,6 +1,5 @@
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
-import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
@@ -13,6 +12,10 @@ import { formatEventTitle } from '../motor-sesc/formatEventTitle';
 import { resolveTicketmakerCityFromLocationText } from './ticketmakerCityFilter';
 import { TICKETMAKER_SOURCE } from './ticketmakerConstants';
 import type { TicketmakerNormalizedEvent } from './types';
+import {
+  TICKETMAKER_ARTISTS_REVIEW_REASON,
+  resolveTicketmakerEventArtists,
+} from './ticketmakerResolveEventArtists';
 
 export type MappedTicketmakerEvent = {
   draft: Record<string, unknown>;
@@ -74,10 +77,19 @@ export async function mapTicketmakerEventToEventDraft(
       : computeExpiresAtFromStart(event.date);
   const appId = `ticketmaker-${externalId}`;
   const title = sanitizeEventTitle(formatEventTitle(event.title));
-  const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
-  const artists = normalizeEventArtistsFromValues(
-    extractAttractionNamesFromEventTitleAndDescription(title, description)
-  );
+  const rawDescription = (event.description || '').trim();
+  const description = sanitizeEventDescription(rawDescription, title).trim().slice(0, 4000);
+
+  const artistResolution = await resolveTicketmakerEventArtists({
+    externalId,
+    sourceUrl: event.sourceUrl,
+    title,
+    description: rawDescription || description,
+    imageUrl: event.imageUrl,
+  });
+  const artists = normalizeEventArtistsFromValues(artistResolution.artists);
+  const needsArtistReview = artistResolution.needsArtistReview && !artists?.length;
+
   const isFree = event.isFree || detectSescIsFree(`${description} ${title}`, event.sourceUrl);
 
   const baseDraft: Record<string, unknown> = {
@@ -87,7 +99,13 @@ export async function mapTicketmakerEventToEventDraft(
     ticketmakerContentHash: event.contentHash,
     title,
     ...(description ? { description } : {}),
-    ...(artists ? { artists } : {}),
+    artists: artists ?? [],
+    ...(needsArtistReview
+      ? {
+          reviewReason: TICKETMAKER_ARTISTS_REVIEW_REASON,
+          incompleteFields: ['artists'],
+        }
+      : {}),
     category,
     startDate: event.date,
     timeTbd: event.timeTbd,
@@ -111,7 +129,7 @@ export async function mapTicketmakerEventToEventDraft(
   });
 
   if (coords) {
-    baseDraft.status = 'published';
+    baseDraft.status = needsArtistReview ? 'pending' : 'published';
     baseDraft.location = { type: 'Point', coordinates: [coords.lng, coords.lat] };
     baseDraft.coordinates = { lat: coords.lat, lng: coords.lng };
     baseDraft.geoPrecision = coords.geoPrecision;
@@ -121,13 +139,14 @@ export async function mapTicketmakerEventToEventDraft(
     });
     normalized.category = category;
     normalized.id = appId;
+    if (needsArtistReview) normalized.artists = [];
     attachPublicListScheduleFields(normalized);
     return { draft: normalized, outcome: 'published' };
   }
 
   const pendingDraft: Record<string, unknown> = {
     ...baseDraft,
-    status: 'pending_location',
+    status: needsArtistReview ? 'pending' : 'pending_location',
   };
   delete pendingDraft.location;
   delete pendingDraft.coordinates;
@@ -139,6 +158,7 @@ export async function mapTicketmakerEventToEventDraft(
   });
   normalized.category = category;
   normalized.id = appId;
+  if (needsArtistReview) normalized.artists = [];
   attachPublicListScheduleFields(normalized);
   return { draft: normalized, outcome: 'pending_location' };
 }

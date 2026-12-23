@@ -27,6 +27,7 @@
     "collect:sesc": "tsx src/scripts/runSescCollect.ts",
     "collect:arena-fontenova": "tsx src/scripts/runArenaFontenovaCollect.ts",
     "collect:ticketmaker": "tsx src/scripts/runTicketmakerCollect.ts",
+    "dry-run:ticketmaker-artists": "tsx src/scripts/runTicketmakerArtistsFixtureDryRun.ts",
     "collect:pida": "tsx src/scripts/runPidaCollect.ts",
     "collect:bilheteria-digital": "tsx src/scripts/runBilheteriaDigitalCollect.ts",
     "collect:shotgun": "tsx src/scripts/runShotgunCollect.ts",

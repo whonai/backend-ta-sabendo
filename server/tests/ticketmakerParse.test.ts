@@ -1,6 +1,10 @@
+import fs from 'fs';
+import path from 'path';
+import * as cheerio from 'cheerio';
 import {
   isTicketmakerPrivateGuestPage,
   parseTicketmakerEventDetailPage,
+  readTicketmakerDetailDescriptionText,
 } from '../src/services/motor-ticketmaker/parseTicketmakerEventDetail';
 import { parseTicketmakerListingFragment } from '../src/services/motor-ticketmaker/parseTicketmakerListingFragment';
 import { ticketmakerLocationMatchesTargetCities } from '../src/services/motor-ticketmaker/ticketmakerCityFilter';
@@ -48,6 +52,30 @@ describe('ticketmaker parsers', () => {
       '<form action="/Home/ValidarDocumento"><h2>Identifique-se</h2>Link exclusivo</form>';
     expect(isTicketmakerPrivateGuestPage(privateHtml)).toBe(true);
     expect(parseTicketmakerEventDetailPage(privateHtml, 'https://vendas.ticketmaker.com.br/x/1-1')).toBeNull();
+  });
+
+  it('lê descrição integral do fixture depois-da-fe-edicao-bonfim-2027', () => {
+    const html = fs.readFileSync(
+      path.join(
+        __dirname,
+        '../fixtures/ticketmaker/depois-da-fe-edicao-bonfim-2027.html'
+      ),
+      'utf8'
+    );
+    const detail = parseTicketmakerEventDetailPage(
+      html,
+      'https://vendas.ticketmaker.com.br/evento/depois-da-fe-edicao-bonfim-2027/29812-441'
+    );
+    expect(detail).not.toBeNull();
+    expect(detail!.title).toMatch(/Depois da Fé/i);
+    expect(detail!.description.length).toBeGreaterThan(80);
+    expect(detail!.description).toMatch(/Atrações/i);
+    expect(detail!.description).toMatch(/Trio Elétrico Depois da Fé/i);
+    expect(detail!.description).not.toBe(detail!.title);
+
+    const $ = cheerio.load(html);
+    const full = readTicketmakerDetailDescriptionText($, detail!.title);
+    expect(full).toMatch(/Filhos de Gandhy/i);
   });
 
   it('filtra listagem para Salvador', () => {

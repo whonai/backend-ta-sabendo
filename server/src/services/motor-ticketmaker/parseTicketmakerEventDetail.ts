@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { stripHtmlToText } from '../motor-sesc/sescDateParse';
 import { resolveTicketmakerCityFromLocationText } from './ticketmakerCityFilter';
 import { parseTicketmakerDetailDateTime } from './ticketmakerDateParse';
 import { canonicalTicketmakerEventUrl } from './ticketmakerUrl';
@@ -61,6 +62,95 @@ function cleanTitle(raw: string): string {
     .replace(/^compre seu ingresso\s*[-–:]\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function collapseDescriptionText(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+function isBoilerplateDescription(text: string, title: string): boolean {
+  const t = text.trim();
+  if (t.length < 12) return true;
+  const titleNorm = title.trim().toLocaleLowerCase('pt-BR');
+  const bodyNorm = t.toLocaleLowerCase('pt-BR');
+  if (titleNorm && bodyNorm === titleNorm) return true;
+  if (/^compre seu ingresso\b/i.test(t) && t.length < 80) return true;
+  return false;
+}
+
+function readDescriptionFromLabeledBlock($: cheerio.CheerioAPI): string {
+  const chunks: string[] = [];
+
+  $('h2, h3, h4, h5, strong, b, label').each((_, el) => {
+    const label = $(el).text().replace(/\s+/g, ' ').trim();
+    if (!/^descri[cç][aã]o/i.test(label)) return;
+
+    const scope = $(el).closest('.col-12, .col-md-8, .g-px-20, .g-py-20, section, article, div');
+    const inner = scope.find('p, li').toArray();
+    if (inner.length > 0) {
+      for (const node of inner) {
+        const line = collapseDescriptionText($(node).text());
+        if (line.length >= 8) chunks.push(line);
+      }
+      return;
+    }
+
+    const siblingText = collapseDescriptionText($(el).parent().text());
+    if (siblingText.length >= 20) chunks.push(siblingText);
+  });
+
+  return collapseDescriptionText(chunks.join('\n'));
+}
+
+/** Texto completo da descrição do evento (HTML da página de vendas). */
+export function readTicketmakerDetailDescriptionText(
+  $: cheerio.CheerioAPI,
+  title: string
+): string {
+  const candidates: string[] = [];
+
+  const byId = collapseDescriptionText(
+    $('#Descricao, #descricao, #descricaoEvento, [id*="descricao"]').text()
+  );
+  if (byId) candidates.push(byId);
+
+  const labeled = readDescriptionFromLabeledBlock($);
+  if (labeled) candidates.push(labeled);
+
+  const richBlock = collapseDescriptionText(
+    $('.g-px-20.g-py-20, .g-px-30.g-py-30')
+      .find('p, li')
+      .toArray()
+      .map((el) => $(el).text())
+      .join('\n')
+  );
+  if (richBlock.length >= 40) candidates.push(richBlock);
+
+  const ogDescription = collapseDescriptionText(readOg($, 'og:description'));
+  if (ogDescription) candidates.push(ogDescription);
+
+  const metaDescription = collapseDescriptionText(
+    $('meta[name="description"]').attr('content')?.trim() || ''
+  );
+  if (metaDescription) candidates.push(metaDescription);
+
+  const longest = candidates
+    .filter((c) => !isBoilerplateDescription(c, title))
+    .sort((a, b) => b.length - a.length)[0];
+
+  if (longest) return longest;
+
+  const fallbackHtml = stripHtmlToText(
+    $('main, .container, body')
+      .first()
+      .html() || ''
+  );
+  const fallback = collapseDescriptionText(fallbackHtml);
+  if (fallback.length >= 40 && !isBoilerplateDescription(fallback, title)) {
+    return fallback;
+  }
+
+  return '';
 }
 
 function normalizeLocationLine(raw: string): string {
@@ -146,7 +236,8 @@ export function parseTicketmakerEventDetailPage(
     .first()
     .attr('src');
 
-  const description = title;
+  const description =
+    readTicketmakerDetailDescriptionText($, title) || title;
   const minPriceBrl = readMinTicketPrice($);
 
   return {
