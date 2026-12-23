@@ -1,5 +1,6 @@
 import { lookupTouristDistrictByPlaceName } from '@ta-rolando/motor-sympla';
 import { municipalityToCitySlug } from '../../utils/eventsIngestSchedule';
+import { formatBrazilianCityWithUf } from '../../utils/sanitizePublicEventText';
 
 const CITY_UF_SUFFIX = /^(.+?)\s*[-–,]\s*([A-Z]{2})$/;
 const BRAZIL_UF_SET = new Set([
@@ -121,7 +122,7 @@ export function normalizeShotgunMunicipality(parts: {
     };
   }
 
-  const municipalityName = baseName || 'Desconhecido';
+  const municipalityName = baseName ? formatBrazilianCityWithUf(baseName) : 'Desconhecido';
   const uf = stateUf || 'BR';
   return {
     municipalityName,

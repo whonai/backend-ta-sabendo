@@ -1,4 +1,5 @@
 import { detachGluedMetadataFromRawTitle } from './detachGluedEventTitleMetadata';
+import { stripGluedSuffixFromEventTitle } from './stripGluedSuffixFromEventTitle';
 
 /** Higienização de título e descrição para API pública e extração (espelha o app). */
 
@@ -105,6 +106,11 @@ function formatAllCapsToTitleCase(title: string): string {
   for (const token of tokens) {
     if (/^\s+$/.test(token)) {
       out.push(token);
+      continue;
+    }
+    if (token.trim() === '&') {
+      out.push(token);
+      phraseStart = true;
       continue;
     }
     out.push(capitalizeTitleToken(token, phraseStart));
@@ -220,6 +226,42 @@ function normalizeLocationWhitespace(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+const CITY_UF_CHUNK_RE = /^(.+?)\s*[-–]\s*([A-Za-z]{2})$/u;
+const CITY_COMMA_UF_CHUNK_RE = /^(.+?)\s*,\s*([A-Za-z]{2})$/u;
+
+/** Ex.: «salvador - BA» → «Salvador - BA» (UF em maiúsculas). */
+export function formatBrazilianCityWithUf(raw: string): string {
+  const core = normalizeLocationWhitespace(raw);
+  if (!core) return '';
+
+  const dash = core.match(CITY_UF_CHUNK_RE);
+  if (dash) {
+    const uf = dash[2]!.toLocaleUpperCase('pt-BR');
+    if (isBrazilianUfToken(uf)) {
+      const city = formatAllCapsToTitleCase(dash[1]!.trim().toLocaleLowerCase('pt-BR'));
+      return `${city} - ${uf}`;
+    }
+  }
+
+  const comma = core.match(CITY_COMMA_UF_CHUNK_RE);
+  if (comma) {
+    const uf = comma[2]!.toLocaleUpperCase('pt-BR');
+    if (isBrazilianUfToken(uf)) {
+      const city = formatAllCapsToTitleCase(comma[1]!.trim().toLocaleLowerCase('pt-BR'));
+      return `${city}, ${uf}`;
+    }
+  }
+
+  if (shouldNormalizeToReadableCase(core)) {
+    return formatAllCapsToTitleCase(core);
+  }
+  const lettersOnly = core.replace(/[^\p{L}]/gu, '');
+  if (lettersOnly.length > 0 && lettersOnly === lettersOnly.toLocaleLowerCase('pt-BR')) {
+    return formatAllCapsToTitleCase(core);
+  }
+  return fixEmbeddedAllCapsTokens(core);
+}
+
 /** Nome do local — trata trechos unidos por `+`, `/` ou travessão como no título. */
 export function formatEventVenueName(raw: string): string {
   const pieces = raw.split(VENUE_MAJOR_SEGMENT_SPLIT);
@@ -253,6 +295,11 @@ export function formatEventAddress(raw: string): string {
     }
     if (isBrazilianUfToken(core)) {
       out.push(part.replace(core, core.toLocaleUpperCase('pt-BR')));
+      continue;
+    }
+
+    if (CITY_UF_CHUNK_RE.test(core) || CITY_COMMA_UF_CHUNK_RE.test(core)) {
+      out.push(part.replace(core, formatBrazilianCityWithUf(core)));
       continue;
     }
 
@@ -374,6 +421,11 @@ export function sanitizeEventDescription(raw: string, displayTitle: string): str
 export function sanitizeEventTitle(raw: string): string {
   const detached = detachGluedMetadataFromRawTitle(raw ?? '');
   let title = stripEmojis(detached.headline || raw);
+  try {
+    title = stripGluedSuffixFromEventTitle(title);
+  } catch {
+    /* mantém título se o peel falhar */
+  }
   title = title.replace(/#[\w\u00C0-\u024F]+/g, '');
   title = stripRedundantScheduleFromTitle(title);
   title = title.replace(/\s+/g, ' ').trim();
