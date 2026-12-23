@@ -1,4 +1,5 @@
 import EventModel from '../../models/event';
+import { invalidatePublicEventsListCache } from './publicEventsListCache';
 import {
   EVENT_INGEST_CANDIDATE_QUERY_LIMIT,
   EVENT_INGEST_LOG_PREFIX,
@@ -7,6 +8,7 @@ import {
   buildInsertDocument,
   eventCityKey,
   eventDateKey,
+  isAutomaticEventSource,
   mergeEventRecords,
   matchExistingEvent,
   readEventSources,
@@ -32,6 +34,8 @@ export type UpsertEventWithEnrichmentOptions = {
   authoritative?: boolean;
   /** Impede que crons automáticas sobrescrevam o conteúdo. */
   manualOverride?: boolean;
+  /** Curadoria humana: coletores só atualizam lastSeenAt e sources. */
+  manuallyEdited?: boolean;
   /** Só casa por id ou source+externalId (quarentena / filtered_out). */
   identityOnly?: boolean;
   /** Publicação curada: não mescla por título/local/horário de outro documento. */
@@ -104,21 +108,35 @@ export async function upsertEventWithEnrichment(
   });
 
   if (!match) {
-    const doc = buildInsertDocument(incoming, { manualOverride: options.manualOverride });
+    const doc = buildInsertDocument(incoming, {
+      manualOverride: options.manualOverride,
+      manuallyEdited: options.manuallyEdited,
+    });
     const id = String(doc.id);
     await store.write(id, doc, unsetExceptPresent(options.unset, doc));
+    invalidatePublicEventsListCache();
     logIngest('insert', id, source, doc);
     return { action: 'insert', eventId: id, sources: readEventSources(doc) };
+  }
+
+  if (
+    isAutomaticEventSource(source) &&
+    match.doc.manuallyEdited !== true &&
+    !options.authoritative
+  ) {
+    incoming.lastSeenAt = new Date().toISOString();
   }
 
   const merged = mergeEventRecords(match.doc, incoming, {
     authoritative: options.authoritative,
     manualOverride: options.manualOverride,
+    manuallyEdited: options.manuallyEdited,
   });
   const id = String(merged.doc.id || match.doc.id || incoming.id || '');
   if (!id) throw new Error('Evento mesclado sem id');
   merged.doc.id = id;
   await store.write(id, merged.doc, unsetExceptPresent(options.unset, merged.doc));
+  invalidatePublicEventsListCache();
   logIngest(merged.action, id, source, merged.doc, match.reason);
   return {
     action: merged.action,

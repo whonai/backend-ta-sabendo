@@ -56,8 +56,13 @@ router.patch('/events/:id/approve', async (req, res) => {
   ev.status = 'confirmed';
   ev.updatedAt = new Date().toISOString();
   await upsertEventWithEnrichment(
-    { ...(raw as Record<string, unknown>), status: 'confirmed', updatedAt: ev.updatedAt },
-    { bindToId: true, authoritative: true }
+    {
+      ...(raw as Record<string, unknown>),
+      status: 'confirmed',
+      updatedAt: ev.updatedAt,
+      manuallyEdited: true,
+    },
+    { bindToId: true, authoritative: true, manuallyEdited: true }
   );
   invalidatePublicEventsListCache();
   res.json(ev);

@@ -413,10 +413,12 @@ router.patch('/events/:id', async (req, res) => {
 
   patch.updatedAt = new Date().toISOString();
   patch.manualOverride = true;
+  patch.manuallyEdited = true;
   await upsertEventWithEnrichment(patch, {
     bindToId: true,
     authoritative: true,
     manualOverride: true,
+    manuallyEdited: true,
   });
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
@@ -543,7 +545,12 @@ router.post('/events/:id/approve', async (req, res) => {
     });
   }
 
-  await upsertEventWithEnrichment(normalizedPublish, { bindToId: true, authoritative: true });
+  normalizedPublish.manuallyEdited = true;
+  await upsertEventWithEnrichment(normalizedPublish, {
+    bindToId: true,
+    authoritative: true,
+    manuallyEdited: true,
+  });
   invalidatePublicEventsListCache();
   const updated = await EventModel.findOne({ id: req.params.id }).lean();
   if (updated) {

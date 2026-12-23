@@ -275,9 +275,11 @@ async function publishOneTextEvent(body: FlyerPersistBody): Promise<ReturnType<t
   }
 
   const upsert = flyerIaMongoUpsert(normalized);
+  normalized.manuallyEdited = true;
   const savedResult = await upsertEventWithEnrichment(normalized, {
     unset: upsert.$unset,
     manualOverride: true,
+    manuallyEdited: true,
     skipFuzzyDedup: true,
   });
   const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();

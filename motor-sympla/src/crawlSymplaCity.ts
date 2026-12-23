@@ -204,7 +204,9 @@ async function acceptSymplaEvent(
     return false;
   }
 
-  const cityReject = rejectSymplaEventForTargetCity(parsed, runtime.citySlug);
+  const cityReject = rejectSymplaEventForTargetCity(parsed, runtime.citySlug, {
+    fromCityListing: true,
+  });
   if (cityReject) {
     runtime.eventsSkippedFilter += 1;
     if (cityReject === 'wrong_city') {
@@ -855,7 +857,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           const enqueueResult = await crawler.addRequests(eventPageRequests, {
             waitForAllRequestsToBeAdded: true,
           });
-          enqueuedPageCount = (await enqueueResult.waitForAllRequestsToBeAdded).length;
+          enqueuedPageCount = enqueueResult.addedRequests.length;
           if (enqueuedPageCount < toEnqueue.length) {
             log.warning(
               `[Sympla listagem ${citySlug}] apenas ${enqueuedPageCount}/${toEnqueue.length} página(s) enfileirada(s) no Crawlee ` +

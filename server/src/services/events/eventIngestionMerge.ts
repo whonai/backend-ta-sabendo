@@ -155,6 +155,10 @@ export function isProtectedManualEvent(doc: Record<string, unknown>): boolean {
   return doc.manualOverride === true || String(doc.source || '') === MANUAL_EVENT_SOURCE;
 }
 
+export function isManuallyEditedEvent(doc: Record<string, unknown>): boolean {
+  return doc.manuallyEdited === true;
+}
+
 export function normalizeTitleForDedup(title: string): string {
   const ascii = title
     .normalize('NFD')
@@ -344,7 +348,7 @@ export function matchExistingEvent(
 
 export function buildInsertDocument(
   incoming: Record<string, unknown>,
-  options?: { manualOverride?: boolean }
+  options?: { manualOverride?: boolean; manuallyEdited?: boolean }
 ): Record<string, unknown> {
   const doc = omitUndefined(stripMongoInternals({ ...incoming }));
   const source = String(doc.source || 'unknown').trim() || 'unknown';
@@ -357,19 +361,32 @@ export function buildInsertDocument(
   if (!doc.createdAt) doc.createdAt = new Date().toISOString();
   doc.updatedAt = new Date().toISOString();
   if (options?.manualOverride) doc.manualOverride = true;
+  if (options?.manuallyEdited) doc.manuallyEdited = true;
   return doc;
 }
 
 export function mergeEventRecords(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  options?: { authoritative?: boolean; manualOverride?: boolean }
+  options?: { authoritative?: boolean; manualOverride?: boolean; manuallyEdited?: boolean }
 ): { doc: Record<string, unknown>; action: 'merge' | 'merge_protected' } {
   const incomingSource = String(incoming.source || '').trim() || 'unknown';
   if (options?.authoritative) {
     return {
-      doc: mergeAuthoritative(existing, incoming, incomingSource, options.manualOverride === true),
+      doc: mergeAuthoritative(
+        existing,
+        incoming,
+        incomingSource,
+        options.manualOverride === true,
+        options.manuallyEdited === true
+      ),
       action: 'merge',
+    };
+  }
+  if (isManuallyEditedEvent(existing) && isAutomaticEventSource(incomingSource)) {
+    return {
+      doc: mergeManuallyEditedTechnicalOnly(existing, incoming, incomingSource),
+      action: 'merge_protected',
     };
   }
   if (isProtectedManualEvent(existing) && isAutomaticEventSource(incomingSource)) {
@@ -388,7 +405,8 @@ function mergeAuthoritative(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
   incomingSource: string,
-  manualOverride: boolean
+  manualOverride: boolean,
+  manuallyEdited: boolean
 ): Record<string, unknown> {
   const merged = stripMongoInternals({ ...existing });
   for (const [key, value] of Object.entries(incoming)) {
@@ -405,8 +423,28 @@ function mergeAuthoritative(
   merged.linkedSources = unionLinkedSources(existing, incoming);
   if (!merged.source) merged.source = incomingSource;
   if (manualOverride || existing.manualOverride === true) merged.manualOverride = true;
+  if (manuallyEdited || existing.manuallyEdited === true) merged.manuallyEdited = true;
   const provenance = readProvenance(existing);
   merged.fieldProvenance = provenanceForFilledFields(merged, incomingSource, provenance);
+  return omitUndefined(merged);
+}
+
+function mergeManuallyEditedTechnicalOnly(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  incomingSource: string
+): Record<string, unknown> {
+  const merged = stripMongoInternals({ ...existing });
+  merged.id = existing.id;
+  merged.createdAt = existing.createdAt || incoming.createdAt;
+  merged.updatedAt = new Date().toISOString();
+  merged.manuallyEdited = true;
+  merged.manualOverride = existing.manualOverride === true ? true : undefined;
+  merged.sources = unionSources(existing, incoming, incomingSource);
+  merged.linkedSources = unionLinkedSources(existing, incoming);
+  const seenAt = String(incoming.lastSeenAt || '').trim();
+  merged.lastSeenAt = seenAt || new Date().toISOString();
+  restoreEngagement(merged, existing);
   return omitUndefined(merged);
 }
 
@@ -495,6 +533,7 @@ function mergeEnriched(
   merged.fieldProvenance = provenance;
   if (existing.vibeTagsLocked === true) merged.vibeTags = existing.vibeTags;
   if (manualOverride || existing.manualOverride === true) merged.manualOverride = true;
+  if (existing.manuallyEdited === true) merged.manuallyEdited = true;
   stampScheduleAliases(merged);
   restoreEngagement(merged, existing);
   return omitUndefined(merged);

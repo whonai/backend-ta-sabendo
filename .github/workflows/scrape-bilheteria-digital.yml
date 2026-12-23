@@ -1,0 +1,50 @@
+name: Scrape Bilheteria Digital → Mongo
+
+on:
+  schedule:
+    # Quarta e sexta — 13:00 e 20:00 BRT (16:00 e 23:00 UTC)
+    - cron: '0 16 * * 3,5'
+    - cron: '0 23 * * 3,5'
+  workflow_dispatch:
+
+concurrency:
+  group: scrape-bilheteria-digital-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Coleta Bilheteria Digital e upsert no Mongo
+        working-directory: server
+        env:
+          NODE_ENV: production
+          BILHETERIA_DIGITAL_UFS: BA
+        run: npm run collect:bilheteria-digital

@@ -29,7 +29,25 @@ test('rejectSymplaEventForTargetCity confia na vitrine quando cidade do evento �
   assert.equal(
     rejectSymplaEventForTargetCity(
       base({ listing_city_name: null, listing_state_code: null, address: 'Av. Paralela, 1234' }),
-      'salvador-ba'
+      'salvador-ba',
+      { fromCityListing: true }
+    ),
+    null
+  );
+});
+
+test('rejectSymplaEventForTargetCity confia na vitrine em link Bileto sem cidade no endereço', () => {
+  assert.equal(
+    rejectSymplaEventForTargetCity(
+      base({
+        ticket_url: 'https://bileto.sympla.com.br/event/126867',
+        listing_city_name: null,
+        listing_state_code: null,
+        address: 'Shopping da Bahia',
+        venue_name: 'Espaço Cultural',
+      }),
+      'salvador-ba',
+      { fromCityListing: true }
     ),
     null
   );

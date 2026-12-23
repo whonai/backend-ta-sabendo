@@ -289,8 +289,10 @@ router.post('/events/publish-map', async (req, res) => {
       });
     }
 
+    normalized.manuallyEdited = true;
     const savedResult = await upsertEventWithEnrichment(normalized, {
       manualOverride: true,
+      manuallyEdited: true,
       skipFuzzyDedup: true,
     });
     invalidatePublicEventsListCache();

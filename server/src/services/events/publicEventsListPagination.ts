@@ -9,7 +9,7 @@ import {
 export const PUBLIC_EVENTS_TAB_HORIZON_DAYS = 45;
 
 export const PUBLIC_EVENTS_LIST_DEFAULT_LIMIT = 120;
-export const PUBLIC_EVENTS_LIST_MAX_LIMIT = 200;
+export const PUBLIC_EVENTS_LIST_MAX_LIMIT = 150;
 export const PUBLIC_EVENTS_LIST_MAX_PAGE = 40;
 
 export type PublicEventsPagination = {

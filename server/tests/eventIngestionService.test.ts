@@ -102,6 +102,47 @@ describe('upsertEventWithEnrichment', () => {
     expect(second.sources).toEqual(expect.arrayContaining(['instagram', 'sympla']));
   });
 
+  it('com manuallyEdited, coletor só atualiza lastSeenAt e sources', async () => {
+    const store = memoryStore();
+    await upsertEventWithEnrichment(
+      {
+        ...symplaPayload(),
+        title: 'Liniker curada',
+        description: 'Texto da curadoria.',
+        category: 'shows',
+        manuallyEdited: true,
+      },
+      { store, bindToId: true, authoritative: true, manuallyEdited: true }
+    );
+
+    const retry = await upsertEventWithEnrichment(
+      {
+        ...symplaPayload(),
+        title: 'Título do robô',
+        description: 'Descrição do robô.',
+        imageUrl: 'https://cdn.example/new.jpg',
+        category: 'festas',
+        venueName: 'Outro local',
+        address: 'Rua Nova, 1',
+        coordinates: { lat: -13, lng: -39 },
+        status: 'pending',
+        lastSeenAt: '2026-01-01T12:00:00.000Z',
+      },
+      { store }
+    );
+
+    expect(retry.action).toBe('merge_protected');
+    const saved = store.rows[0]!;
+    expect(saved.title).toBe('Liniker curada');
+    expect(saved.description).toBe('Texto da curadoria.');
+    expect(saved.category).toBe('shows');
+    expect(saved.venueName).toBe('Arena Fonte Nova');
+    expect(saved.status).toBe('published');
+    expect(saved.lastSeenAt).toBe('2026-01-01T12:00:00.000Z');
+    expect(saved.sources).toEqual(expect.arrayContaining(['sympla']));
+    expect(saved.manuallyEdited).toBe(true);
+  });
+
   it('não apaga link oficial com URL vazia e respeita edição manual', async () => {
     const store = memoryStore();
     await upsertEventWithEnrichment(symplaPayload(), { store });

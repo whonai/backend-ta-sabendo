@@ -28,18 +28,26 @@ export function rejectSymplaEventForPresencialApp(
   return null;
 }
 
+export type SymplaTargetCityRejectOptions = {
+  /** Página individual enfileirada a partir da vitrine da cidade (`citySlug`). */
+  fromCityListing?: boolean;
+};
+
 export function rejectSymplaEventForTargetCity(
   event: NormalizedSymplaEvent,
-  targetCitySlug: string
+  targetCitySlug: string,
+  options?: SymplaTargetCityRejectOptions
 ): 'wrong_city' | 'city_unconfirmed' | null {
+  if (event.is_online) return 'city_unconfirmed';
+
   const status = symplaEventTargetCityStatus(event, targetCitySlug);
   if (status === 'mismatch') return 'wrong_city';
   if (status === 'confirmed') return null;
-  if (
-    !event.is_online &&
-    eventDiscoveredFromTargetCityListing(event, targetCitySlug)
-  ) {
-    return null;
-  }
+
+  const fromListing =
+    options?.fromCityListing === true ||
+    eventDiscoveredFromTargetCityListing(event, targetCitySlug);
+  if (fromListing) return null;
+
   return 'city_unconfirmed';
 }
