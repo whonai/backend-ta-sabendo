@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   isSymplaBiletoEventUrl,
+  isSymplaEventRequestUrl,
   normalizeSymplaEventUrl,
   symplaExternalIdFromUrl,
   symplaListingPageUrl,
@@ -40,4 +41,37 @@ test('bileto URLs use bileto host and prefixed external id', () => {
   assert.equal(symplaExternalIdFromUrl('https://www.sympla.com.br/evento/x/126867'), '126867');
   assert.equal(isSymplaBiletoEventUrl(raw), true);
   assert.equal(isSymplaBiletoEventUrl('https://www.sympla.com.br/evento/x/1'), false);
+});
+
+test('symplaExternalIdFromUrl aceita slug__id em /evento/ e na raiz', () => {
+  assert.equal(
+    symplaExternalIdFromUrl('https://www.sympla.com.br/evento/show-rock__1234567'),
+    '1234567'
+  );
+  assert.equal(
+    symplaExternalIdFromUrl('https://www.sympla.com.br/game-con-bahia-2027__3651481'),
+    '3651481'
+  );
+});
+
+test('normalizeSymplaEventUrl aceita URL personalizada na raiz', () => {
+  const url = 'https://www.sympla.com.br/game-con-bahia-2027__3651481?utm=1';
+  assert.equal(
+    normalizeSymplaEventUrl(url),
+    'https://www.sympla.com.br/game-con-bahia-2027__3651481'
+  );
+});
+
+test('descoberta rejeita play, produtor e vitrine /eventos', () => {
+  assert.equal(
+    normalizeSymplaEventUrl('https://www.sympla.com.br/play/show-online__99'),
+    null
+  );
+  assert.equal(normalizeSymplaEventUrl('https://www.sympla.com.br/eventos/salvador-ba'), null);
+  assert.equal(
+    normalizeSymplaEventUrl('https://www.sympla.com.br/produtor/foo__123'),
+    null
+  );
+  assert.equal(isSymplaEventRequestUrl('https://www.sympla.com.br/play/stream/1'), false);
+  assert.equal(isSymplaEventRequestUrl('https://www.sympla.com.br/game-con__1'), true);
 });

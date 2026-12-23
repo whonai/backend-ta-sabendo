@@ -1,7 +1,11 @@
 import type { NormalizedSymplaEvent } from './types.js';
 import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
-import { symplaExternalIdFromUrl, normalizeSymplaEventUrl } from './symplaUrl.js';
+import {
+  looksLikeSymplaDiscoverableEventHref,
+  normalizeSymplaEventUrl,
+  symplaExternalIdFromUrl,
+} from './symplaUrl.js';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -44,8 +48,7 @@ function parseIsoDate(value: string | null): string | null {
 }
 
 function looksLikeSymplaTicketUrl(href: string): boolean {
-  if (href.includes('/evento/')) return true;
-  return /bileto\.sympla\.com\.br\/event\/\d+/i.test(href);
+  return looksLikeSymplaDiscoverableEventHref(href);
 }
 
 function eventUrlFromApiObject(obj: Record<string, unknown>): string | null {

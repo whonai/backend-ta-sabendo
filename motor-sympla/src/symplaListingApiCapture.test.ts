@@ -51,3 +51,15 @@ test('extractEventUrlsFromSymplaApiJson finds slug+id', () => {
   });
   assert.equal(urls[0], 'https://www.sympla.com.br/evento/festa-exemplo/12345');
 });
+
+test('extractEventUrlsFromSymplaApiJson encontra URL personalizada na raiz', () => {
+  const urls = extractEventUrlsFromSymplaApiJson({
+    data: [
+      {
+        url: 'https://www.sympla.com.br/game-con-bahia-2027__3651481',
+        title: 'Game Con',
+      },
+    ],
+  });
+  assert.equal(urls[0], 'https://www.sympla.com.br/game-con-bahia-2027__3651481');
+});

@@ -1,8 +1,17 @@
 const CLASSIC_EVENT_PATH = '/evento/';
 const BILETO_HOST_FRAGMENT = 'bileto.sympla.com.br';
 const BILETO_EVENT_PATH = '/event/';
+/** Path único na raiz: `/game-con-bahia-2027__3651481`. */
+const ROOT_CUSTOM_EVENT_PATH_RE = /^\/[a-z0-9][a-z0-9-]*__\d+\/?$/i;
 /** Prefixo em `external_id` — IDs numéricos do Bileto ≠ IDs no domínio principal. */
 export const SYMPPLA_BILETO_EXTERNAL_ID_PREFIX = 'bileto-';
+
+const SYMPPLA_DISCOVERY_EXCLUDED_PATH_MARKERS = [
+  '/play/',
+  '/produtor/',
+  '/organizador/',
+  '/ajuda/',
+] as const;
 
 export function isSymplaBiletoHostname(hostname: string): boolean {
   return hostname.toLowerCase().includes(BILETO_HOST_FRAGMENT);
@@ -22,6 +31,54 @@ export function isSymplaBiletoEventUrl(url: string): boolean {
 function biletoEventIdFromPathname(pathname: string): string | null {
   const match = pathname.match(new RegExp(`${BILETO_EVENT_PATH.replace('/', '\\/')}(\\d+)`));
   return match?.[1] ?? null;
+}
+
+/** Rotas institucionais, vitrine (`/eventos`) e Sympla Play — não enfileirar como detalhe de evento. */
+export function isSymplaExcludedDiscoveryPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  const lower = normalized.toLowerCase();
+  if (lower === '/eventos' || lower.startsWith('/eventos/')) return true;
+  if (lower === '/play' || lower.startsWith('/play/')) return true;
+  for (const marker of SYMPPLA_DISCOVERY_EXCLUDED_PATH_MARKERS) {
+    if (lower.includes(marker)) return true;
+  }
+  return false;
+}
+
+function symplaMainSiteNumericIdFromPathname(pathname: string): string | null {
+  if (isSymplaExcludedDiscoveryPath(pathname)) return null;
+
+  const trimmed = pathname.replace(/\/+$/, '');
+  const duMatch = trimmed.match(/__(\d+)$/);
+  if (duMatch?.[1]) return duMatch[1];
+
+  const segments = trimmed.split('/').filter(Boolean);
+  const last = segments[segments.length - 1];
+  if (last && /^\d+$/.test(last)) return last;
+  return null;
+}
+
+export function isSymplaRootCustomEventPathname(pathname: string): boolean {
+  if (isSymplaExcludedDiscoveryPath(pathname)) return false;
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  return ROOT_CUSTOM_EVENT_PATH_RE.test(trimmed);
+}
+
+export function isSymplaMainSiteEventPathname(pathname: string): boolean {
+  if (isSymplaExcludedDiscoveryPath(pathname)) return false;
+  if (pathname.toLowerCase().includes(CLASSIC_EVENT_PATH)) {
+    return symplaMainSiteNumericIdFromPathname(pathname) != null;
+  }
+  return isSymplaRootCustomEventPathname(pathname);
+}
+
+/** Heurística rápida em strings (HTML/JSON) antes de `normalizeSymplaEventUrl`. */
+export function looksLikeSymplaDiscoverableEventHref(href: string): boolean {
+  if (/bileto\.sympla\.com\.br\/event\/\d+/i.test(href)) return true;
+  if (href.includes('/evento/')) return true;
+  if (/sympla\.com\.br\/[a-z0-9][a-z0-9-]*__\d+/i.test(href)) return true;
+  if (/^\/[a-z0-9][a-z0-9-]*__\d+/i.test(href)) return true;
+  return false;
 }
 
 export function symplaListingUrl(citySlug: string): string {
@@ -47,11 +104,7 @@ export function symplaExternalIdFromUrl(url: string): string | null {
       const biletoId = biletoEventIdFromPathname(parsed.pathname);
       return biletoId ? `${SYMPPLA_BILETO_EXTERNAL_ID_PREFIX}${biletoId}` : null;
     }
-    const match = parsed.pathname.match(/(\d+)\/?$/);
-    if (match?.[1]) return match[1];
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    const last = segments[segments.length - 1];
-    if (last && /^\d+$/.test(last)) return last;
+    return symplaMainSiteNumericIdFromPathname(parsed.pathname);
   } catch {
     /* ignore */
   }
@@ -66,9 +119,9 @@ export function normalizeSymplaEventUrl(href: string): string | null {
       if (!biletoId) return null;
       return `https://${BILETO_HOST_FRAGMENT}${BILETO_EVENT_PATH}${biletoId}`;
     }
-    if (!parsed.pathname.includes(CLASSIC_EVENT_PATH)) return null;
-    const externalId = symplaExternalIdFromUrl(parsed.href);
-    if (!externalId || externalId.startsWith(SYMPPLA_BILETO_EXTERNAL_ID_PREFIX)) return null;
+    if (!isSymplaMainSiteEventPathname(parsed.pathname)) return null;
+    const externalId = symplaMainSiteNumericIdFromPathname(parsed.pathname);
+    if (!externalId) return null;
     parsed.hash = '';
     parsed.search = '';
     return parsed.href.replace(/\/$/, '') || parsed.href;
@@ -84,7 +137,7 @@ export function isSymplaEventRequestUrl(url: string): boolean {
     if (isSymplaBiletoHostname(parsed.hostname)) {
       return biletoEventIdFromPathname(parsed.pathname) != null;
     }
-    return parsed.pathname.includes(CLASSIC_EVENT_PATH);
+    return isSymplaMainSiteEventPathname(parsed.pathname);
   } catch {
     return false;
   }

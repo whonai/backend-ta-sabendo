@@ -6,12 +6,21 @@ import {
   sortSymplaEventsByStartDate,
 } from './symplaApiEventParser.js';
 import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
-import { normalizeSymplaEventUrl, symplaListingPageUrl } from './symplaUrl.js';
+import {
+  normalizeSymplaEventUrl,
+  symplaListingPageUrl,
+} from './symplaUrl.js';
 
 const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
+const ROOT_CUSTOM_EVENT_HREF_RE =
+  /https?:\/\/(?:www\.)?sympla\.com\.br\/[a-z0-9][a-z0-9-]*__\d+[^\s"'<>]*/gi;
 const BILETO_EVENT_HREF_RE = /https?:\/\/bileto\.sympla\.com\.br\/event\/\d+[^\s"'<>]*/gi;
-const EVENT_PATH_RE = /\/evento\/[a-z0-9-]+\/\d+/gi;
+const EVENT_PATH_RE = /\/evento\/[a-z0-9-]+(?:\/\d+|__\d+)/gi;
+const ROOT_CUSTOM_EVENT_PATH_RE = /\/[a-z0-9][a-z0-9-]*__\d+/gi;
 const BILETO_EVENT_PATH_RE = /\/event\/\d+/gi;
+
+const LISTING_EVENT_ANCHOR_SELECTOR =
+  'a[href*="/evento/"], a[href*="bileto.sympla.com.br/event/"], a[href*="sympla.com.br/"][href*="__"]';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,23 +46,33 @@ export async function dismissSymplaCookieBanner(page: Page): Promise<void> {
 }
 
 async function linksFromAnchors(page: Page): Promise<string[]> {
-  return page.$$eval(
-    'a[href*="/evento/"], a[href*="bileto.sympla.com.br/event/"]',
-    (anchors) => anchors.map((a) => (a as HTMLAnchorElement).href).filter(Boolean)
+  return page.$$eval(LISTING_EVENT_ANCHOR_SELECTOR, (anchors) =>
+    anchors.map((a) => (a as HTMLAnchorElement).href).filter(Boolean)
   );
 }
 
 async function linksFromHtmlRegex(page: Page): Promise<string[]> {
   const html = await page.content();
   const fromAbsolute = html.match(EVENT_HREF_RE) ?? [];
+  const fromRootCustomAbsolute = html.match(ROOT_CUSTOM_EVENT_HREF_RE) ?? [];
   const fromBiletoAbsolute = html.match(BILETO_EVENT_HREF_RE) ?? [];
   const fromRelative = (html.match(EVENT_PATH_RE) ?? []).map(
+    (path) => `https://www.sympla.com.br${path}`
+  );
+  const fromRootCustomRelative = (html.match(ROOT_CUSTOM_EVENT_PATH_RE) ?? []).map(
     (path) => `https://www.sympla.com.br${path}`
   );
   const fromBiletoRelative = (html.match(BILETO_EVENT_PATH_RE) ?? []).map(
     (path) => `https://bileto.sympla.com.br${path}`
   );
-  return [...fromAbsolute, ...fromBiletoAbsolute, ...fromRelative, ...fromBiletoRelative];
+  return [
+    ...fromAbsolute,
+    ...fromRootCustomAbsolute,
+    ...fromBiletoAbsolute,
+    ...fromRelative,
+    ...fromRootCustomRelative,
+    ...fromBiletoRelative,
+  ];
 }
 
 async function linksFromNextData(page: Page): Promise<string[]> {
@@ -62,9 +81,13 @@ async function linksFromNextData(page: Page): Promise<string[]> {
     const script = document.querySelector('script#__NEXT_DATA__');
     if (!script?.textContent) return out;
     const text = script.textContent;
-    const classicRe = /\/evento\/[a-z0-9-]+\/\d+/gi;
+    const classicRe = /\/evento\/[a-z0-9-]+(?:\/\d+|__\d+)/gi;
     let match: RegExpExecArray | null;
     while ((match = classicRe.exec(text)) !== null) {
+      out.push(`https://www.sympla.com.br${match[0]}`);
+    }
+    const rootCustomRe = /\/[a-z0-9][a-z0-9-]*__\d+/gi;
+    while ((match = rootCustomRe.exec(text)) !== null) {
       out.push(`https://www.sympla.com.br${match[0]}`);
     }
     const biletoRe = /\/event\/\d+/gi;
@@ -78,9 +101,7 @@ async function linksFromNextData(page: Page): Promise<string[]> {
 export async function waitForListingContent(page: Page, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const count =
-      (await page.locator('a[href*="/evento/"]').count()) +
-      (await page.locator('a[href*="bileto.sympla.com.br/event/"]').count());
+    const count = await page.locator(LISTING_EVENT_ANCHOR_SELECTOR).count();
     if (count > 0) return;
     const body = (await page.textContent('body')) ?? '';
     if (body.includes('Nada por aqui')) return;
@@ -178,7 +199,7 @@ export async function scrollSymplaListingWithEarlyStop(
 
     if (options.earlyStop.tripped) break;
 
-    const count = await page.locator('a[href*="/evento/"]').count();
+    const count = await page.locator(LISTING_EVENT_ANCHOR_SELECTOR).count();
     if (count <= lastCount && scroll > 3) break;
     lastCount = count;
   }
@@ -205,7 +226,7 @@ export async function scrollListingForMoreLinks(
     });
     const delay = pauseMs.min + Math.floor(Math.random() * (pauseMs.max - pauseMs.min + 1));
     await sleep(delay);
-    const count = await page.locator('a[href*="/evento/"]').count();
+    const count = await page.locator(LISTING_EVENT_ANCHOR_SELECTOR).count();
     if (count <= lastCount && scroll > 3) break;
     lastCount = count;
   }
