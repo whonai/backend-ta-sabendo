@@ -3,6 +3,11 @@ import type { NormalizedSymplaEvent } from './types.js';
 import { symplaExternalIdFromUrl } from './symplaUrl.js';
 import { readSymplaCategoryFromDom } from './symplaDomCategory.js';
 import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
+import {
+  mergeSymplaLocalStreetWithCity,
+  parseSymplaPortugueseProseDateRange,
+  parseSymplaPresencialLocationLine,
+} from './symplaEventPageTextExtract.js';
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -149,6 +154,9 @@ async function domFallback(page: Page): Promise<{
   venue_name: string | null;
   address: string | null;
   is_online: boolean;
+  body_text_sample: string;
+  local_street_line: string | null;
+  local_venue_name: string | null;
 }> {
   return page.evaluate(() => {
     const meta = (prop: string) =>
@@ -164,25 +172,111 @@ async function domFallback(page: Page): Promise<{
     const datetimes = timeEls
       .map((el) => el.getAttribute('datetime')?.trim())
       .filter((d): d is string => Boolean(d));
+
+    const proseDateLine =
+      bodyText.match(/De\s+\d{1,2}\s+de\s+[^\n;]+(?:;\s*até\s+[^\n.]+)?/i)?.[0]?.trim() ?? null;
+
     const venue_name =
       document.querySelector('[data-testid="event-location-name"]')?.textContent?.trim() ||
       document.querySelector('[class*="location"] h2')?.textContent?.trim() ||
+      document.querySelector('[class*="location"] h3')?.textContent?.trim() ||
       null;
     const address =
       document.querySelector('[data-testid="event-location-address"]')?.textContent?.trim() ||
       document.querySelector('[class*="address"]')?.textContent?.trim() ||
       null;
-    const is_online = /evento\s*online|transmiss[aã]o\s*online|\bonline\b/i.test(bodyText.slice(0, 4000));
+
+    let local_street_line: string | null = null;
+    let local_venue_name: string | null = null;
+    const localHeading = Array.from(document.querySelectorAll('h2, h3')).find((el) =>
+      /^local$/i.test((el.textContent ?? '').trim())
+    );
+    if (localHeading) {
+      const lines: string[] = [];
+      let node: Element | null = localHeading.nextElementSibling;
+      for (let i = 0; i < 8 && node; i++) {
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'h2' || tag === 'h3') break;
+        const t = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (t) lines.push(t);
+        node = node.nextElementSibling;
+      }
+      const venueFromBlock = lines[0] ?? null;
+      if (venueFromBlock && !/^local$/i.test(venueFromBlock)) {
+        local_venue_name = venueFromBlock;
+      }
+      const streetCandidate = lines.find((line) =>
+        /\d|r\.|rua|av\.|avenida|largo|praça|rodovi/i.test(line)
+      );
+      local_street_line = streetCandidate ?? lines[1] ?? null;
+    }
+
+    const is_online =
+      /evento\s+online|transmiss[aã]o\s+online/i.test(bodyText.slice(0, 6000)) &&
+      !/evento\s+presencial/i.test(bodyText.slice(0, 6000));
+
+    const startFromProse = proseDateLine;
     return {
       title,
       image_url,
-      start_date: datetimes[0] ?? null,
+      start_date: datetimes[0] ?? startFromProse ?? null,
       end_date: datetimes[1] ?? null,
       venue_name,
       address,
       is_online,
+      body_text_sample: bodyText.slice(0, 14_000),
+      local_street_line,
+      local_venue_name,
     };
   });
+}
+
+function domDatesFromText(dom: {
+  start_date: string | null;
+  end_date: string | null;
+  body_text_sample: string;
+}): { start_date: string | null; end_date: string | null } {
+  const startLooksIso = dom.start_date && /^\d{4}-\d{2}-\d{2}/.test(dom.start_date);
+  if (startLooksIso) {
+    return { start_date: dom.start_date, end_date: dom.end_date };
+  }
+  const prose =
+    parseSymplaPortugueseProseDateRange(dom.start_date ?? '') ??
+    parseSymplaPortugueseProseDateRange(dom.body_text_sample);
+  if (!prose) return { start_date: dom.start_date, end_date: dom.end_date };
+  return { start_date: prose.start_date, end_date: prose.end_date };
+}
+
+function domLocationFromText(dom: {
+  venue_name: string | null;
+  address: string | null;
+  body_text_sample: string;
+  local_street_line: string | null;
+  local_venue_name: string | null;
+}): {
+  venue_name: string | null;
+  address: string | null;
+  listing_city_name: string | null;
+  listing_state_code: string | null;
+} {
+  const fromLine = parseSymplaPresencialLocationLine(dom.body_text_sample);
+  let venue_name =
+    dom.venue_name ?? dom.local_venue_name ?? fromLine?.venue_name ?? null;
+  let address = dom.address ?? fromLine?.address ?? null;
+  let listing_city_name = fromLine?.city_name ?? null;
+  let listing_state_code = fromLine?.state_code ?? null;
+
+  if (dom.local_street_line && listing_city_name && listing_state_code) {
+    const merged = mergeSymplaLocalStreetWithCity(
+      dom.local_street_line,
+      listing_city_name,
+      listing_state_code
+    );
+    if (merged) address = merged;
+  }
+
+  if (!venue_name && fromLine?.venue_name) venue_name = fromLine.venue_name;
+  return { venue_name, address, listing_city_name, listing_state_code };
 }
 
 function toIsoDate(value: string): string {
@@ -207,12 +301,17 @@ export async function parseSymplaEventPage(
   const app_category = mappedCategory ?? 'shows';
 
   const title = asString(jsonLd?.name) ?? dom.title;
-  const startRaw = asString(jsonLd?.startDate) ?? dom.start_date;
+  const domDates = domDatesFromText(dom);
+  const startRaw = asString(jsonLd?.startDate) ?? domDates.start_date;
   if (!title || !startRaw) return null;
 
-  const start_date = toIsoDate(startRaw);
-  const endRaw = asString(jsonLd?.endDate) ?? dom.end_date;
-  const end_date = endRaw ? toIsoDate(endRaw) : null;
+  const start_date = /^\d{4}-\d{2}-\d{2}/.test(startRaw) ? toIsoDate(startRaw) : startRaw;
+  const endRaw = asString(jsonLd?.endDate) ?? domDates.end_date ?? dom.end_date;
+  const end_date = endRaw
+    ? /^\d{4}-\d{2}-\d{2}/.test(endRaw)
+      ? toIsoDate(endRaw)
+      : endRaw
+    : null;
 
   const imageFromLd = jsonLd?.image;
   let image_url: string | null = null;
@@ -224,8 +323,11 @@ export async function parseSymplaEventPage(
   image_url = image_url ?? dom.image_url;
 
   const { lat, lng, venueName, address } = geoFromLocation(jsonLd?.location);
-  const venue_name = venueName ?? dom.venue_name;
-  const addressFormatted = address ?? dom.address;
+  const domLoc = domLocationFromText(dom);
+  const venue_name = venueName ?? domLoc.venue_name;
+  const addressFormatted = address ?? domLoc.address;
+  const listing_city_name = domLoc.listing_city_name;
+  const listing_state_code = domLoc.listing_state_code;
 
   const is_online = isOnlineFromJsonLd(jsonLd) || dom.is_online;
   const coordinates: [number, number] | null =
@@ -257,5 +359,7 @@ export async function parseSymplaEventPage(
     ticket_url: ticketUrl,
     scraped_at: scrapedAtIso,
     city_slug: citySlug,
+    listing_city_name,
+    listing_state_code,
   };
 }
