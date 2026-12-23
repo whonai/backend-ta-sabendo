@@ -145,7 +145,19 @@ type CrawlRuntime = {
   outputDir: string;
   citySlug: string;
   log: { info: (m: string) => void };
+  listingRejectedIds: Set<string>;
+  listingRejectedReasonById: Map<string, SymplaListingRejectReason>;
 };
+
+function rememberSymplaListingRejectForScrape(
+  runtime: CrawlRuntime,
+  externalId: string,
+  reason: SymplaListingRejectReason
+): void {
+  if (!symplaListingRejectBlocksEventUrl(reason)) return;
+  runtime.listingRejectedIds.add(externalId);
+  runtime.listingRejectedReasonById.set(externalId, reason);
+}
 
 function noteHttpBlock(breaker: SymplaCircuitBreaker, status?: number, reason?: string): void {
   if (status === 403 || status === 429) breaker.recordHttpStatus(status);
@@ -163,6 +175,7 @@ async function acceptSymplaEvent(
 
   if (!eventWithinListingWeekWindow(parsed.start_date, parsed.end_date, runtime.listingDateWindow)) {
     runtime.eventsSkippedFilter += 1;
+    rememberSymplaListingRejectForScrape(runtime, parsed.external_id, 'out_of_date_window');
     symplaTraceLog(
       tracedIds,
       parsed.external_id,
@@ -184,6 +197,9 @@ async function acceptSymplaEvent(
   const cityReject = rejectSymplaEventForTargetCity(parsed, runtime.citySlug);
   if (cityReject) {
     runtime.eventsSkippedFilter += 1;
+    if (cityReject === 'wrong_city') {
+      rememberSymplaListingRejectForScrape(runtime, parsed.external_id, 'wrong_city');
+    }
     symplaTraceLog(tracedIds, parsed.external_id, 'accept_rejeitado', `cidade:${cityReject}`);
     runtime.log.info(`Ignorado (${cityReject}): ${parsed.title}`);
     return false;
@@ -200,6 +216,9 @@ async function acceptSymplaEvent(
   const verdict = filterSymplaEvent(parsed, runtime.filterMode);
   if (!verdict.accept) {
     runtime.eventsSkippedFilter += 1;
+    if (verdict.reason === 'out_of_date_window') {
+      rememberSymplaListingRejectForScrape(runtime, parsed.external_id, 'out_of_date_window');
+    }
     symplaTraceLog(tracedIds, parsed.external_id, 'accept_rejeitado', `filtro_coleta:${verdict.reason}`);
     runtime.log.info(`Ignorado (${verdict.reason}): ${parsed.title} — ${parsed.start_date}`);
     return false;
@@ -344,7 +363,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   };
 
   const shouldContinueListingDiscovery = async (page: import('playwright').Page): Promise<boolean> => {
-    if (crawlState.aborted || listingEarlyStop.tripped) return false;
+    if (crawlState.aborted) return false;
     const slots = Math.max(0, maxEventPages - collected.length);
     if (slots <= 0) return false;
     const domSnapshot = await collectSymplaListingEventUrls(page);
@@ -400,6 +419,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
   const crawler = new PlaywrightCrawler({
     maxConcurrency,
+    maxRequestsPerCrawl: 1 + maxEventPages,
     maxRequestsPerMinute,
     ...(proxyConfiguration ? { proxyConfiguration } : {}),
     browserPoolOptions: {
@@ -409,7 +429,9 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       launchOptions: buildSymplaLaunchOptions(),
     },
     preNavigationHooks: [
-      async ({ page, log }) => {
+      async ({ page, log, request }) => {
+        const isListingPage = request.label === LISTING_LABEL || request.url === listingUrl;
+        if (!isListingPage) return;
         const sink = buildListingApiSink(log);
         sink.onHttpStatus = (status, url, contentType) => {
           if (!shouldTrackSymplaRateLimitResponse(url, contentType)) return;
@@ -438,6 +460,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         outputDir,
         citySlug,
         log,
+        listingRejectedIds,
+        listingRejectedReasonById,
       };
 
       const syncCounters = (): void => {
@@ -710,6 +734,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         const ticketUrl = normalizeSymplaEventUrl(request.url) ?? request.url;
         const parsed = await parseSymplaEventPage(page, ticketUrl, citySlug, scrapedAt);
         if (!parsed) {
+          const failedId = symplaExternalIdFromUrl(ticketUrl);
+          if (failedId) {
+            rememberSymplaListingRejectForScrape(
+              runtime,
+              failedId,
+              'event_page_extraction_failed'
+            );
+          }
           log.warning(`Não foi possível extrair evento: ${request.url}`);
           syncCounters();
           return;
@@ -730,6 +762,14 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       label: LISTING_LABEL,
     },
   ]);
+
+  await persistSymplaListingRejectCache(
+    citySlug,
+    outputDir,
+    listingRejectedIds,
+    listingRejectedReasonById,
+    new Date().toISOString()
+  );
 
   const saved = await saveEvents(collected, { citySlug, outputDir });
   return {

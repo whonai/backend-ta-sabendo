@@ -78,6 +78,7 @@ test('classifySymplaListingEvent diferem card sem data para defer (fila de pági
   assert.equal(v.action, 'defer');
   if (v.action === 'defer') assert.equal(v.reason, 'missing_start_date');
   assert.equal(symplaListingRejectBlocksEventUrl('missing_start_date'), false);
+  assert.equal(symplaListingRejectBlocksEventUrl('event_page_extraction_failed'), true);
 });
 
 test('mergeSymplaListingEventIntoCatalog não bloqueia URL quando falta start_date na listagem', () => {

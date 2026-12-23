@@ -15,7 +15,8 @@ import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
 export type SymplaListingRejectReason =
   | 'out_of_date_window'
   | 'missing_start_date'
-  | 'wrong_city';
+  | 'wrong_city'
+  | 'event_page_extraction_failed';
 
 export type SymplaListingDeferReason = 'missing_start_date' | 'incomplete_listing_card';
 
@@ -27,7 +28,11 @@ export type SymplaListingIngestResult =
 
 /** Rejeições que impedem fila de página individual; `missing_start_date` / card parcial → `defer`. */
 export function symplaListingRejectBlocksEventUrl(reason: SymplaListingRejectReason): boolean {
-  return reason === 'out_of_date_window' || reason === 'wrong_city';
+  return (
+    reason === 'out_of_date_window' ||
+    reason === 'wrong_city' ||
+    reason === 'event_page_extraction_failed'
+  );
 }
 
 function symplaListingCardHasMinimalAddress(event: NormalizedSymplaEvent): boolean {
