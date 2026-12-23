@@ -14,8 +14,12 @@ import {
   readEventSources,
   type EventMatchReason,
 } from './eventIngestionMerge';
+import {
+  eventIngestTitleNoiseReason,
+  shouldBypassEventIngestNoiseFilter,
+} from './eventIngestNoiseFilter';
 
-export type EventIngestAction = 'insert' | 'merge' | 'merge_protected';
+export type EventIngestAction = 'insert' | 'merge' | 'merge_protected' | 'skip';
 
 export type UpsertEventWithEnrichmentResult = {
   action: EventIngestAction;
@@ -97,6 +101,17 @@ export async function upsertEventWithEnrichment(
   incoming.source = source;
   const identityOnly =
     options.identityOnly === true || String(incoming.status || '') === 'filtered_out';
+
+  if (!shouldBypassEventIngestNoiseFilter(source, options)) {
+    const noiseReason = eventIngestTitleNoiseReason(String(incoming.title || ''));
+    if (noiseReason) {
+      const title = String(incoming.title || '').trim();
+      console.info(
+        `${EVENT_INGEST_LOG_PREFIX} skip noise title="${title}" reason=${noiseReason} source=${source}`
+      );
+      return { action: 'skip', eventId: '', sources: [] };
+    }
+  }
 
   const candidates = await loadCandidates(store, incoming, {
     bindToId: options.bindToId,

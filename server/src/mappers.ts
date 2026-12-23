@@ -278,6 +278,14 @@ export function toAppEvent(raw: Record<string, unknown>): AppEvent {
     ...(artists ? { artists } : {}),
     ...(sportMatch.sportCompetition ? { sportCompetition: sportMatch.sportCompetition } : {}),
     ...(sportMatch.sportMatchNote ? { sportMatchNote: sportMatch.sportMatchNote } : {}),
+    ...(raw.source ? { source: String(raw.source) } : {}),
+    ...(Array.isArray(raw.sources) && raw.sources.length > 0
+      ? {
+          sources: raw.sources
+            .map((item) => String(item).trim())
+            .filter(Boolean),
+        }
+      : {}),
   };
 }
 

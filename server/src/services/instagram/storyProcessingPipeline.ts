@@ -248,6 +248,7 @@ export class StoryProcessingPipeline {
   ): Promise<
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
+    | { kind: 'skipped_noise' }
   > {
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
@@ -334,6 +335,7 @@ export class StoryProcessingPipeline {
 
     const { $unset } = instagramIngestMongoUpdate(doc);
     const saved = await upsertEventWithEnrichment(doc, { unset: $unset });
+    if (saved.action === 'skip') return { kind: 'skipped_noise' };
     if (saved.action === 'insert') return { kind: 'created', eventId: saved.eventId };
     return { kind: 'duplicate', eventId: saved.eventId };
   }
@@ -412,6 +414,7 @@ export class StoryProcessingPipeline {
   ): Promise<
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
+    | { kind: 'skipped_noise' }
   > {
     const venueName = resolveEventVenueNameFromExtraction(
       item.venueName,
@@ -707,6 +710,16 @@ export class StoryProcessingPipeline {
         geoPrecision: singleEventGeoPrecision,
       }
     );
+
+    if (saved.kind === 'skipped_noise') {
+      await this.updateStoriesGroup(groupMediaIds, {
+        processingStatus: 'IGNORED',
+        processedAt: new Date().toISOString(),
+        lastError: '',
+        lastErrorStage: 'INGEST_NOISE_TITLE',
+      });
+      return { status: 'not_event' };
+    }
 
     if (saved.kind === 'duplicate') {
       await this.updateStoriesGroup(groupMediaIds, {

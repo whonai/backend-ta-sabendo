@@ -9,6 +9,7 @@ import {
   upsertEventWithEnrichment,
   type EventIngestionStore,
 } from '../src/services/events/eventIngestionService';
+import { eventIngestTitleNoiseReason } from '../src/services/events/eventIngestNoiseFilter';
 
 function memoryStore(seed: Record<string, unknown>[] = []): EventIngestionStore & {
   rows: Record<string, unknown>[];
@@ -227,6 +228,46 @@ describe('createMongoCollectionEventStore', () => {
     });
     expect(store.write).toEqual(expect.any(Function));
     expect(store.findCandidates).toEqual(expect.any(Function));
+  });
+});
+
+describe('event ingest noise filter', () => {
+  it('bloqueia títulos de estacionamento e transfer sem gravar', async () => {
+    expect(eventIngestTitleNoiseReason('Estacionamento Shopping Barra Carnaval 2027')).toBeTruthy();
+    expect(eventIngestTitleNoiseReason('Transfer Oficial Festival 2026')).toBeTruthy();
+    expect(
+      eventIngestTitleNoiseReason('Liniker ao vivo — show de encerramento da turnê')
+    ).toBeNull();
+
+    const store = memoryStore();
+    const skipped = await upsertEventWithEnrichment(
+      {
+        source: 'bilheteria_digital',
+        title: 'Valet Premium — Réveillon',
+        date: '2026-12-31',
+        citySlug: 'salvador-ba',
+        status: 'published',
+      },
+      { store }
+    );
+    expect(skipped.action).toBe('skip');
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('não bloqueia publicação manual autoritativa', async () => {
+    const store = memoryStore();
+    const saved = await upsertEventWithEnrichment(
+      {
+        source: 'manual',
+        title: 'Estacionamento conveniado (aviso no local)',
+        date: '2026-12-31',
+        citySlug: 'salvador-ba',
+        status: 'published',
+      },
+      { store, authoritative: true }
+    );
+    expect(saved.action).toBe('insert');
+    expect(store.rows).toHaveLength(1);
   });
 });
 

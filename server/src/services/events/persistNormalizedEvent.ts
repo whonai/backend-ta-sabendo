@@ -9,5 +9,6 @@ export async function upsertNormalizedIngestEvent(
   const normalized = normalizeEventPayload(doc, options);
   const { $unset } = instagramIngestMongoUpdate(normalized);
   const saved = await upsertEventWithEnrichment(normalized, { unset: $unset });
+  if (saved.action === 'skip') return normalized;
   return { ...normalized, id: saved.eventId, sources: saved.sources };
 }
