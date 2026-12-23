@@ -7,6 +7,7 @@ import { parseBilheteriaDigitalCityLine } from '../src/services/motor-bilheteria
 import { parseBilheteriaDigitalEventDetailPage } from '../src/services/motor-bilheteria-digital/parseBilheteriaDigitalEventDetailPage';
 import { parseBilheteriaDigitalListingPage } from '../src/services/motor-bilheteria-digital/parseBilheteriaDigitalListingPage';
 import { mapBilheteriaDigitalEventToEventDraft } from '../src/services/motor-bilheteria-digital/mapBilheteriaDigitalEventToEventDoc';
+import { isBilheteriaDigitalEventDocComplete } from '../src/services/motor-bilheteria-digital/bilheteriaDigitalMongoDetailCache';
 import { bilheteriaDigitalExternalIdFromSlug } from '../src/services/motor-bilheteria-digital/bilheteriaDigitalUrl';
 
 const LISTING_SNIPPET = `
@@ -86,6 +87,30 @@ describe('motor-bilheteria-digital', () => {
 
   it('bilheteriaDigitalExternalIdFromSlug normaliza path', () => {
     expect(bilheteriaDigitalExternalIdFromSlug('SOM-DE-JORGE')).toBe('som-de-jorge');
+  });
+
+  it('isBilheteriaDigitalEventDocComplete exige startDate, local e imagem', () => {
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Chácara Baluarte',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+      })
+    ).toBe(true);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Local a confirmar',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+      })
+    ).toBe(false);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        startDate: '2025-12-25T15:00:00.000Z',
+        address: 'Rua Exemplo, 1',
+        imageUrl: '',
+      })
+    ).toBe(false);
   });
 
   it('mapBilheteriaDigitalEventToEventDraft segue contrato', async () => {

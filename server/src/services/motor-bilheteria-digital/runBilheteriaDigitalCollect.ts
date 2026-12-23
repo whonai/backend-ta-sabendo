@@ -3,6 +3,7 @@ import {
   ingestCollectWindow,
   isEventDateInIngestCollectRange,
 } from '../events/ingestCollectHorizon';
+import { touchBilheteriaDigitalMongoLastSeen } from './bilheteriaDigitalMongoDetailCache';
 import { collectBilheteriaDigitalEvents } from './collectBilheteriaDigitalEvents';
 import { mapBilheteriaDigitalEventToEventDraft } from './mapBilheteriaDigitalEventToEventDoc';
 import { resolveBilheteriaDigitalCollectUfs } from './resolveBilheteriaDigitalCollectUfs';
@@ -40,11 +41,18 @@ export async function runBilheteriaDigitalCollectBatch(
   let errors = 0;
   const drafts: Record<string, unknown>[] = [];
 
+  const dryRun = env.BILHETERIA_DIGITAL_DRY_RUN?.trim() === '1';
+
   try {
-    const collected = await collectBilheteriaDigitalEvents(ufs);
+    const collected = await collectBilheteriaDigitalEvents(ufs, { dryRun });
     listed = collected.listed;
     fetched = collected.events.length;
     errors = collected.detailErrors;
+    if (collected.detailSkippedComplete > 0) {
+      console.log(
+        `[collect:bilheteria_digital] detail-cache: ${collected.detailSkippedComplete} evento(s) completo(s) no Mongo — sem fetch de detalhe`
+      );
+    }
 
     for (const event of collected.events) {
       if (!isEventDateInIngestCollectRange(event.date, window)) {
@@ -75,7 +83,6 @@ export async function runBilheteriaDigitalCollectBatch(
       }
     }
 
-    const dryRun = env.BILHETERIA_DIGITAL_DRY_RUN?.trim() === '1';
     if (dryRun) {
       console.log(`[collect:bilheteria_digital] DRY_RUN=1 — ${drafts.length} rascunho(s):`);
       console.log(JSON.stringify(drafts, null, 2));
@@ -110,6 +117,13 @@ export async function runBilheteriaDigitalCollectBatch(
             savedPendingLocation: 0,
             skipped: 0,
           };
+
+    if (collected.touchedCompleteExternalIds.length > 0) {
+      const touch = await touchBilheteriaDigitalMongoLastSeen(collected.touchedCompleteExternalIds, {
+        nowIso,
+      });
+      mongo.modified += touch.modified;
+    }
 
     console.log(
       `[collect:bilheteria_digital] listados=${listed} fetched=${fetched} accepted=${accepted} skipped=${skipped} errors=${errors}`

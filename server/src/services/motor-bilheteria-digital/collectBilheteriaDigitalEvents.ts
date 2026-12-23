@@ -11,12 +11,23 @@ import {
 import { parseBilheteriaDigitalCityLine } from './bilheteriaDigitalLocation';
 import { parseBilheteriaDigitalEventDetailPage } from './parseBilheteriaDigitalEventDetailPage';
 import { parseBilheteriaDigitalListingPage } from './parseBilheteriaDigitalListingPage';
+import {
+  findBilheteriaDigitalMongoDetailCacheForListing,
+  resolveBilheteriaDigitalListingDetailCacheHit,
+} from './bilheteriaDigitalMongoDetailCache';
 import type { BilheteriaDigitalListingCard, BilheteriaDigitalNormalizedEvent } from './types';
+
+export type BilheteriaDigitalCollectOptions = {
+  dryRun?: boolean;
+  mongoUri?: string;
+};
 
 export type BilheteriaDigitalCollectResult = {
   events: BilheteriaDigitalNormalizedEvent[];
   listed: number;
   detailErrors: number;
+  detailSkippedComplete: number;
+  touchedCompleteExternalIds: string[];
 };
 
 async function fetchStateListing(uf: BilheteriaDigitalUf | string): Promise<BilheteriaDigitalListingCard[]> {
@@ -27,14 +38,31 @@ async function fetchStateListing(uf: BilheteriaDigitalUf | string): Promise<Bilh
 }
 
 export async function collectBilheteriaDigitalEventsForUf(
-  uf: BilheteriaDigitalUf | string
+  uf: BilheteriaDigitalUf | string,
+  options: BilheteriaDigitalCollectOptions = {}
 ): Promise<BilheteriaDigitalCollectResult> {
   const cards = await fetchStateListing(uf);
   const events: BilheteriaDigitalNormalizedEvent[] = [];
   let detailErrors = 0;
+  let detailSkippedComplete = 0;
+  const touchedCompleteExternalIds: string[] = [];
   const now = new Date();
 
+  const detailCache = options.dryRun
+    ? new Map()
+    : await findBilheteriaDigitalMongoDetailCacheForListing(cards, {
+        mongoUri: options.mongoUri,
+        onWarning: (message) => console.warn(message),
+      });
+
   for (const card of cards) {
+    const cacheHit = resolveBilheteriaDigitalListingDetailCacheHit(card, detailCache);
+    if (cacheHit?.complete) {
+      detailSkippedComplete += 1;
+      touchedCompleteExternalIds.push(cacheHit.externalId);
+      continue;
+    }
+
     try {
       await sleepBilheteriaDigitalRateLimit();
       const detailHtml = await bilheteriaDigitalFetchText(card.sourceUrl);
@@ -95,24 +123,35 @@ export async function collectBilheteriaDigitalEventsForUf(
     }
   }
 
-  return { events, listed: cards.length, detailErrors };
+  return {
+    events,
+    listed: cards.length,
+    detailErrors,
+    detailSkippedComplete,
+    touchedCompleteExternalIds,
+  };
 }
 
 export async function collectBilheteriaDigitalEvents(
-  ufs: BilheteriaDigitalUf[] | string[]
+  ufs: BilheteriaDigitalUf[] | string[],
+  options: BilheteriaDigitalCollectOptions = {}
 ): Promise<BilheteriaDigitalCollectResult> {
   const allEvents: BilheteriaDigitalNormalizedEvent[] = [];
   let listed = 0;
   let detailErrors = 0;
+  let detailSkippedComplete = 0;
+  const touchedCompleteExternalIds: string[] = [];
 
   for (const uf of ufs) {
     try {
-      const result = await collectBilheteriaDigitalEventsForUf(uf);
+      const result = await collectBilheteriaDigitalEventsForUf(uf, options);
       listed += result.listed;
       detailErrors += result.detailErrors;
+      detailSkippedComplete += result.detailSkippedComplete;
+      touchedCompleteExternalIds.push(...result.touchedCompleteExternalIds);
       allEvents.push(...result.events);
       console.log(
-        `[collect:bilheteria_digital] UF=${uf} listados=${result.listed} normalizados=${result.events.length} errosDetalhe=${result.detailErrors}`
+        `[collect:bilheteria_digital] UF=${uf} listados=${result.listed} normalizados=${result.events.length} skipDetalheCompleto=${result.detailSkippedComplete} errosDetalhe=${result.detailErrors}`
       );
     } catch (err: unknown) {
       detailErrors += 1;
@@ -122,5 +161,11 @@ export async function collectBilheteriaDigitalEvents(
     await sleepBilheteriaDigitalRateLimit();
   }
 
-  return { events: allEvents, listed, detailErrors };
+  return {
+    events: allEvents,
+    listed,
+    detailErrors,
+    detailSkippedComplete,
+    touchedCompleteExternalIds,
+  };
 }
