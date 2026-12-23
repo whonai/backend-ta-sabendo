@@ -1,4 +1,7 @@
 import { filterPlausibleEventArtistNames } from './eventArtistNameQuality';
+
+const URL_DOMAIN_MARKERS_RE =
+  /https?:|www\.|\.com\b|\.br\b|instagram|site:/i;
 import { formatEventTitle } from './sanitizePublicEventText';
 
 const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
@@ -9,7 +12,7 @@ const FEAT_SPLIT_RE = /\s+(?:feat\.?|featuring)\s+/i;
 const PART_SPLIT_RE = /\s+part\.?\s+/i;
 
 const LINE_UP_PREFIX_RE =
-  /^(?:line-?\s*up|atra[cç][õo]es?|artistas?|composi[cç][aã]o)\s*[:–\-]\s*/iu;
+  /^(?:line-?\s*up|atra[cç][õo]es?|artistas?|bandas?|shows?\s+com|composi[cç][aã]o)\s*[:–\-]\s*/iu;
 
 function normalizeArtistToken(raw: string): string {
   const trimmed = raw.replace(/\s+/g, ' ').trim();
@@ -24,6 +27,7 @@ function stripLineUpLabel(raw: string): string {
 function splitArtistBlob(blob: string): string[] {
   const trimmed = stripLineUpLabel(blob.replace(/\s+/g, ' ').trim());
   if (trimmed.length < 2) return [];
+  if (URL_DOMAIN_MARKERS_RE.test(trimmed)) return [];
 
   const queue: string[] = [trimmed];
   const splitters: RegExp[] = [

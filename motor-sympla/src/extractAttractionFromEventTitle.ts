@@ -3,7 +3,6 @@
 import {
   EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE,
   EVENT_ARTIST_SECTION_LABEL_RE,
-  isPlausibleEventArtistName,
 } from './eventArtistNameQuality.js';
 import { sanitizeArtistsList } from './sanitizeArtistsList.js';
 
@@ -55,8 +54,6 @@ export function extractAttractionNamesFromEventTitle(title: string): string[] {
   return [];
 }
 
-const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
-
 function dedupeAttractionNames(names: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -74,29 +71,10 @@ function dedupeAttractionNames(names: string[]): string[] {
 function splitAttractionBlob(blob: string): string[] {
   const trimmed = blob.replace(/\s+/g, ' ').trim();
   if (!trimmed) return [];
-
-  if (SPACED_PLUS_SPLIT_RE.test(trimmed)) {
-    return trimmed
-      .split(SPACED_PLUS_SPLIT_RE)
-      .map((part) => part.trim())
-      .filter((part) => part.length >= 2);
-  }
-
-  if (/[,;|/•]/.test(trimmed)) {
-    return trimmed
-      .split(/[,;|/•]+/)
-      .map((part) => part.trim())
-      .filter((part) => part.length >= 2);
-  }
-
-  const fromTitleHeuristic = extractAttractionNamesFromEventTitle(trimmed);
-  if (fromTitleHeuristic.length) return fromTitleHeuristic;
-
-  if (isPlausibleEventArtistName(trimmed)) return [trimmed];
-  return [];
+  return sanitizeArtistsList(trimmed);
 }
 
-function extractAttractionNamesFromEventDescription(description: string): string[] {
+export function extractAttractionNamesFromEventDescription(description: string): string[] {
   const text = description.trim();
   if (!text) return [];
 

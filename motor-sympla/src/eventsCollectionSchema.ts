@@ -1,7 +1,7 @@
 import type { GeoPrecision } from './ingestGeoValidation.js';
 import { normalizeEventIngestPayload } from './normalizeEventPayload.js';
 import type { NormalizedSymplaEvent } from './types.js';
-import { extractAttractionNamesFromEventTitleAndDescription } from './extractAttractionFromEventTitle.js';
+import { parseSymplaEventArtists } from './symplaEventArtistsExtraction.js';
 
 /** Campos legados/telemetria removidos na ingestão (Instagram e Sympla). */
 export const EVENTS_INGEST_LEGACY_UNSET: string[] = [
@@ -205,7 +205,11 @@ export function symplaEventToEventsCollectionDoc(event: NormalizedSymplaEvent): 
   const appId = `sympla-${event.external_id}`;
 
   const description = (event.description || '').trim();
-  const artists = extractAttractionNamesFromEventTitleAndDescription(event.title, description);
+  const artists = parseSymplaEventArtists({
+    title: event.title,
+    description,
+    appCategory: event.app_category,
+  });
 
   const draft: Record<string, unknown> = {
     id: appId,

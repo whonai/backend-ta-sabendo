@@ -1,5 +1,8 @@
 import { filterPlausibleEventArtistNames } from './eventArtistNameQuality.js';
 
+const URL_DOMAIN_MARKERS_RE =
+  /https?:|www\.|\.com\b|\.br\b|instagram|site:/i;
+
 const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
 const AMPERSAND_SPLIT_RE = /\s*&\s*/;
 const CONJUNCTION_E_SPLIT_RE = /\s+e\s+/i;
@@ -21,6 +24,7 @@ function stripLineUpLabel(raw: string): string {
 function splitArtistBlob(blob: string): string[] {
   const trimmed = stripLineUpLabel(normalizeArtistToken(blob));
   if (trimmed.length < 2) return [];
+  if (URL_DOMAIN_MARKERS_RE.test(trimmed)) return [];
 
   const queue: string[] = [trimmed];
   const splitters: RegExp[] = [

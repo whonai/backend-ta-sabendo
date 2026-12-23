@@ -39,11 +39,15 @@ export function normalizeEventPayload(
     doc.neighborhood = sanitizeEventNeighborhood(doc.neighborhood);
   }
 
-  const artists = normalizeEventArtistsFromValues(doc.artists, doc.artist);
-  if (artists?.length) {
-    doc.artists = artists;
-  } else if ('artists' in doc) {
-    delete doc.artists;
+  try {
+    const artists = normalizeEventArtistsFromValues(doc.artists, doc.artist);
+    if (artists?.length) {
+      doc.artists = artists;
+    } else if ('artists' in doc) {
+      delete doc.artists;
+    }
+  } catch {
+    if ('artists' in doc) delete doc.artists;
   }
 
   return doc;

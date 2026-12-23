@@ -2,11 +2,8 @@ import { extractAttractionNamesFromEventTitle } from './extractAttractionFromEve
 import {
   EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE,
   EVENT_ARTIST_SECTION_LABEL_RE,
-  isPlausibleEventArtistName,
 } from './eventArtistNameQuality';
 import { sanitizeArtistsList } from './sanitizeArtistsList';
-
-const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
 
 function normalizeAttractionKey(name: string): string {
   return name.trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ');
@@ -29,26 +26,27 @@ function dedupeAttractionNames(names: string[]): string[] {
 function splitAttractionBlob(blob: string): string[] {
   const trimmed = blob.replace(/\s+/g, ' ').trim();
   if (!trimmed) return [];
+  return sanitizeArtistsList(trimmed);
+}
 
-  if (SPACED_PLUS_SPLIT_RE.test(trimmed)) {
-    return trimmed
-      .split(SPACED_PLUS_SPLIT_RE)
-      .map((part) => part.trim())
-      .filter((part) => part.length >= 2);
+/** Bloco explícito de atrações (ex.: caixa HTML do ClickFeira) — só nomes claros. */
+export function extractAttractionNamesFromExplicitAttractionBlock(block: string): string[] {
+  const text = block.trim();
+  if (!text) return [];
+
+  const fromLabeledSections = extractAttractionNamesFromEventDescription(text);
+  if (fromLabeledSections.length) {
+    return sanitizeArtistsList(fromLabeledSections);
   }
 
-  if (/[,;|/•]/.test(trimmed)) {
-    return trimmed
-      .split(/[,;|/•]+/)
-      .map((part) => part.trim())
-      .filter((part) => part.length >= 2);
+  const lines = text.split(/\r?\n/).map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const lineChunks = lines.length > 1 ? lines : [text.replace(/\s+/g, ' ').trim()];
+
+  const collected: string[] = [];
+  for (const chunk of lineChunks) {
+    collected.push(...splitAttractionBlob(chunk));
   }
-
-  const fromTitleHeuristic = extractAttractionNamesFromEventTitle(trimmed);
-  if (fromTitleHeuristic.length) return fromTitleHeuristic;
-
-  if (isPlausibleEventArtistName(trimmed)) return [trimmed];
-  return [];
+  return sanitizeArtistsList(dedupeAttractionNames(collected));
 }
 
 function extractAttractionNamesFromEventDescription(description: string): string[] {
@@ -74,7 +72,10 @@ function extractAttractionNamesFromEventDescription(description: string): string
   return dedupeAttractionNames(collected);
 }
 
-/** Une heurísticas de título e blocos rotulados na descrição (line-up / atrações). */
+/**
+ * Artistas do título (heurísticas conservadoras) + trechos rotulados na descrição
+ * («Line-up:», «Atrações:», «Bandas:», «Shows com:»). Não infere de texto genérico.
+ */
 export function extractAttractionNamesFromEventTitleAndDescription(
   title: string,
   description?: string

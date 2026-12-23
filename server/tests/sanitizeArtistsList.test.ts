@@ -23,4 +23,15 @@ describe('sanitizeArtistsList', () => {
       ])
     ).toEqual([]);
   });
+
+  it('descarta URL, local e metadados de ingresso', () => {
+    expect(
+      sanitizeArtistsList([
+        'www.sympla.com.br/evento',
+        'Avenida Caminho das Árvores',
+        'Ingressos: gratuito',
+        'Orquestra ABC',
+      ])
+    ).toEqual(['Orquestra ABC']);
+  });
 });

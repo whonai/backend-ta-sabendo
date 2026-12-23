@@ -1,5 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
-import { extractAttractionNamesFromEventTitleAndDescription } from '../src/utils/extractAttractionNamesFromEventText';
+import {
+  extractAttractionNamesFromEventTitleAndDescription,
+  extractAttractionNamesFromExplicitAttractionBlock,
+} from '../src/utils/extractAttractionNamesFromEventText';
 
 describe('extractAttractionNamesFromEventTitleAndDescription', () => {
   it('lê line-up rotulado na descrição', () => {
@@ -26,5 +29,35 @@ describe('extractAttractionNamesFromEventTitleAndDescription', () => {
         'Line-up: Banda Azul',
       ].join('\n'))
     ).toEqual(['Banda Azul']);
+  });
+
+  it('lê Bandas: e Shows com:', () => {
+    expect(
+      extractAttractionNamesFromEventTitleAndDescription(
+        'Réveillon na Praia',
+        'Shows com: Bell Marques\nBandas: Ilê Aiyê, Banjo Novo'
+      )
+    ).toEqual(['Bell Marques', 'Ilê Aiyê', 'Banjo Novo']);
+  });
+
+  it('bloco explícito sem rótulo (caixa de atrações)', () => {
+    expect(extractAttractionNamesFromExplicitAttractionBlock('Saulo\nDJ Roots')).toEqual([
+      'Saulo',
+      'DJ Roots',
+    ]);
+  });
+
+  it('na dúvida retorna vazio — não infere de texto genérico', () => {
+    expect(
+      extractAttractionNamesFromEventTitleAndDescription(
+        'Festival Beneficente no Centro Cultural',
+        'Entrada gratuita. Lote 1 à venda no Sympla. Produção: Agência X.'
+      )
+    ).toEqual([]);
+    expect(
+      extractAttractionNamesFromExplicitAttractionBlock(
+        'Ingressos sujeito a alteração. Realização: Produtora Y.'
+      )
+    ).toEqual([]);
   });
 });

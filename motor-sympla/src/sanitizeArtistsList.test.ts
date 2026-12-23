@@ -14,3 +14,13 @@ test('sanitizeArtistsList aceita part e &', () => {
   const out = sanitizeArtistsList('DJ X part. DJ Y & Live Act');
   assert.deepEqual(out, ['DJ X', 'DJ Y', 'Live Act']);
 });
+
+test('sanitizeArtistsList descarta URL, endereço e horário', () => {
+  const out = sanitizeArtistsList([
+    'https://instagram.com/banda',
+    'Shopping Salvador',
+    'Abertura às 19h',
+    'Banda Real',
+  ]);
+  assert.deepEqual(out, ['Banda Real']);
+});

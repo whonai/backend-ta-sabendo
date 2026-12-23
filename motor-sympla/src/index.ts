@@ -124,3 +124,8 @@ export {
 } from './symplaMongoFreshSkip.js';
 export { symplaIgnoreCache } from './symplaIgnoreCache.js';
 export { sanitizeArtistsList } from './sanitizeArtistsList.js';
+export {
+  SYMPLA_EVENT_ARTISTS_EXTRACTION_RULES,
+  parseSymplaEventArtists,
+  symplaEventLikelyWithoutArtisticLineup,
+} from './symplaEventArtistsExtraction.js';

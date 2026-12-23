@@ -159,10 +159,14 @@ export function normalizeEventIngestPayload(
   doc.category = classifyAndNormalizeEventCategory(doc);
 
   if (doc.artists != null) {
-    const artists = sanitizeArtistsList(doc.artists);
-    if (artists.length > 0) {
-      doc.artists = artists;
-    } else {
+    try {
+      const artists = sanitizeArtistsList(doc.artists);
+      if (artists.length > 0) {
+        doc.artists = artists;
+      } else {
+        delete doc.artists;
+      }
+    } catch {
       delete doc.artists;
     }
   }

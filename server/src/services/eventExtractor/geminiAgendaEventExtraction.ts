@@ -33,7 +33,7 @@ Regras:
 - price só se houver valor; senão null. "Gratuito" => price null.
 - Ignore ruído de OCR; não invente eventos que não estão no texto.
 - title: português claro em Title Case (não CAIXA ALTA), SEM emojis, hashtags, data ou horário no título — isso vai em date/startTime.
-- artists: nomes LIMPOS de bandas/DJs/grupos/apresentadores (sem prefixos tipo "Show de", "Roda de Samba do"). Extraia do título quando for "Show com Banda X" → artists: ["Banda X"]. null ou [] em missa, procissão, oficina sem atração nomeada.
+- artists: SOMENTE nomes reais de artista solo, DJ, dupla, banda ou grupo musical, com identificação clara no título ou em blocos explícitos («Atrações:», «Line-up:», «Bandas:», «Shows com:»). Nomes limpos (sem prefixos tipo "Show de", "Roda de Samba do"). Na dúvida use [] — nunca local, produtora, patrocinador, lote de ingresso ou trecho genérico.
 - NÃO repita artists dentro de description nem use o título inteiro como único artist.
 - description: 1–2 frases sobre proposta/contexto do evento (público, estilo, o que esperar); SEM nomes que já estão em artists; SEM datas, horários, “link na bio”, “chama no direct” ou emojis repetidos.
 - Use APENAS o bloco "TEXTO OCR" (flyer/imagem). NÃO use @ do perfil, músicas citadas na legenda nem "ouça no Spotify" como artista, venue ou título.
