@@ -18,6 +18,11 @@ import {
   eventIngestTitleNoiseReason,
   shouldBypassEventIngestNoiseFilter,
 } from './eventIngestNoiseFilter';
+import { normalizeEventPayload } from './normalizeEventPayload';
+import {
+  logEventNormalizationCorrections,
+  type EventNormalizationCorrection,
+} from '../../utils/eventNormalizationAudit';
 
 export type EventIngestAction = 'insert' | 'merge' | 'merge_protected' | 'skip';
 
@@ -101,6 +106,23 @@ export async function upsertEventWithEnrichment(
   incoming.source = source;
   const identityOnly =
     options.identityOnly === true || String(incoming.status || '') === 'filtered_out';
+
+  if (
+    isAutomaticEventSource(source) &&
+    options.authoritative !== true &&
+    options.manualOverride !== true &&
+    options.manuallyEdited !== true
+  ) {
+    const corrections: EventNormalizationCorrection[] = [];
+    const fallbackCitySlug = String(incoming.citySlug || '').trim();
+    const normalized = normalizeEventPayload(incoming, {
+      fallbackCitySlug: fallbackCitySlug || undefined,
+      preserveCuratorialStatus: true,
+      corrections,
+    });
+    Object.assign(incoming, normalized);
+    logEventNormalizationCorrections(incoming, corrections);
+  }
 
   if (!shouldBypassEventIngestNoiseFilter(source, options)) {
     const noiseReason = eventIngestTitleNoiseReason(String(incoming.title || ''));

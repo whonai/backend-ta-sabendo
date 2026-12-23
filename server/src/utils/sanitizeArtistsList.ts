@@ -91,8 +91,16 @@ function dedupeArtistNames(names: string[]): string[] {
 /** Valida e normaliza `artists` antes de persistir — apenas nomes de atração, sem observações. */
 export function sanitizeArtistsList(rawArtists: unknown): string[] {
   const tokens = flattenRawArtists(rawArtists).flatMap(splitArtistBlob);
-  const normalized = tokens
-    .map(normalizeArtistToken)
-    .filter((name) => name.length >= 2 && filterPlausibleEventArtistNames([name]).length > 0);
+  const normalized: string[] = [];
+  for (const token of tokens) {
+    try {
+      const name = normalizeArtistToken(token);
+      if (name.length < 2) continue;
+      if (filterPlausibleEventArtistNames([name]).length === 0) continue;
+      normalized.push(name);
+    } catch {
+      /* descarta token inválido sem quebrar o lote */
+    }
+  }
   return dedupeArtistNames(normalized);
 }

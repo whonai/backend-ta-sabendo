@@ -46,6 +46,11 @@ describe('sanitizePublicEventText', () => {
     );
   });
 
+  it('remove metadados colados com pipe no título (Shotgun)', () => {
+    const raw = 'Festa BREU | sábado 21 dez | Techno | R$ 40 | Clube XYZ';
+    expect(sanitizeEventTitle(raw)).toBe('Festa BREU');
+  });
+
   it('normaliza endereço com bairro em CAPS e preserva UF e CEP', () => {
     const raw = 'Avenida Presidente Getúlio Vargas CENTRO, Parnaíba, PI, 64200–035';
     expect(sanitizeEventAddress(raw)).toBe(

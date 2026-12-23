@@ -1,4 +1,9 @@
+import { detachGluedMetadataFromRawTitle } from './detachGluedEventTitleMetadata';
+
 /** Higienização de título e descrição para API pública e extração (espelha o app). */
+
+export { detachGluedMetadataFromRawTitle } from './detachGluedEventTitleMetadata';
+export type { DetachedTitleMetadata } from './detachGluedEventTitleMetadata';
 
 const PT_TITLE_STOPWORDS = new Set([
   'a', 'ao', 'aos', 'as', 'com', 'da', 'das', 'de', 'do', 'dos', 'e', 'em',
@@ -367,7 +372,8 @@ export function sanitizeEventDescription(raw: string, displayTitle: string): str
 }
 
 export function sanitizeEventTitle(raw: string): string {
-  let title = stripEmojis(raw);
+  const detached = detachGluedMetadataFromRawTitle(raw ?? '');
+  let title = stripEmojis(detached.headline || raw);
   title = title.replace(/#[\w\u00C0-\u024F]+/g, '');
   title = stripRedundantScheduleFromTitle(title);
   title = title.replace(/\s+/g, ' ').trim();
