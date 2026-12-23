@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractEventUrlsFromSymplaApiJson, looksLikeSymplaListingApi } from './symplaListingApiCapture.js';
 
+test('looksLikeSymplaListingApi matches Next.js data JSON', () => {
+  assert.equal(
+    looksLikeSymplaListingApi(
+      'https://www.sympla.com.br/_next/data/abc123/eventos/salvador-ba.json',
+      'application/json; charset=utf-8'
+    ),
+    true
+  );
+});
+
 test('looksLikeSymplaListingApi matches search JSON', () => {
   assert.equal(
     looksLikeSymplaListingApi(

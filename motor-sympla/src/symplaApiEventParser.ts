@@ -162,8 +162,34 @@ function normalizedEventFromApiObject(
   if (!external_id) return null;
 
   const title = pickString(obj, ['title', 'name', 'event_name']);
-  const startRaw = pickString(obj, ['start_date', 'startDate', 'start', 'start_datetime']);
-  if (!title || !startRaw) return null;
+  const startNested = asRecord(obj.start) ?? asRecord(obj.schedule) ?? asRecord(obj.dates);
+  const startRaw =
+    pickString(obj, [
+      'start_date',
+      'startDate',
+      'start_datetime',
+      'startDateTime',
+      'start_time',
+      'event_start',
+      'eventStart',
+      'date_start',
+      'start',
+    ]) ??
+    (startNested
+      ? pickString(startNested, ['start_date', 'startDate', 'datetime', 'date', 'iso', 'start'])
+      : null);
+  const startFromNumber = ((): string | null => {
+    for (const key of ['start_timestamp', 'startTimestamp', 'start_at']) {
+      const v = obj[key];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        const d = new Date(v);
+        if (!Number.isNaN(d.getTime())) return d.toISOString();
+      }
+    }
+    return null;
+  })();
+  const startIso = (startRaw ? parseIsoDate(startRaw) : null) ?? startFromNumber;
+  if (!title || !startIso) return null;
 
   const sympla_category = categoryFromApi(obj);
   const app_category = mapSymplaCategoryToApp(sympla_category);
@@ -192,7 +218,7 @@ function normalizedEventFromApiObject(
   const ticket_url =
     ticketUrl ?? `https://www.sympla.com.br/evento/-/${external_id}`;
 
-  const start_date = parseIsoDate(startRaw)!;
+  const start_date = startIso;
   const end_date = parseIsoDate(endRaw);
   const coordinates: [number, number] | null =
     lat != null && lng != null ? [lng, lat] : null;

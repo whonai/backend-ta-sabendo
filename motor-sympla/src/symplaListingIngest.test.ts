@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { NormalizedSymplaEvent } from './types.js';
-import { classifySymplaListingEvent, mergeSymplaListingEventIntoCatalog } from './symplaListingIngest.js';
+import {
+  classifySymplaListingEvent,
+  mergeSymplaListingEventIntoCatalog,
+  symplaListingRejectBlocksEventUrl,
+} from './symplaListingIngest.js';
 
 const ingestOpts = {
   dateWindow: { fromYmd: '2025-12-05', toYmd: '2025-12-12' },
@@ -56,6 +60,27 @@ test('classifySymplaListingEvent descarta cidade divergente no JSON', () => {
   );
   assert.equal(v.action, 'reject');
   if (v.action === 'reject') assert.equal(v.reason, 'wrong_city');
+});
+
+test('classifySymplaListingEvent diferem card sem data para defer (fila de página)', () => {
+  const v = classifySymplaListingEvent(base({ start_date: '' }), ingestOpts);
+  assert.equal(v.action, 'defer');
+  if (v.action === 'defer') assert.equal(v.reason, 'missing_start_date');
+  assert.equal(symplaListingRejectBlocksEventUrl('missing_start_date'), false);
+});
+
+test('mergeSymplaListingEventIntoCatalog não bloqueia URL quando falta start_date na listagem', () => {
+  const byId = new Map<string, NormalizedSymplaEvent>();
+  const rejected = new Set<string>();
+  const verdict = mergeSymplaListingEventIntoCatalog(
+    base({ external_id: '42', start_date: '' }),
+    byId,
+    rejected,
+    ingestOpts
+  );
+  assert.equal(verdict.action, 'defer');
+  assert.equal(rejected.has('42'), false);
+  assert.equal(byId.has('42'), false);
 });
 
 test('mergeSymplaListingEventIntoCatalog publica culto como espiritualidade', () => {

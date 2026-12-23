@@ -17,10 +17,24 @@ export type SymplaListingRejectReason =
   | 'missing_start_date'
   | 'wrong_city';
 
+export type SymplaListingDeferReason = 'missing_start_date' | 'incomplete_listing_card';
+
 export type SymplaListingIngestResult =
   | { action: 'reject'; reason: SymplaListingRejectReason }
+  | { action: 'defer'; reason: SymplaListingDeferReason }
   | { action: 'quarantine'; event: NormalizedSymplaEvent; filterReason: string }
   | { action: 'keep'; event: NormalizedSymplaEvent };
+
+/** Rejeições que impedem fila de página individual; `missing_start_date` / card parcial → `defer`. */
+export function symplaListingRejectBlocksEventUrl(reason: SymplaListingRejectReason): boolean {
+  return reason === 'out_of_date_window' || reason === 'wrong_city';
+}
+
+function symplaListingCardHasMinimalAddress(event: NormalizedSymplaEvent): boolean {
+  return (
+    (event.address ?? '').trim().length >= 8 || (event.venue_name ?? '').trim().length >= 2
+  );
+}
 
 export type SymplaListingIngestOptions = {
   dateWindow: SymplaCollectDateWindow;
@@ -33,7 +47,7 @@ export function classifySymplaListingEvent(
   options: SymplaListingIngestOptions
 ): SymplaListingIngestResult {
   const startIso = event.start_date?.trim();
-  if (!startIso) return { action: 'reject', reason: 'missing_start_date' };
+  if (!startIso) return { action: 'defer', reason: 'missing_start_date' };
   if (!eventStartWithinListingWeekWindow(startIso, options.dateWindow)) {
     return { action: 'reject', reason: 'out_of_date_window' };
   }
@@ -41,6 +55,10 @@ export function classifySymplaListingEvent(
   const cityStatus = symplaEventTargetCityStatus(event, options.targetCitySlug);
   if (cityStatus === 'mismatch') {
     return { action: 'reject', reason: 'wrong_city' };
+  }
+
+  if (cityStatus === 'unknown' && !symplaListingCardHasMinimalAddress(event)) {
+    return { action: 'defer', reason: 'incomplete_listing_card' };
   }
 
   const curated = withAppCategoryFromSympla(event);
@@ -59,8 +77,11 @@ export function mergeSymplaListingEventIntoCatalog(
   quarantineById?: SymplaQuarantineMap
 ): SymplaListingIngestResult {
   const verdict = classifySymplaListingEvent(raw, options);
+  if (verdict.action === 'defer') {
+    return verdict;
+  }
   if (verdict.action === 'reject') {
-    if (verdict.reason === 'wrong_city' || verdict.reason === 'out_of_date_window') {
+    if (symplaListingRejectBlocksEventUrl(verdict.reason)) {
       listingRejectedIds.add(raw.external_id);
     }
     return verdict;
