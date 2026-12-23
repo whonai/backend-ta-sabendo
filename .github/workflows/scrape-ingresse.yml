@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       ufs:
-        description: 'UFs separadas por vírgula (ex. BA, SP) — vazio usa vars.INGRESSE_UFS ou todas as 27 UFs'
+        description: 'UFs e/ou cidades separadas por vírgula (ex. BA, Salvador, Feira de Santana) — vazio usa vars.INGRESSE_UFS ou 27 UFs'
         required: false
         default: ''
       cities:
-        description: 'Cidades Ingresse (slugs/nomes, ex. salvador,sao-paulo) — vazio usa vars.INGRESSE_CITIES'
+        description: 'Cidades extras (slugs/nomes, ex. salvador, sao-paulo) — somado ao campo acima; vazio usa vars.INGRESSE_CITIES'
         required: false
         default: ''
 
