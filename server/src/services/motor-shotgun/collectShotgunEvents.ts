@@ -23,6 +23,7 @@ import {
   shotgunFetchJson,
   shotgunFetchText,
   ShotgunHttpChallengeError,
+  sleepShotgunCitySwitch,
   sleepShotgunRateLimit,
 } from './shotgunHttp';
 import type { ShotgunListingCard, ShotgunNormalizedEvent } from './types';
@@ -258,7 +259,7 @@ export async function collectShotgunEvents(
         const message = err instanceof Error ? err.message : String(err);
         console.warn(`[collect:shotgun] listagem cidade=${citySlug} falhou: ${message}`);
       }
-      await sleepShotgunRateLimit();
+      await sleepShotgunCitySwitch();
     }
   } finally {
     await closeShotgunBrowser().catch(() => undefined);

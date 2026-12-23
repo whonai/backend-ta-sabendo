@@ -1,49 +1,98 @@
-import type { Browser, BrowserContext, Page } from 'playwright';
-import { chromium } from 'playwright';
-import { shotgunCityListingPageUrl } from './shotgunConstants';
-import {
-  SHOTGUN_HTTP_TIMEOUT_MS,
-  SHOTGUN_HTTP_USER_AGENT,
-  ShotgunHttpChallengeError,
-} from './shotgunHttp';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Page } from 'playwright';
+import { SHOTGUN_LOCALE_PREFIX, SHOTGUN_SITE_ORIGIN, shotgunCityListingPageUrl } from './shotgunConstants';
+import { ShotgunHttpChallengeError } from './shotgunHttp';
 
 const SHOTGUN_BROWSER_PAGE_READY_MS = 90_000;
 const SHOTGUN_BROWSER_POLL_MS = 1_200;
-const SHOTGUN_VERCEL_CHECKPOINT_RE = /Vercel Security Checkpoint|security checkpoint/i;
+const SHOTGUN_NAVIGATION_TIMEOUT_MS = 90_000;
+const SHOTGUN_VERCEL_CHECKPOINT_RE =
+  /Vercel Security Checkpoint|security checkpoint|challenge=7/i;
 
-let sharedBrowser: Browser | undefined;
-let sharedBrowserClosing: Promise<void> | undefined;
+type ShotgunBrowserPool = {
+  newPage: () => Promise<Page>;
+  destroy: () => Promise<void>;
+};
 
-export function buildShotgunLaunchOptions(env: NodeJS.ProcessEnv = process.env) {
-  const ci = env.CI === 'true' || env.CI === '1';
-  const headlessEnv = env.SHOTGUN_HEADLESS?.trim().toLowerCase();
-  let headless = true;
-  if (headlessEnv === 'false' || headlessEnv === '0') headless = false;
-  else if (headlessEnv === 'true' || headlessEnv === '1') headless = true;
-  else if (!ci && process.platform === 'darwin') headless = false;
+let shotgunBrowserPool: ShotgunBrowserPool | undefined;
+let shotgunBrowserPoolInit: Promise<ShotgunBrowserPool> | undefined;
+let shotgunSessionWarmed = false;
 
-  const options: Parameters<typeof chromium.launch>[0] = { headless };
-  if (!ci && (process.platform === 'darwin' || process.platform === 'win32')) {
-    options.channel = 'chrome';
+function resolveMotorSymplaPackageJson(): string {
+  const candidates = [
+    path.resolve(__dirname, '../../../../motor-sympla/package.json'),
+    path.resolve(process.cwd(), '../motor-sympla/package.json'),
+    path.resolve(process.cwd(), 'motor-sympla/package.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
   }
-  return options;
+  throw new Error(
+    'motor-sympla não encontrado — necessário para Crawlee/Playwright (mesmo padrão do motor-sympla)'
+  );
 }
 
-async function getSharedBrowser(env: NodeJS.ProcessEnv = process.env): Promise<Browser> {
-  if (sharedBrowser?.isConnected()) return sharedBrowser;
-  if (sharedBrowserClosing) await sharedBrowserClosing;
-  sharedBrowser = await chromium.launch(buildShotgunLaunchOptions(env));
-  return sharedBrowser;
+/** Mesmas variáveis de launch que o motor-sympla usa no GitHub Actions. */
+function shotgunPlaywrightEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const ci = env.CI === 'true' || env.CI === '1';
+  return {
+    ...env,
+    SYMPPLA_HEADLESS: env.SHOTGUN_HEADLESS ?? env.SYMPPLA_HEADLESS ?? (ci ? 'true' : undefined),
+    SYMPPLA_FORCE_CHROMIUM:
+      env.SHOTGUN_FORCE_CHROMIUM ?? env.SYMPPLA_FORCE_CHROMIUM ?? (ci ? '1' : undefined),
+  };
+}
+
+async function loadShotgunBrowserPool(env: NodeJS.ProcessEnv = process.env): Promise<ShotgunBrowserPool> {
+  const symplaPkgJson = resolveMotorSymplaPackageJson();
+  const req = createRequire(symplaPkgJson);
+  const { BrowserPool, PlaywrightPlugin } = req('@crawlee/browser-pool') as {
+    BrowserPool: new (options: Record<string, unknown>) => ShotgunBrowserPool;
+    PlaywrightPlugin: new (browserType: unknown, opts?: { launchOptions?: unknown }) => unknown;
+  };
+  const { chromium } = req('playwright') as { chromium: unknown };
+  const { buildSymplaLaunchOptions } = req(
+    '@ta-rolando/motor-sympla/dist/symplaLaunchContext.js'
+  ) as {
+    buildSymplaLaunchOptions: (e: NodeJS.ProcessEnv) => Record<string, unknown>;
+  };
+
+  const launchEnv = shotgunPlaywrightEnv(env);
+  const pool = new BrowserPool({
+    browserPlugins: [new PlaywrightPlugin(chromium)],
+    useFingerprints: true,
+    preLaunchHooks: [
+      (_pageId: string, launchContext: { launchOptions: Record<string, unknown> }) => {
+        launchContext.launchOptions = {
+          ...launchContext.launchOptions,
+          ...buildSymplaLaunchOptions(launchEnv),
+        };
+      },
+    ],
+  });
+  return pool;
+}
+
+async function getShotgunBrowserPool(env: NodeJS.ProcessEnv = process.env): Promise<ShotgunBrowserPool> {
+  if (shotgunBrowserPool) return shotgunBrowserPool;
+  if (!shotgunBrowserPoolInit) {
+    shotgunBrowserPoolInit = loadShotgunBrowserPool(env).then((pool) => {
+      shotgunBrowserPool = pool;
+      return pool;
+    });
+  }
+  return shotgunBrowserPoolInit;
 }
 
 export async function closeShotgunBrowser(): Promise<void> {
-  const browser = sharedBrowser;
-  sharedBrowser = undefined;
-  if (!browser) return;
-  const closing = browser.close().then(() => undefined);
-  sharedBrowserClosing = closing;
-  await closing;
-  sharedBrowserClosing = undefined;
+  const pool = shotgunBrowserPool;
+  shotgunBrowserPool = undefined;
+  shotgunBrowserPoolInit = undefined;
+  shotgunSessionWarmed = false;
+  if (!pool) return;
+  await pool.destroy().catch(() => undefined);
 }
 
 function isShotgunChallengeText(text: string): boolean {
@@ -56,27 +105,13 @@ function isShotgunChallengeText(text: string): boolean {
   }
 }
 
-async function applyShotgunStealthInitScript(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    Object.defineProperty(navigator, 'languages', { get: () => ['pt-BR', 'pt', 'en-US', 'en'] });
-    Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-  });
-}
-
-async function createShotgunBrowserContext(env: NodeJS.ProcessEnv = process.env): Promise<BrowserContext> {
-  const browser = await getSharedBrowser(env);
-  const context = await browser.newContext({
-    userAgent: SHOTGUN_HTTP_USER_AGENT,
-    locale: 'pt-BR',
-    timezoneId: 'America/Bahia',
-    viewport: { width: 1366, height: 900 },
-    extraHTTPHeaders: {
-      'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
-    },
-  });
-  await applyShotgunStealthInitScript(context);
-  return context;
+async function isShotgunChallengePage(page: Page): Promise<boolean> {
+  const html = await page.content();
+  if (isShotgunChallengeText(html)) return true;
+  const title = (await page.title()).trim();
+  if (/security checkpoint|vercel/i.test(title)) return true;
+  const body = ((await page.textContent('body')) ?? '').slice(0, 4000);
+  return SHOTGUN_VERCEL_CHECKPOINT_RE.test(body);
 }
 
 export type ShotgunBrowserPageMode = 'listing' | 'detail';
@@ -96,8 +131,7 @@ async function pageHasShotgunDetailSignals(page: Page): Promise<boolean> {
 async function waitForShotgunPageReady(page: Page, mode: ShotgunBrowserPageMode, url: string): Promise<void> {
   const deadline = Date.now() + SHOTGUN_BROWSER_PAGE_READY_MS;
   while (Date.now() < deadline) {
-    const html = await page.content();
-    if (isShotgunChallengeText(html)) {
+    if (await isShotgunChallengePage(page)) {
       await page.waitForTimeout(SHOTGUN_BROWSER_POLL_MS);
       continue;
     }
@@ -107,9 +141,40 @@ async function waitForShotgunPageReady(page: Page, mode: ShotgunBrowserPageMode,
     await page.waitForTimeout(SHOTGUN_BROWSER_POLL_MS);
   }
   throw new ShotgunHttpChallengeError(
-    `Playwright não passou checkpoint/lista em ${SHOTGUN_BROWSER_PAGE_READY_MS}ms`,
+    `Playwright/Crawlee não passou checkpoint em ${SHOTGUN_BROWSER_PAGE_READY_MS}ms`,
     url
   );
+}
+
+/** Warm-up na home (cookies/sessão), como sessão marketing do TicketMaker. */
+async function warmupShotgunSession(page: Page): Promise<void> {
+  const homeUrl = `${SHOTGUN_SITE_ORIGIN}/${SHOTGUN_LOCALE_PREFIX}`;
+  await page.goto(homeUrl, {
+    waitUntil: 'domcontentloaded',
+    timeout: SHOTGUN_NAVIGATION_TIMEOUT_MS,
+  });
+  await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline && (await isShotgunChallengePage(page))) {
+    await page.waitForTimeout(SHOTGUN_BROWSER_POLL_MS);
+  }
+}
+
+async function navigateShotgunPage(
+  page: Page,
+  url: string,
+  mode: ShotgunBrowserPageMode
+): Promise<void> {
+  if (!shotgunSessionWarmed) {
+    await warmupShotgunSession(page);
+    shotgunSessionWarmed = true;
+  }
+  await page.goto(url, {
+    waitUntil: 'domcontentloaded',
+    timeout: SHOTGUN_NAVIGATION_TIMEOUT_MS,
+  });
+  await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
+  await waitForShotgunPageReady(page, mode, url);
 }
 
 function wireCityEventsApiCapture(page: Page, citySlug: string, sink: { payload?: unknown }) {
@@ -125,6 +190,19 @@ function wireCityEventsApiCapture(page: Page, citySlug: string, sink: { payload?
   });
 }
 
+async function withShotgunBrowserPage<T>(
+  env: NodeJS.ProcessEnv,
+  fn: (page: Page) => Promise<T>
+): Promise<T> {
+  const pool = await getShotgunBrowserPool(env);
+  const page = await pool.newPage();
+  try {
+    return await fn(page);
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
 export type ShotgunBrowserCityListingFetch = {
   html: string;
   apiPayload?: unknown;
@@ -136,23 +214,16 @@ export async function shotgunBrowserFetchCityListing(
 ): Promise<ShotgunBrowserCityListingFetch> {
   const pageUrl = shotgunCityListingPageUrl(citySlug);
   const capture: { payload?: unknown } = {};
-  const context = await createShotgunBrowserContext(env);
-  try {
-    const page = await context.newPage();
+
+  return withShotgunBrowserPage(env, async (page) => {
     wireCityEventsApiCapture(page, citySlug, capture);
-    await page.goto(pageUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: SHOTGUN_HTTP_TIMEOUT_MS,
-    });
-    await waitForShotgunPageReady(page, 'listing', pageUrl);
+    await navigateShotgunPage(page, pageUrl, 'listing');
     const html = await page.content();
     if (isShotgunChallengeText(html)) {
       throw new ShotgunHttpChallengeError('Playwright: checkpoint Vercel na listagem', pageUrl);
     }
     return { html, apiPayload: capture.payload };
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 export async function shotgunBrowserFetchText(
@@ -160,20 +231,12 @@ export async function shotgunBrowserFetchText(
   mode: ShotgunBrowserPageMode,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<string> {
-  const context = await createShotgunBrowserContext(env);
-  try {
-    const page = await context.newPage();
-    await page.goto(url, {
-      waitUntil: 'domcontentloaded',
-      timeout: SHOTGUN_HTTP_TIMEOUT_MS,
-    });
-    await waitForShotgunPageReady(page, mode, url);
+  return withShotgunBrowserPage(env, async (page) => {
+    await navigateShotgunPage(page, url, mode);
     const html = await page.content();
     if (isShotgunChallengeText(html)) {
       throw new ShotgunHttpChallengeError('Playwright: checkpoint Vercel', url);
     }
     return html;
-  } finally {
-    await context.close();
-  }
+  });
 }

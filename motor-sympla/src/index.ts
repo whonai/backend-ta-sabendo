@@ -106,6 +106,7 @@ export {
   isSymplaEventRequestUrl,
 } from './symplaUrl.js';
 export { jitterSleep, SYMPLA_CITY_SWITCH_DELAY_MS } from './symplaCrawlDelays.js';
+export { buildSymplaLaunchOptions } from './symplaLaunchContext.js';
 export {
   SYMPLA_MAX_REQUESTS_PER_CRAWL,
   SYMPLA_MAX_REQUESTS_PER_CITY,

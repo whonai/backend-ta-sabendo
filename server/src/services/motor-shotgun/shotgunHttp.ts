@@ -7,6 +7,9 @@ export const SHOTGUN_HTTP_USER_AGENT =
 export const SHOTGUN_HTTP_TIMEOUT_MS = 25_000;
 export const SHOTGUN_REQUEST_DELAY_MIN_MS_DEFAULT = 1_500;
 export const SHOTGUN_REQUEST_DELAY_MAX_MS_DEFAULT = 3_000;
+export const SHOTGUN_CITY_SWITCH_DELAY_MIN_MS_DEFAULT = 15_000;
+export const SHOTGUN_CITY_SWITCH_DELAY_MAX_MS_DEFAULT = 30_000;
+export const SHOTGUN_HTTP_MAX_ATTEMPTS = 3;
 
 function readShotgunDelayMs(envValue: string | undefined, fallback: number): number {
   const parsed = Number(envValue?.trim());
@@ -20,6 +23,24 @@ export function shotgunRequestDelayMinMs(env: NodeJS.ProcessEnv = process.env): 
 
 export function shotgunRequestDelayMaxMs(env: NodeJS.ProcessEnv = process.env): number {
   return readShotgunDelayMs(env.SHOTGUN_REQUEST_DELAY_MAX_MS, SHOTGUN_REQUEST_DELAY_MAX_MS_DEFAULT);
+}
+
+export function shotgunCitySwitchDelayMinMs(env: NodeJS.ProcessEnv = process.env): number {
+  return readShotgunDelayMs(
+    env.SHOTGUN_CITY_SWITCH_DELAY_MIN_MS,
+    SHOTGUN_CITY_SWITCH_DELAY_MIN_MS_DEFAULT
+  );
+}
+
+export function shotgunCitySwitchDelayMaxMs(env: NodeJS.ProcessEnv = process.env): number {
+  return readShotgunDelayMs(
+    env.SHOTGUN_CITY_SWITCH_DELAY_MAX_MS,
+    SHOTGUN_CITY_SWITCH_DELAY_MAX_MS_DEFAULT
+  );
+}
+
+function shotgunHttpBackoffMs(attempt: number): number {
+  return 300 * 2 ** (attempt - 1) + Math.floor(Math.random() * 200);
 }
 
 const SHOTGUN_CONNECT_OPTIONS = { timeout: 25_000, family: 4 as const };
@@ -75,7 +96,7 @@ function parseShotgunChallengeBody(text: string): boolean {
   }
 }
 
-async function shotgunFetchResponse(
+async function shotgunFetchResponseOnce(
   url: string,
   init?: RequestInit & { timeoutMs?: number }
 ): Promise<Response> {
@@ -92,6 +113,29 @@ async function shotgunFetchResponse(
       ...(rest.headers ?? {}),
     },
   });
+}
+
+async function shotgunFetchResponse(
+  url: string,
+  init?: RequestInit & { timeoutMs?: number }
+): Promise<Response> {
+  let lastResponse: Response | undefined;
+  for (let attempt = 1; attempt <= SHOTGUN_HTTP_MAX_ATTEMPTS; attempt += 1) {
+    const response = await shotgunFetchResponseOnce(url, init);
+    const text = await response.clone().text();
+    const challenge =
+      response.status === 429 ||
+      parseShotgunChallengeBody(text) ||
+      text.includes('Vercel Security Checkpoint');
+    if (response.ok && !parseShotgunChallengeBody(text) && !text.includes('Vercel Security Checkpoint')) {
+      return response;
+    }
+    lastResponse = response;
+    const retryable = challenge || response.status >= 500;
+    if (!retryable || attempt >= SHOTGUN_HTTP_MAX_ATTEMPTS) return response;
+    await sleepMs(shotgunHttpBackoffMs(attempt));
+  }
+  return lastResponse!;
 }
 
 export async function shotgunFetchText(url: string, init?: RequestInit): Promise<string> {
@@ -166,4 +210,10 @@ export function randomShotgunDelayMs(env: NodeJS.ProcessEnv = process.env): numb
 
 export async function sleepShotgunRateLimit(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   await sleepMs(randomShotgunDelayMs(env));
+}
+
+export async function sleepShotgunCitySwitch(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const minMs = shotgunCitySwitchDelayMinMs(env);
+  const maxMs = Math.max(minMs, shotgunCitySwitchDelayMaxMs(env));
+  await sleepMs(minMs + Math.floor(Math.random() * (maxMs - minMs + 1)));
 }
