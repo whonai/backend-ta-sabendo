@@ -3,6 +3,7 @@ import cors from 'cors';
 import { buildCorsOriginDelegate } from './corsOrigins';
 import mongoose from 'mongoose';
 import eventsRouter from './routes/events';
+import eventSubmissionsRouter from './routes/eventSubmissions';
 import urbanReportsRouter from './routes/urbanReports';
 import streetsRouter from './routes/streets';
 import pulseRouter, { pulseHandler } from './routes/pulse';
@@ -56,6 +57,7 @@ app.use('/api', (_req, res, next) => {
 app.set('etag', false);
 
 app.use('/api/events', eventsRouter);
+app.use('/api/event-submissions', eventSubmissionsRouter);
 app.use('/api/urban-reports', urbanReportsRouter);
 app.use('/api/streets', streetsRouter);
 app.use('/api/pulse', pulseRouter);

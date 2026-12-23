@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import EventModel from '../models/event';
+import EventSubmissionModel from '../models/eventSubmission';
 import { AppEvent, ReputationLevel } from '../types';
 import { toAppEvent } from '../mappers';
 import { resolveEventStartAndExpiresAt } from '../utils/eventsIngestSchedule';
@@ -281,7 +282,7 @@ router.post('/submit-for-review', async (req, res) => {
   }
 });
 
-/** Status público das divulgações enviadas pelo formulário gratuito (por id salvo no dispositivo). */
+/** @deprecated Prefer GET /api/event-submissions/status — mantido para ids antigos na fila de eventos. */
 router.get('/organizer-submissions/status', async (req, res) => {
   const rawIds = typeof req.query.ids === 'string' ? req.query.ids : '';
   const ids = rawIds
@@ -293,24 +294,56 @@ router.get('/organizer-submissions/status', async (req, res) => {
     res.json({ items: [] });
     return;
   }
-  const rows = await EventModel.find({
-    id: { $in: ids },
-    source: 'organizer',
-  })
-    .select({ id: 1, title: 1, date: 1, startTime: 1, status: 1 })
-    .lean();
-  const items = rows.map((row) => {
+  const [submissionRows, eventRows] = await Promise.all([
+    EventSubmissionModel.find({ id: { $in: ids } })
+      .select({ id: 1, postUrl: 1, status: 1, createdAt: 1 })
+      .lean(),
+    EventModel.find({
+      id: { $in: ids },
+      source: 'organizer',
+    })
+      .select({ id: 1, title: 1, date: 1, startTime: 1, status: 1 })
+      .lean(),
+  ]);
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of eventRows) {
+    byId.set(String((row as Record<string, unknown>).id || ''), row as Record<string, unknown>);
+  }
+  for (const row of submissionRows) {
     const r = row as Record<string, unknown>;
-    return {
+    const id = String(r.id || '');
+    const postUrl = String(r.postUrl || '');
+    byId.set(id, {
+      id,
+      title: postUrl || 'Link enviado',
+      postUrl,
+      status: mapLegacyOrganizerStatus(String(r.status || 'pending')),
+      createdAt: r.createdAt,
+    });
+  }
+  const items = ids
+    .map((id) => byId.get(id))
+    .filter((row): row is Record<string, unknown> => row != null)
+    .map((r) => ({
       id: String(r.id || ''),
-      title: String(r.title || ''),
+      title: String(r.title || r.postUrl || ''),
+      postUrl: r.postUrl ? String(r.postUrl) : undefined,
       date: r.date ? String(r.date) : undefined,
       startTime: r.startTime ? String(r.startTime) : undefined,
       status: String(r.status || 'pending'),
-    };
-  });
+      createdAt: r.createdAt ? String(r.createdAt) : undefined,
+    }));
   res.json({ items });
 });
+
+function mapLegacyOrganizerStatus(status: string): string {
+  const key = status.trim().toLowerCase();
+  if (key === 'published') return 'published';
+  if (key === 'rejected') return 'rejected';
+  if (key === 'confirmed') return 'published';
+  if (key === 'closed') return 'rejected';
+  return key || 'pending';
+}
 
 router.get('/:id', async (req, res) => {
   const userId = getRequestUserId(req);
