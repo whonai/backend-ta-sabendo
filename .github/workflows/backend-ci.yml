@@ -7,9 +7,6 @@ on:
       - 'server/**'
       - 'motor-sympla/**'
       - '.github/workflows/backend-ci.yml'
-    paths-ignore:
-      - '**.md'
-      - '.github/workflows/**'
   pull_request:
     paths:
       - 'server/**'
