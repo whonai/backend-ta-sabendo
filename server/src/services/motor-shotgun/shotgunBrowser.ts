@@ -8,6 +8,9 @@ import { ShotgunHttpChallengeError } from './shotgunHttp';
 const SHOTGUN_BROWSER_PAGE_READY_MS = 90_000;
 const SHOTGUN_BROWSER_POLL_MS = 1_200;
 const SHOTGUN_NAVIGATION_TIMEOUT_MS = 90_000;
+const SHOTGUN_POST_NAV_SELECTOR_TIMEOUT_MS = 20_000;
+const SHOTGUN_POST_NAV_NETWORKIDLE_MS = 10_000;
+const SHOTGUN_CONTENT_RETRY_DELAY_MS = 2_000;
 const SHOTGUN_VERCEL_CHECKPOINT_RE =
   /Vercel Security Checkpoint|security checkpoint|challenge=7/i;
 
@@ -106,8 +109,30 @@ function isShotgunChallengeText(text: string): boolean {
   }
 }
 
+function isShotgunPageContentNavigationError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /navigating and changing the content|Unable to retrieve content/i.test(message);
+}
+
+async function waitForShotgunPageStableAfterGoto(page: Page): Promise<void> {
+  await page
+    .waitForSelector('script#__NEXT_DATA__, main, h1', { timeout: SHOTGUN_POST_NAV_SELECTOR_TIMEOUT_MS })
+    .catch(() => undefined);
+  await page.waitForLoadState('networkidle', { timeout: SHOTGUN_POST_NAV_NETWORKIDLE_MS }).catch(() => undefined);
+}
+
+async function getShotgunPageContent(page: Page): Promise<string> {
+  try {
+    return await page.content();
+  } catch (err) {
+    if (!isShotgunPageContentNavigationError(err)) throw err;
+    await page.waitForTimeout(SHOTGUN_CONTENT_RETRY_DELAY_MS);
+    return await page.content();
+  }
+}
+
 async function isShotgunChallengePage(page: Page): Promise<boolean> {
-  const html = await page.content();
+  const html = await getShotgunPageContent(page);
   if (isShotgunChallengeText(html)) return true;
   const title = (await page.title()).trim();
   if (/security checkpoint|vercel/i.test(title)) return true;
@@ -154,7 +179,7 @@ async function warmupShotgunSession(page: Page): Promise<void> {
     waitUntil: 'domcontentloaded',
     timeout: SHOTGUN_NAVIGATION_TIMEOUT_MS,
   });
-  await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
+  await waitForShotgunPageStableAfterGoto(page);
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline && (await isShotgunChallengePage(page))) {
     await page.waitForTimeout(SHOTGUN_BROWSER_POLL_MS);
@@ -174,7 +199,7 @@ async function navigateShotgunPage(
     waitUntil: 'domcontentloaded',
     timeout: SHOTGUN_NAVIGATION_TIMEOUT_MS,
   });
-  await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
+  await waitForShotgunPageStableAfterGoto(page);
   await waitForShotgunPageReady(page, mode, url);
 }
 
@@ -219,7 +244,7 @@ export async function shotgunBrowserFetchCityListing(
   return withShotgunBrowserPage(env, async (page) => {
     wireCityEventsApiCapture(page, citySlug, capture);
     await navigateShotgunPage(page, pageUrl, 'listing');
-    const html = await page.content();
+    const html = await getShotgunPageContent(page);
     if (isShotgunChallengeText(html)) {
       throw new ShotgunHttpChallengeError('Playwright: checkpoint Vercel na listagem', pageUrl);
     }
@@ -234,7 +259,7 @@ export async function shotgunBrowserFetchText(
 ): Promise<string> {
   return withShotgunBrowserPage(env, async (page) => {
     await navigateShotgunPage(page, url, mode);
-    const html = await page.content();
+    const html = await getShotgunPageContent(page);
     if (isShotgunChallengeText(html)) {
       throw new ShotgunHttpChallengeError('Playwright: checkpoint Vercel', url);
     }
