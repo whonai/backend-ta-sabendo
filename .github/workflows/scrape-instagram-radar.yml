@@ -2,8 +2,8 @@ name: Scrape Instagram Radar → Mongo
 
 on:
   schedule:
-    # Diário 23:00 BRT = 02:00 UTC (dia seguinte no GitHub)
-    - cron: '0 2 * * *'
+    # Segunda, quarta e sexta — 02:00 BRT (05:00 UTC), escalonado após Sympla
+    - cron: '0 5 * * 1,3,5'
   workflow_dispatch:
     inputs:
       test_handles:
@@ -35,7 +35,7 @@ jobs:
       ENABLE_INSTAGRAM_RADAR_COLLECTOR: 'false'
       INSTAGRAM_RADAR_REELS_LIMIT: '3'
       INSTAGRAM_RADAR_POSTS_LIMIT: '5'
-      # Cron diário 23h — lookback de mídia (eventos >45d no futuro ainda descartam na persistência)
+      # Cron 3×/semana — lookback de mídia (eventos >45d no futuro ainda descartam na persistência)
       INSTAGRAM_RADAR_LOOKBACK_DAYS: '5'
       INSTAGRAM_RADAR_PIPELINE_CONCURRENCY: '4'
       APIFY_RADAR_RUN_SYNC_TIMEOUT_SEC: '90'

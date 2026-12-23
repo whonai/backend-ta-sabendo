@@ -108,7 +108,7 @@ export function extractShotgunEventDetailFromHtml(html: string): ShotgunEventDet
 
   return {
     scheduleText: pickScheduleText(plainText),
-    title: readMeta($, 'og:title') ?? $('h1').first().text().replace(/\s+/g, ' ').trim() || undefined,
+    title: readMeta($, 'og:title') ?? ($('h1').first().text().replace(/\s+/g, ' ').trim() || undefined),
     description: readMeta($, 'og:description') ?? readMeta($, 'description'),
     venueName: undefined,
     imageUrl: readMeta($, 'og:image'),
