@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rejectSymplaEventForAppCuration, symplaTitleMatchesKeywordBlacklist } from './symplaAppCuration.js';
+import {
+  rejectSymplaEventForAppCuration,
+  symplaBlacklistFilterReason,
+  symplaTitleMatchesKeywordBlacklist,
+} from './symplaAppCuration.js';
 import type { NormalizedSymplaEvent } from './types.js';
 
 const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent => ({
@@ -25,8 +29,10 @@ const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent 
   ...overrides,
 });
 
-test('blacklist de título desativada', () => {
+test('blacklist conservadora só medical/corporate', () => {
   assert.equal(symplaTitleMatchesKeywordBlacklist('Grande Seminário de Vendas'), false);
+  assert.equal(symplaTitleMatchesKeywordBlacklist('VI Jornada Médica de Cardiologia'), true);
+  assert.equal(symplaTitleMatchesKeywordBlacklist('Webinar de Compliance'), true);
 });
 
 test('aceita festa em categoria permitida', () => {
@@ -43,6 +49,13 @@ test('aceita religiao e workshop presencial', () => {
 
 test('rejeita online', () => {
   assert.equal(rejectSymplaEventForAppCuration(base({ is_online: true })), 'online_event');
+});
+
+test('quarentena para jornada médica', () => {
+  assert.equal(
+    symplaBlacklistFilterReason(base({ title: 'Congresso Médico de Ortopedia' })),
+    'blacklist:corporate_medical'
+  );
 });
 
 test('aceita show com categoria fora da antiga whitelist', () => {

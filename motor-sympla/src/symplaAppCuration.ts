@@ -23,8 +23,19 @@ export const SYMPLA_ALLOWED_CATEGORY_LABELS = [
   'cursos e workshops',
 ] as const;
 
-/** @deprecated Blacklist de título desativada — use classificação em categorias. */
-export const SYMPLA_TITLE_KEYWORD_BLACKLIST = [] as const;
+/**
+ * Blacklist conservadora de título — só nichos médicos/corporativos fechados.
+ * Na dúvida, o evento não bate aqui e segue para o app.
+ */
+export const SYMPLA_TITLE_KEYWORD_BLACKLIST: readonly RegExp[] = [
+  /congresso\s+m[eé]dic/,
+  /simp[oó]sio\s+m[eé]dic/,
+  /jornada\s+m[eé]dic/,
+  /assembleia\s+geral/,
+  /treinamento\s+corporativ/,
+  /capacita[cç][aã]o\s+t[eé]cnic/,
+  /\bwebinar\b/,
+];
 
 /** @deprecated Blacklist de categoria desativada exceto online. */
 export const SYMPLA_CATEGORY_BLACKLIST_FRAGMENTS = ['online'] as const;
@@ -49,17 +60,26 @@ export function isSymplaAllowedCategory(symplaCategory: string | null | undefine
   return !isSymplaBlockedCategory(symplaCategory);
 }
 
-/** @deprecated Sem blacklist de título — sempre false. */
-export function symplaTitleMatchesKeywordBlacklist(_title: string): boolean {
-  return false;
+export function symplaTitleMatchesKeywordBlacklist(title: string): boolean {
+  const t = normalizeSymplaMatchText(title);
+  if (!t) return false;
+  return SYMPLA_TITLE_KEYWORD_BLACKLIST.some((re) => re.test(t));
 }
 
-/** Motivo auditável para quarentena Mongo (`filterReason`). Apenas eventos online. */
+function symplaTitleBlacklistFilterReason(title: string): string | null {
+  if (!symplaTitleMatchesKeywordBlacklist(title)) return null;
+  return 'blacklist:corporate_medical';
+}
+
+/** Motivo auditável para quarentena Mongo (`filterReason`). Online + blacklist enxuta de título. */
 export function symplaBlacklistFilterReason(event: NormalizedSymplaEvent): string | null {
   if (event.is_online) return 'blacklist:online';
 
   const key = symplaCategoryKey(event.sympla_category);
   if (key && /\bonline\b|evento\s*virtual|virtual\b/.test(key)) return 'blacklist:online';
+
+  const titleReason = symplaTitleBlacklistFilterReason(event.title);
+  if (titleReason) return titleReason;
 
   return null;
 }
@@ -69,7 +89,8 @@ export function rejectSymplaEventForAppCuration(
 ): SymplaCurationRejectReason | null {
   const reason = symplaBlacklistFilterReason(event);
   if (!reason) return null;
-  return 'online_event';
+  if (reason === 'blacklist:online') return 'online_event';
+  return 'title_blacklist';
 }
 
 /** Reaplica `app_category` via classificador (Sympla + texto). */

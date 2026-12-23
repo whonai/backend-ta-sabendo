@@ -52,6 +52,7 @@ jobs:
       GITHUB_EVENT_NAME: ${{ github.event_name }}
       GITHUB_RUN_ID: ${{ github.run_id }}
       CITY: ${{ github.event.inputs.city }}
+      SYMPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       SYMPPLA_MAX_EVENTS: ${{ github.event.inputs.max_events }}
       NOMINATIM_USER_AGENT: TaRolandoMotorSympla/1.0 (sympla-event-geocode; contact@tarolando.app)
       SYMPLA_SCHEDULE_TZ: America/Sao_Paulo

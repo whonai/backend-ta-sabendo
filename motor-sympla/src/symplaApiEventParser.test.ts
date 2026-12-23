@@ -25,7 +25,33 @@ test('extractSymplaEventsFromApiJson monta evento da discovery API', () => {
   );
   assert.equal(events.length, 1);
   assert.equal(events[0]?.sympla_category, 'Festas e Shows');
-  assert.equal(isSymplaApiEventDetailComplete(events[0]!), true);
+  assert.equal(isSymplaApiEventDetailComplete(events[0]!, 'feira-de-santana-ba'), false);
+});
+
+test('listagem completa com cidade/UF confirmada dispensa página individual', () => {
+  const events = extractSymplaEventsFromApiJson(
+    {
+      data: [
+        {
+          id: 100,
+          slug: 'festa-centro',
+          title: 'Festa Centro',
+          start_date: '2025-12-31T22:00:00-03:00',
+          category: { name: 'Festas e Shows' },
+          location: {
+            name: 'Praça',
+            address: 'Praça da Bandeira 1',
+            city: 'Feira de Santana',
+            state: 'BA',
+          },
+        },
+      ],
+    },
+    'feira-de-santana-ba',
+    '2025-12-05T00:00:00.000Z'
+  );
+  assert.equal(events.length, 1);
+  assert.equal(isSymplaApiEventDetailComplete(events[0]!, 'feira-de-santana-ba'), true);
 });
 
 test('evento Bileto discovery-bff com lat/lon direto e url bileto', () => {
@@ -57,5 +83,5 @@ test('evento Bileto discovery-bff com lat/lon direto e url bileto', () => {
   assert.equal(ev.external_id, 'bileto-126867');
   assert.equal(ev.ticket_url, 'https://bileto.sympla.com.br/event/126867');
   assert.equal(ev.latitude, -12.9897142);
-  assert.equal(isSymplaApiEventDetailComplete(ev), true);
+  assert.equal(isSymplaApiEventDetailComplete(ev, 'salvador-ba'), true);
 });

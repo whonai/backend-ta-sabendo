@@ -1,6 +1,11 @@
 import type { NormalizedSymplaEvent } from './types.js';
+import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
 
-export type SymplaQualityRejectReason = 'online_event' | 'no_physical_address';
+export type SymplaQualityRejectReason =
+  | 'online_event'
+  | 'no_physical_address'
+  | 'wrong_city'
+  | 'city_unconfirmed';
 
 export function rejectSymplaEventForPresencialApp(
   event: NormalizedSymplaEvent
@@ -10,5 +15,15 @@ export function rejectSymplaEventForPresencialApp(
   const venue = (event.venue_name ?? '').trim();
   if (address.length < 8 && venue.length < 2) return 'no_physical_address';
   if (/^online$/i.test(address) || /evento\s*online/i.test(address)) return 'online_event';
+  return null;
+}
+
+export function rejectSymplaEventForTargetCity(
+  event: NormalizedSymplaEvent,
+  targetCitySlug: string
+): 'wrong_city' | 'city_unconfirmed' | null {
+  const status = symplaEventTargetCityStatus(event, targetCitySlug);
+  if (status === 'mismatch') return 'wrong_city';
+  if (status === 'unknown') return 'city_unconfirmed';
   return null;
 }

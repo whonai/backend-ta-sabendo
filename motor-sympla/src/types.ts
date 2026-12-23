@@ -24,6 +24,9 @@ export type NormalizedSymplaEvent = {
   ticket_url: string;
   scraped_at: string;
   city_slug: string;
+  /** Cidade/UF vindos do JSON da listagem (discovery-bff), quando disponíveis. */
+  listing_city_name?: string | null;
+  listing_state_code?: string | null;
   /** Preenchido na ingestão após validação geográfica. */
   geo_precision?: GeoPrecision | null;
 };

@@ -3,7 +3,10 @@ import test from 'node:test';
 import type { NormalizedSymplaEvent } from './types.js';
 import { classifySymplaListingEvent, mergeSymplaListingEventIntoCatalog } from './symplaListingIngest.js';
 
-const ingestOpts = { dateWindow: { fromYmd: '2025-12-05', toYmd: '2025-12-12' } };
+const ingestOpts = {
+  dateWindow: { fromYmd: '2025-12-05', toYmd: '2025-12-12' },
+  targetCitySlug: 'feira-de-santana-ba',
+};
 
 const base = (overrides: Partial<NormalizedSymplaEvent>): NormalizedSymplaEvent => ({
   external_id: '1',
@@ -40,6 +43,19 @@ test('classifySymplaListingEvent descarta data fora da semana', () => {
   );
   assert.equal(v.action, 'reject');
   if (v.action === 'reject') assert.equal(v.reason, 'out_of_date_window');
+});
+
+test('classifySymplaListingEvent descarta cidade divergente no JSON', () => {
+  const v = classifySymplaListingEvent(
+    base({
+      listing_city_name: 'Salvador',
+      listing_state_code: 'BA',
+      address: 'Largo Campo Grande, Salvador - BA',
+    }),
+    ingestOpts
+  );
+  assert.equal(v.action, 'reject');
+  if (v.action === 'reject') assert.equal(v.reason, 'wrong_city');
 });
 
 test('mergeSymplaListingEventIntoCatalog publica culto como espiritualidade', () => {

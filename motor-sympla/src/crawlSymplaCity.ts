@@ -32,7 +32,10 @@ import {
   resolveSymplaListingWeekDateWindow,
   type SymplaCollectDateWindow,
 } from './symplaCollectFilter.js';
-import { rejectSymplaEventForPresencialApp } from './symplaEventQuality.js';
+import {
+  rejectSymplaEventForPresencialApp,
+  rejectSymplaEventForTargetCity,
+} from './symplaEventQuality.js';
 import {
   symplaBlacklistFilterReason,
   withAppCategoryFromSympla,
@@ -61,7 +64,7 @@ import { isSymplaTracedExternalId, resolveSymplaTraceExternalIds, symplaTraceLog
 export const DEFAULT_MAX_EVENT_PAGES = 6;
 
 export function resolveMaxEventPagesFromEnv(env: NodeJS.ProcessEnv = process.env): number {
-  const maxRaw = env.SYMPPLA_MAX_EVENTS?.trim();
+  const maxRaw = env.SYMPLA_MAX_EVENTS?.trim() || env.SYMPPLA_MAX_EVENTS?.trim();
   if (maxRaw) {
     return Math.min(500, Math.max(1, Number(maxRaw) || DEFAULT_MAX_EVENT_PAGES));
   }
@@ -148,6 +151,14 @@ async function acceptSymplaEvent(
     return false;
   }
 
+  const cityReject = rejectSymplaEventForTargetCity(parsed, runtime.citySlug);
+  if (cityReject) {
+    runtime.eventsSkippedFilter += 1;
+    symplaTraceLog(tracedIds, parsed.external_id, 'accept_rejeitado', `cidade:${cityReject}`);
+    runtime.log.info(`Ignorado (${cityReject}): ${parsed.title}`);
+    return false;
+  }
+
   const filterReason = symplaBlacklistFilterReason(parsed);
   if (filterReason) {
     rememberSymplaQuarantine(runtime.quarantineById, parsed, filterReason);
@@ -184,7 +195,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const maxConcurrency = options.maxConcurrency ?? 1;
   const maxEventPages = options.maxEventPages ?? DEFAULT_MAX_EVENT_PAGES;
   const listingMaxScrolls =
-    options.listingMaxScrolls ?? (maxEventPages <= 5 ? 4 : maxEventPages <= 20 ? 8 : 20);
+    options.listingMaxScrolls ??
+    Math.min(40, Math.max(12, maxEventPages <= 6 ? 12 : maxEventPages <= 20 ? 18 : 28));
   const outputDir = options.outputDir ?? path.join(process.cwd(), 'output');
 
   const collected: NormalizedSymplaEvent[] = [];
@@ -195,7 +207,10 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const quarantineById: SymplaQuarantineMap = new Map();
   const filterMode = resolveSymplaCollectFilterMode();
   const listingDateWindow = resolveSymplaListingWeekDateWindow();
-  const listingIngestOptions = { dateWindow: listingDateWindow };
+  const listingIngestOptions = {
+    dateWindow: listingDateWindow,
+    targetCitySlug: citySlug,
+  };
   const listingEarlyStop = new SymplaListingEarlyStop();
   const circuitBreaker = new SymplaCircuitBreaker();
   const tracedExternalIds = resolveSymplaTraceExternalIds();
@@ -445,7 +460,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         }
 
         for (const ev of apiEventsById.values()) {
-          if (!isSymplaApiEventDetailComplete(ev)) continue;
+          if (!isSymplaApiEventDetailComplete(ev, citySlug)) continue;
           if (freshMongoIds.has(ev.external_id)) continue;
           await acceptSymplaEvent(runtime, ev, tracedExternalIds);
         }
@@ -479,7 +494,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
               return false;
             }
             const fromApi = apiEventsById.get(id);
-            if (fromApi && isSymplaApiEventDetailComplete(fromApi)) return false;
+            if (fromApi && isSymplaApiEventDetailComplete(fromApi, citySlug)) return false;
             return true;
           })
           .slice(0, remainingEventPageSlots);
@@ -487,7 +502,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         for (const traceId of tracedExternalIds) {
           const inUnique = uniqueUrls.some((url) => symplaExternalIdFromUrl(url) === traceId);
           const fromApi = apiEventsById.get(traceId);
-          const apiComplete = fromApi ? isSymplaApiEventDetailComplete(fromApi) : false;
+          const apiComplete = fromApi ? isSymplaApiEventDetailComplete(fromApi, citySlug) : false;
           const enqueued = toEnqueue.some((url) => symplaExternalIdFromUrl(url) === traceId);
           symplaTraceLog(
             tracedExternalIds,

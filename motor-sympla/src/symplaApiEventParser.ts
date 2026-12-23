@@ -1,5 +1,6 @@
 import type { NormalizedSymplaEvent } from './types.js';
 import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
+import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
 import { symplaExternalIdFromUrl, normalizeSymplaEventUrl } from './symplaUrl.js';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -63,23 +64,57 @@ function eventUrlFromApiObject(obj: Record<string, unknown>): string | null {
   return null;
 }
 
+function normalizeStateCode(raw: string | null): string | null {
+  if (!raw) return null;
+  const t = raw.trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(t)) return t;
+  return null;
+}
+
 function geoFromApiLocation(obj: Record<string, unknown>): {
   lat: number | null;
   lng: number | null;
   venue_name: string | null;
   address: string | null;
+  listing_city_name: string | null;
+  listing_state_code: string | null;
 } {
   const loc = asRecord(obj.location) ?? asRecord(obj.venue) ?? asRecord(obj.place);
   if (!loc) {
     const addressOnly = pickString(obj, ['address', 'full_address', 'location_name']);
     const venueOnly = pickString(obj, ['venue_name', 'venueName', 'place_name']);
-    return { lat: null, lng: null, venue_name: venueOnly, address: addressOnly };
+    const cityOnly = pickString(obj, ['city', 'city_name', 'municipality']);
+    const stateOnly = normalizeStateCode(
+      pickString(obj, ['state', 'state_code', 'uf', 'stateCode'])
+    );
+    return {
+      lat: null,
+      lng: null,
+      venue_name: venueOnly,
+      address: addressOnly,
+      listing_city_name: cityOnly,
+      listing_state_code: stateOnly,
+    };
   }
 
   const venue_name = pickString(loc, ['name', 'venue_name']);
-  const address =
+  let address =
     pickString(loc, ['address', 'full_address', 'street']) ??
     pickString(obj, ['address', 'full_address']);
+  const listing_city_name =
+    pickString(loc, ['city', 'city_name', 'municipality', 'locality']) ??
+    pickString(obj, ['city', 'city_name']);
+  const listing_state_code =
+    normalizeStateCode(
+      pickString(loc, ['state', 'state_code', 'uf', 'stateCode', 'region']) ??
+        pickString(obj, ['state', 'state_code', 'uf'])
+    ) ?? null;
+  if (address && listing_city_name && listing_state_code) {
+    const cityTag = `${listing_city_name}`;
+    if (!address.toLowerCase().includes(cityTag.toLowerCase().slice(0, 4))) {
+      address = `${address}, ${listing_city_name} - ${listing_state_code}`;
+    }
+  }
 
   let lat: number | null = null;
   let lng: number | null = null;
@@ -103,7 +138,7 @@ function geoFromApiLocation(obj: Record<string, unknown>): {
     }
   }
 
-  return { lat, lng, venue_name, address };
+  return { lat, lng, venue_name, address, listing_city_name, listing_state_code };
 }
 
 function looksLikeApiEventObject(obj: Record<string, unknown>): boolean {
@@ -137,7 +172,8 @@ function normalizedEventFromApiObject(
   }
 
   const endRaw = pickString(obj, ['end_date', 'endDate', 'end', 'end_datetime']);
-  const { lat, lng, venue_name, address } = geoFromApiLocation(obj);
+  const { lat, lng, venue_name, address, listing_city_name, listing_state_code } =
+    geoFromApiLocation(obj);
 
   const onlineFlags = [obj.is_online, obj.isOnline, obj.online, obj.event_type];
   const is_online = onlineFlags.some(
@@ -180,6 +216,8 @@ function normalizedEventFromApiObject(
     ticket_url,
     scraped_at: scrapedAtIso,
     city_slug: citySlug,
+    listing_city_name,
+    listing_state_code,
   };
 }
 
@@ -226,13 +264,16 @@ export function sortSymplaEventsByStartDate(events: NormalizedSymplaEvent[]): No
 }
 
 /** Dados mínimos vindos da API (discovery-bff/search) para pular página de evento. */
-export function isSymplaApiEventDetailComplete(event: NormalizedSymplaEvent): boolean {
+export function isSymplaApiEventDetailComplete(
+  event: NormalizedSymplaEvent,
+  targetCitySlug?: string
+): boolean {
   if (event.is_online) return false;
   const hasSchedule = Boolean(event.title && event.start_date && event.external_id);
-  const hasAddressOrVenue =
+  const hasAddress =
     (event.address ?? '').trim().length >= 8 || (event.venue_name ?? '').trim().length >= 2;
-  const hasCategory = (event.sympla_category ?? '').trim().length > 1;
-  const hasGeoPin = event.latitude != null && event.longitude != null;
-  const hasPlace = hasAddressOrVenue && (hasCategory || hasGeoPin);
-  return hasSchedule && hasPlace;
+  if (!hasSchedule || !hasAddress) return false;
+
+  const cityTarget = (targetCitySlug ?? event.city_slug).trim();
+  return symplaEventTargetCityStatus(event, cityTarget) === 'confirmed';
 }

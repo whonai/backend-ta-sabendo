@@ -32,6 +32,27 @@ test('classifyEventCategory detecta barzinho', () => {
   );
 });
 
+test('classifyEventCategory stand-up cai em cultura', () => {
+  assert.equal(classifyEventCategory({ title: 'Stand-up comedy com João' }), 'cultura');
+});
+
+test('classifyEventCategory congresso religioso antes de palestras', () => {
+  assert.equal(
+    classifyEventCategory({ title: 'Congresso de jovens cristãos' }),
+    'espiritualidade'
+  );
+});
+
+test('classifyEventCategory usa sympla_category sem keyword', () => {
+  assert.equal(
+    classifyEventCategory({
+      title: 'Encontro especial',
+      symplaCategory: 'Arte, Cultura e Lazer',
+    }),
+    'cultura'
+  );
+});
+
 test('classifyEventCategory detecta espiritualidade e palestras', () => {
   assert.equal(classifyEventCategory({ title: 'Culto de louvor e adoração' }), 'espiritualidade');
   assert.equal(classifyEventCategory({ title: 'Workshop de vendas' }), 'palestras');

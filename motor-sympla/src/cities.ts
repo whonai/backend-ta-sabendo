@@ -1,5 +1,5 @@
 /** Máx. páginas de evento por cidade em cada tier (quando SYMPPLA_MAX_EVENTS não está definido). */
-export const SYMPLA_MAX_EVENT_PAGES_TIER_1 = 6;
+export const SYMPLA_MAX_EVENT_PAGES_TIER_1 = 30;
 export const SYMPLA_MAX_EVENT_PAGES_TIER_2 = 6;
 
 /** Cidades por execução em fatiamento legado (chunks sequenciais) do tier 1. */

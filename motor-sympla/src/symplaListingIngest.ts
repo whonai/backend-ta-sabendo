@@ -10,8 +10,12 @@ import {
 } from './symplaAppCuration.js';
 import type { SymplaQuarantineMap } from './symplaQuarantine.js';
 import { rememberSymplaQuarantine } from './symplaQuarantine.js';
+import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
 
-export type SymplaListingRejectReason = 'out_of_date_window' | 'missing_start_date';
+export type SymplaListingRejectReason =
+  | 'out_of_date_window'
+  | 'missing_start_date'
+  | 'wrong_city';
 
 export type SymplaListingIngestResult =
   | { action: 'reject'; reason: SymplaListingRejectReason }
@@ -20,6 +24,7 @@ export type SymplaListingIngestResult =
 
 export type SymplaListingIngestOptions = {
   dateWindow: SymplaCollectDateWindow;
+  targetCitySlug: string;
 };
 
 /** Curadoria + janela de listagem (`SYMPLA_LISTING_WINDOW_DAYS`, CI 31d). Blacklist → quarentena; fora da janela → descarta. */
@@ -31,6 +36,11 @@ export function classifySymplaListingEvent(
   if (!startIso) return { action: 'reject', reason: 'missing_start_date' };
   if (!eventStartWithinListingWeekWindow(startIso, options.dateWindow)) {
     return { action: 'reject', reason: 'out_of_date_window' };
+  }
+
+  const cityStatus = symplaEventTargetCityStatus(event, options.targetCitySlug);
+  if (cityStatus === 'mismatch') {
+    return { action: 'reject', reason: 'wrong_city' };
   }
 
   const curated = withAppCategoryFromSympla(event);
@@ -50,6 +60,9 @@ export function mergeSymplaListingEventIntoCatalog(
 ): SymplaListingIngestResult {
   const verdict = classifySymplaListingEvent(raw, options);
   if (verdict.action === 'reject') {
+    if (verdict.reason === 'wrong_city' || verdict.reason === 'out_of_date_window') {
+      listingRejectedIds.add(raw.external_id);
+    }
     return verdict;
   }
   if (verdict.action === 'quarantine') {
@@ -61,7 +74,10 @@ export function mergeSymplaListingEventIntoCatalog(
     return verdict;
   }
   const prev = apiEventsById.get(verdict.event.external_id);
-  if (!prev || isSymplaApiEventDetailComplete(verdict.event)) {
+  if (
+    !prev ||
+    isSymplaApiEventDetailComplete(verdict.event, options.targetCitySlug)
+  ) {
     apiEventsById.set(verdict.event.external_id, verdict.event);
   }
   return verdict;

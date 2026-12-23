@@ -124,6 +124,7 @@ export function attachSymplaListingResponseListener(page: Page, sink: SymplaApiC
           if (sink.listingEarlyStop.tripped) break;
           const verdict = classifySymplaListingEvent(raw, {
             dateWindow: sink.listingDateWindow,
+            targetCitySlug: sink.citySlug,
           });
           if (isSymplaTracedExternalId(raw.external_id, traced)) {
             const tag =

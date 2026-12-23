@@ -38,7 +38,7 @@ function parseCitySlug(raw: unknown): string {
 }
 
 function parseMaxEvents(raw: unknown): number | undefined {
-  const fromEnv = process.env.SYMPPLA_MAX_EVENTS?.trim();
+  const fromEnv = process.env.SYMPLA_MAX_EVENTS?.trim() || process.env.SYMPPLA_MAX_EVENTS?.trim();
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : fromEnv ? Number(fromEnv) : NaN;
   if (Number.isFinite(n) && n > 0) return Math.min(500, Math.floor(n));
   return undefined;

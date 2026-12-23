@@ -136,6 +136,7 @@ const PALESTRAS_PATTERN =
   /\b(palestra|seminario|workshop|congresso|curso|mentoria|treinamento|capacitacao|talk\b|forum|simposio|oficina|masterclass|encontro de negocios|formacao)\b/i;
 
 const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
+  { category: 'espiritualidade', pattern: ESPIRITUALIDADE_EVENT_PATTERN },
   {
     category: 'infantil',
     pattern:
@@ -162,7 +163,6 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
     pattern:
       /\b(show\b|festa|festival|dj\b|eletronica|sertanejo|pagode|forro|rock\b|mpb|baile|samba|roda de samba|batucada|bloco|afro|reggae|funk\b|trap\b|hip hop|rap\b)\b/i,
   },
-  { category: 'espiritualidade', pattern: ESPIRITUALIDADE_EVENT_PATTERN },
 ];
 
 function matchKeywordCategory(
@@ -217,9 +217,9 @@ export function appEventCategoryFilterValues(raw: string | null | undefined): st
 /** Classificação automática por categoria de origem + palavras-chave no texto. */
 export function classifyEventCategory(input: ClassifyInput): AppEventCategory {
   const symplaMapped = mapSymplaCategoryToApp(input.symplaCategory);
-  const fromSource = normalizeAppEventCategory(
-    input.rawCategory || input.sourceCategory || symplaMapped || input.symplaCategory || ''
-  );
+  const fromSymplaLabel = input.symplaCategory?.trim()
+    ? normalizeAppEventCategory(input.symplaCategory)
+    : null;
 
   const eventText = normalizeText([input.title, input.description, input.symplaCategory]);
   const fromEventKeywords = matchKeywordCategory(eventText, { venueOnly: false });
@@ -229,7 +229,12 @@ export function classifyEventCategory(input: ClassifyInput): AppEventCategory {
   const fromVenueKeywords = matchKeywordCategory(venueText, { venueOnly: true });
   if (fromVenueKeywords) return fromVenueKeywords;
 
-  return fromSource;
+  if (symplaMapped) return symplaMapped;
+  if (fromSymplaLabel && fromSymplaLabel !== 'shows') return fromSymplaLabel;
+
+  return normalizeAppEventCategory(
+    input.rawCategory || input.sourceCategory || input.symplaCategory || ''
+  );
 }
 
 export function classifyAndNormalizeEventCategory(
