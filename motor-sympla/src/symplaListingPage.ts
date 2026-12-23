@@ -332,6 +332,15 @@ export type SymplaListingVitrinePaginationInput = {
   workItemsAllocated: number;
   listingPageNum: number;
   maxListingPages: number;
+  /** IDs únicos já acumulados na vitrine (para parar ao atingir o total anunciado). */
+  vitrineUniqueIdCount?: number;
+  /** Total `"N eventos encontrados"` na vitrine, quando legível no DOM. */
+  totalEventsAdvertised?: number | null;
+  /**
+   * Novos IDs únicos no último lote (página `?page=N` ou “Ver mais”).
+   * Quando informado e `0`, para a paginação imediatamente.
+   */
+  lastBatchNewUniqueAdded?: number;
 };
 
 /**
@@ -345,6 +354,22 @@ export function shouldContinueSymplaListingVitrinePagination(
   if (input.slotsRemaining <= 0) return false;
   if (input.workItemsAllocated >= input.slotsRemaining) return false;
   if (input.listingPageNum >= input.maxListingPages) return false;
+
+  const vitrineCount = input.vitrineUniqueIdCount;
+  const total = input.totalEventsAdvertised;
+  if (vitrineCount != null && total != null && vitrineCount >= total) {
+    return false;
+  }
+
+  if (input.lastBatchNewUniqueAdded !== undefined) {
+    const verdict = shouldStopSymplaListingVitrineAfterPage({
+      newUniqueVitrineIdsAdded: input.lastBatchNewUniqueAdded,
+      vitrineUniqueIdCount: vitrineCount ?? 0,
+      totalEventsAdvertised: total ?? null,
+    });
+    if (verdict.stop) return false;
+  }
+
   return true;
 }
 

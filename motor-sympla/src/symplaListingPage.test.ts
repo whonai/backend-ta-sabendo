@@ -94,3 +94,32 @@ test('shouldContinueSymplaListingVitrinePagination ignora early stop da listagem
     true
   );
 });
+
+test('shouldContinueSymplaListingVitrinePagination para sem novos únicos ou ao atingir total', () => {
+  const base = {
+    aborted: false,
+    slotsRemaining: 30,
+    workItemsAllocated: 5,
+    listingPageNum: 2,
+    maxListingPages: 6,
+    vitrineUniqueIdCount: 23,
+    totalEventsAdvertised: 50,
+  };
+  assert.equal(
+    shouldContinueSymplaListingVitrinePagination({ ...base, lastBatchNewUniqueAdded: 0 }),
+    false
+  );
+  assert.equal(
+    shouldContinueSymplaListingVitrinePagination({
+      ...base,
+      vitrineUniqueIdCount: 23,
+      totalEventsAdvertised: 23,
+      lastBatchNewUniqueAdded: 2,
+    }),
+    false
+  );
+  assert.equal(
+    shouldContinueSymplaListingVitrinePagination({ ...base, lastBatchNewUniqueAdded: 4 }),
+    true
+  );
+});

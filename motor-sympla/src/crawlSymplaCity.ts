@@ -428,7 +428,12 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   };
 
   const shouldContinueListingDiscovery = (
-    listingPageNum: number
+    listingPageNum: number,
+    paginationExtras?: {
+      lastBatchNewUniqueAdded?: number;
+      vitrineUniqueIdCount: number;
+      totalEventsAdvertised: number | null;
+    }
   ): boolean => {
     const slotsRemaining = Math.max(0, maxEventPages - collected.length);
     const workItemsAllocated = countListingWorkSlots(listingUrlsForWorkSelection());
@@ -438,6 +443,9 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       workItemsAllocated,
       listingPageNum,
       maxListingPages: listingMaxPages,
+      vitrineUniqueIdCount: paginationExtras?.vitrineUniqueIdCount,
+      totalEventsAdvertised: paginationExtras?.totalEventsAdvertised,
+      lastBatchNewUniqueAdded: paginationExtras?.lastBatchNewUniqueAdded,
     });
   };
 
@@ -525,7 +533,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       },
     ],
     requestHandlerTimeoutSecs: 180,
-    async requestHandler({ request, page, enqueueLinks, log }) {
+    async requestHandler({ request, page, log }) {
       if (crawlState.aborted || circuitBreaker.tripped) {
         log.warning('Circuit breaker ativo — ignorando requisição restante.');
         return;
@@ -664,7 +672,18 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         }
 
-        while (!vitrineDiscoveryComplete && shouldContinueListingDiscovery(listingPageNum)) {
+        let lastVitrineBatchNewUniqueAdded: number | undefined;
+
+        const listingPaginationExtras = () => ({
+          lastBatchNewUniqueAdded: lastVitrineBatchNewUniqueAdded,
+          vitrineUniqueIdCount: accumulatedListingUrlSet.size,
+          totalEventsAdvertised: listingTotalAdvertised,
+        });
+
+        while (
+          !vitrineDiscoveryComplete &&
+          shouldContinueListingDiscovery(listingPageNum, listingPaginationExtras())
+        ) {
           if (listingPaginationTimeExceeded()) {
             logListingPaginationTimeBudgetExit();
             break;
@@ -677,13 +696,15 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
             const uniqueBeforeLoadMore = accumulatedListingUrlSet.size;
             await runListingScrollPass();
             mergeListingSnapshot(await collectSymplaListingEventUrls(page));
+            lastVitrineBatchNewUniqueAdded =
+              accumulatedListingUrlSet.size - uniqueBeforeLoadMore;
             if (await stopAfterVitrineBatch(`vitrine ${listingPageNum} (Ver mais)`, uniqueBeforeLoadMore)) {
               break;
             }
             await snapshotFreshMongo();
             continue;
           }
-          if (!shouldContinueListingDiscovery(listingPageNum)) break;
+          if (!shouldContinueListingDiscovery(listingPageNum, listingPaginationExtras())) break;
           if (listingPaginationTimeExceeded()) {
             logListingPaginationTimeBudgetExit();
             break;
@@ -698,6 +719,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           await runListingScrollPass();
           mergeListingSnapshot(await collectSymplaListingEventUrls(page));
           listingPageNum = nextPage;
+          lastVitrineBatchNewUniqueAdded =
+            accumulatedListingUrlSet.size - uniqueBeforePage;
           await snapshotFreshMongo();
           if (await stopAfterVitrineBatch(`vitrine página ${listingPageNum}`, uniqueBeforePage)) {
             break;
@@ -820,11 +843,19 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
         let enqueuedPageCount = 0;
         if (toEnqueue.length > 0) {
-          const enqueueResult = await enqueueLinks({
-            urls: toEnqueue,
-            label: EVENT_LABEL,
+          const eventPageRequests = toEnqueue.map((url) => {
+            const externalId = symplaExternalIdFromUrl(url);
+            return {
+              url,
+              uniqueKey: externalId ? `sympla-event-${externalId}` : url,
+              label: EVENT_LABEL,
+              userData: externalId ? { symplaExternalId: externalId, citySlug } : { citySlug },
+            };
           });
-          enqueuedPageCount = enqueueResult.processedRequests.length;
+          const enqueueResult = await crawler.addRequests(eventPageRequests, {
+            waitForAllRequestsToBeAdded: true,
+          });
+          enqueuedPageCount = (await enqueueResult.waitForAllRequestsToBeAdded).length;
           if (enqueuedPageCount < toEnqueue.length) {
             log.warning(
               `[Sympla listagem ${citySlug}] apenas ${enqueuedPageCount}/${toEnqueue.length} página(s) enfileirada(s) no Crawlee ` +
