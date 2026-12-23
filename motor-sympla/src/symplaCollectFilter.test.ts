@@ -4,6 +4,7 @@ import {
   classifySymplaPartyTitle,
   eventOverlapsDateWindow,
   eventStartWithinListingWeekWindow,
+  eventWithinListingWeekWindow,
   filterSymplaEvent,
   resolveSymplaCollectFilterMode,
 } from './symplaCollectFilter.js';
@@ -70,6 +71,26 @@ test('eventStartWithinListingWeekWindow aceita início dentro de 7 dias', () => 
   assert.equal(eventStartWithinListingWeekWindow('2025-12-12T23:30:00-03:00', window), true);
   assert.equal(eventStartWithinListingWeekWindow('2025-12-04T23:00:00-03:00', window), false);
   assert.equal(eventStartWithinListingWeekWindow('2025-12-13T00:30:00-03:00', window), false);
+});
+
+test('eventWithinListingWeekWindow aceita evento em andamento com início anterior a hoje', () => {
+  const window = { fromYmd: '2025-12-23', toYmd: '2026-01-06' };
+  assert.equal(
+    eventWithinListingWeekWindow(
+      '2025-12-22T10:00:00-03:00',
+      '2025-12-27T23:59:00-03:00',
+      window
+    ),
+    true
+  );
+  assert.equal(
+    eventWithinListingWeekWindow(
+      '2025-12-10T10:00:00-03:00',
+      '2025-12-15T23:59:00-03:00',
+      window
+    ),
+    false
+  );
 });
 
 test('env legado SYMPPLA_* quando SYMPLA_* ausente', () => {

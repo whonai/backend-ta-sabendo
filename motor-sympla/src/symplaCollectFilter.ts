@@ -111,6 +111,21 @@ export function eventStartWithinListingWeekWindow(
   return eventStart >= winStart && eventStart <= winEnd;
 }
 
+/**
+ * Curadoria da vitrine: aceita início na janela ou evento já em andamento que ainda
+ * intercepta a janela (ex.: começou antes de hoje e termina hoje ou depois).
+ */
+export function eventWithinListingWeekWindow(
+  startIso: string,
+  endIso: string | null | undefined,
+  window: SymplaCollectDateWindow
+): boolean {
+  const start = startIso?.trim();
+  if (!start) return false;
+  if (eventStartWithinListingWeekWindow(start, window)) return true;
+  return eventOverlapsDateWindow(start, endIso ?? null, window);
+}
+
 export function eventStartAfterListingWeekWindow(
   startIso: string,
   window: SymplaCollectDateWindow

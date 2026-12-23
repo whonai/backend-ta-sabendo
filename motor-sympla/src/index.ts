@@ -78,9 +78,11 @@ export type { IngestEventsCollectionDoc } from './eventsCollectionSchema.js';
 export {
   resolveSymplaListingWeekDateWindow,
   eventStartWithinListingWeekWindow,
+  eventWithinListingWeekWindow,
   eventStartAfterListingWeekWindow,
   SYMPLA_DEFAULT_LISTING_WINDOW_DAYS,
 } from './symplaCollectFilter.js';
+export { selectSymplaListingWorkItems } from './symplaListingWorkSelection.js';
 export {
   SymplaListingEarlyStop,
   SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE,

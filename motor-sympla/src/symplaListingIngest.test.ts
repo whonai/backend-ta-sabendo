@@ -49,6 +49,17 @@ test('classifySymplaListingEvent descarta data fora da semana', () => {
   if (v.action === 'reject') assert.equal(v.reason, 'out_of_date_window');
 });
 
+test('classifySymplaListingEvent mantém evento em andamento (início antes da janela)', () => {
+  const v = classifySymplaListingEvent(
+    base({
+      start_date: '2025-12-04T10:00:00-03:00',
+      end_date: '2025-12-08T22:00:00-03:00',
+    }),
+    ingestOpts
+  );
+  assert.equal(v.action, 'keep');
+});
+
 test('classifySymplaListingEvent descarta cidade divergente no JSON', () => {
   const v = classifySymplaListingEvent(
     base({

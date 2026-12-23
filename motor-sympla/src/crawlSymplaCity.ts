@@ -33,12 +33,13 @@ import {
   type SymplaApiCaptureSink,
 } from './symplaListingApiCapture.js';
 import {
-  eventStartWithinListingWeekWindow,
+  eventWithinListingWeekWindow,
   filterSymplaEvent,
   resolveSymplaCollectFilterMode,
   resolveSymplaListingWeekDateWindow,
   type SymplaCollectDateWindow,
 } from './symplaCollectFilter.js';
+import { selectSymplaListingWorkItems } from './symplaListingWorkSelection.js';
 import {
   rejectSymplaEventForPresencialApp,
   rejectSymplaEventForTargetCity,
@@ -95,15 +96,19 @@ export const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 const LISTING_LABEL = 'SYMPPLA_LISTING';
 const EVENT_LABEL = 'SYMPPLA_EVENT';
 
+/** Ordem da vitrine: primeiro lista do DOM, depois URLs extras da API (sem duplicar). */
 function mergeUniqueEventUrls(...lists: string[][]): string[] {
-  const set = new Set<string>();
+  const seen = new Set<string>();
+  const ordered: string[] = [];
   for (const list of lists) {
     for (const raw of list) {
       const normalized = normalizeSymplaEventUrl(raw);
-      if (normalized) set.add(normalized);
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      ordered.push(normalized);
     }
   }
-  return [...set];
+  return ordered;
 }
 
 export function resolveCitySlugFromEnvOrArgv(
@@ -148,7 +153,7 @@ async function acceptSymplaEvent(
   runtime.eventsParsed += 1;
   symplaTraceLog(tracedIds, parsed.external_id, 'accept_inicio', parsed.title);
 
-  if (!eventStartWithinListingWeekWindow(parsed.start_date, runtime.listingDateWindow)) {
+  if (!eventWithinListingWeekWindow(parsed.start_date, parsed.end_date, runtime.listingDateWindow)) {
     runtime.eventsSkippedFilter += 1;
     symplaTraceLog(
       tracedIds,
@@ -498,13 +503,6 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         }
 
-        for (const ev of apiEventsById.values()) {
-          if (!isSymplaApiEventDetailComplete(ev, citySlug)) continue;
-          if (freshMongoIds.has(ev.external_id)) continue;
-          await acceptSymplaEvent(runtime, ev, tracedExternalIds);
-        }
-        syncCounters();
-
         eventLinksFound = uniqueUrls.length;
         if (eventLinksFound === 0) {
           log.warning(
@@ -521,28 +519,29 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           return;
         }
 
-        let remainingEventPageSlots = Math.max(0, maxEventPages - collected.length);
-        let skippedFreshThisBatch = 0;
-        const toEnqueue: string[] = [];
-        for (const url of uniqueUrls) {
-          if (remainingEventPageSlots <= 0) break;
-          const id = symplaExternalIdFromUrl(url);
-          if (!id || collectedIds.has(id) || listingRejectedIds.has(id)) continue;
-          if (freshMongoIds.has(id)) {
-            skippedFreshThisBatch += 1;
-            continue;
-          }
-          const fromApi = apiEventsById.get(id);
-          if (
-            fromApi &&
-            isSymplaApiEventDetailComplete(fromApi, citySlug) &&
-            collectedIds.has(id)
-          ) {
-            continue;
-          }
-          toEnqueue.push(url);
-          remainingEventPageSlots -= 1;
+        const listingWork = selectSymplaListingWorkItems({
+          listingUrlsInOrder: uniqueUrls,
+          maxEventPages: Math.max(0, maxEventPages - collected.length),
+          freshMongoIds,
+          listingRejectedIds,
+          collectedIds,
+          apiEventsById,
+          citySlug,
+          isApiDetailComplete: isSymplaApiEventDetailComplete,
+          externalIdFromUrl: symplaExternalIdFromUrl,
+        });
+        const toEnqueue = listingWork.urlsToEnqueue;
+        const skippedFreshThisBatch = listingWork.skippedFreshMongo;
+
+        for (const ev of listingWork.apiEventsToAccept) {
+          await acceptSymplaEvent(runtime, ev, tracedExternalIds);
         }
+        syncCounters();
+
+        const remainingEventPageSlots = Math.max(
+          0,
+          maxEventPages - collected.length
+        );
 
         for (const traceId of tracedExternalIds) {
           const inUnique = uniqueUrls.some((url) => symplaExternalIdFromUrl(url) === traceId);

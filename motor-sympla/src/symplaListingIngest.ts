@@ -1,7 +1,7 @@
 import type { NormalizedSymplaEvent } from './types.js';
 import { isSymplaApiEventDetailComplete } from './symplaApiEventParser.js';
 import {
-  eventStartWithinListingWeekWindow,
+  eventWithinListingWeekWindow,
   type SymplaCollectDateWindow,
 } from './symplaCollectFilter.js';
 import {
@@ -48,7 +48,7 @@ export function classifySymplaListingEvent(
 ): SymplaListingIngestResult {
   const startIso = event.start_date?.trim();
   if (!startIso) return { action: 'defer', reason: 'missing_start_date' };
-  if (!eventStartWithinListingWeekWindow(startIso, options.dateWindow)) {
+  if (!eventWithinListingWeekWindow(startIso, event.end_date, options.dateWindow)) {
     return { action: 'reject', reason: 'out_of_date_window' };
   }
 
