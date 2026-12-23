@@ -13,6 +13,12 @@ export const SYMPLA_TIER_1_ROTATION_BATCHES = 6;
 
 export const DEFAULT_SYMPLA_SCHEDULE_TZ = 'America/Sao_Paulo';
 
+/** Sempre no início de cada execução TIER=1 (fora do round-robin). */
+export const TIER_1_PINNED_CITY_SLUGS: readonly string[] = [
+  'salvador-ba',
+  'feira-de-santana-ba',
+];
+
 /** ~75 cidades — cron diário (TIER=1). Slugs Sympla: cidade-uf, minúsculo, sem acento. */
 export const TIER_1_DAILY: readonly string[] = [
   'salvador-ba',
@@ -232,14 +238,64 @@ export function resolveTier2BatchIndex(
   return resolveTier2BatchIndexFromSchedule(now, env);
 }
 
+function zonedCalendarDateParts(
+  date: Date,
+  timeZone: string
+): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(date);
+  const read = (type: Intl.DateTimeFormatPartTypes): number => {
+    const v = parts.find((p) => p.type === type)?.value;
+    return Number.parseInt(v ?? '0', 10);
+  };
+  return { year: read('year'), month: read('month'), day: read('day') };
+}
+
+/** Número da semana ISO (1–53) no fuso informado. */
+export function isoWeekNumberInTimeZone(
+  date: Date,
+  timeZone: string = DEFAULT_SYMPLA_SCHEDULE_TZ
+): number {
+  const { year, month, day } = zonedCalendarDateParts(date, timeZone);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  return Math.ceil(((utc.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+}
+
+/** Seg/qu/sex do cron tier 1 → 0/1/2; outros dias → fallback `mon0 % 3`. */
+export function resolveTier1CronSlotIndex(mon0Weekday: number): number {
+  switch (mon0Weekday) {
+    case 0:
+      return 0;
+    case 2:
+      return 1;
+    case 4:
+      return 2;
+    default:
+      return mon0Weekday % 3;
+  }
+}
+
+/**
+ * Fatia automática tier 1 (cron seg/qua/sex): semana ISO par → lotes 0–2;
+ * ímpar → lotes 3–5, pelo slot seg=0, qua=1, sex=2.
+ */
 export function resolveTier1BatchIndexFromSchedule(
   now: Date = new Date(),
   env: NodeJS.ProcessEnv = process.env
 ): number {
   const tz = env.SYMPLA_SCHEDULE_TZ?.trim() || DEFAULT_SYMPLA_SCHEDULE_TZ;
   const mon0 = weekdayIndexMon0InTimeZone(now, tz);
-  const total = resolveTier1TotalBatches(env);
-  return mon0 % total;
+  const slot = resolveTier1CronSlotIndex(mon0);
+  const isoWeek = isoWeekNumberInTimeZone(now, tz);
+  const halfOffset = isoWeek % 2 === 0 ? 0 : 3;
+  return halfOffset + slot;
 }
 
 export function resolveTier1BatchIndex(
@@ -267,6 +323,22 @@ export function partitionCitySlugsRoundRobin(
   if (totalBatches <= 1) return [...slugs];
   const normalized = ((batchIndex % totalBatches) + totalBatches) % totalBatches;
   return slugs.filter((_, index) => index % totalBatches === normalized);
+}
+
+const TIER_1_PINNED_SET = new Set<string>(TIER_1_PINNED_CITY_SLUGS);
+
+function tier1CitySlugsForRotation(): string[] {
+  return TIER_1_DAILY.filter((slug) => !TIER_1_PINNED_SET.has(slug));
+}
+
+function withTier1PinnedCitySlugs(rotationSlice: string[]): string[] {
+  const tail = rotationSlice.filter((slug) => !TIER_1_PINNED_SET.has(slug));
+  return [...TIER_1_PINNED_CITY_SLUGS, ...tail];
+}
+
+function resolveTier1RotatingCitySlugs(batchIndex: number, total: number): string[] {
+  const slice = partitionCitySlugsRoundRobin(tier1CitySlugsForRotation(), batchIndex, total);
+  return withTier1PinnedCitySlugs(slice);
 }
 
 /** `BATCH=1` → cidades 1–N; `BATCH=2` → N+1–2N (N = SYMPLA_BATCH_SIZE ou 15). */
@@ -332,7 +404,7 @@ export function resolveCitySlugsForTier(env: NodeJS.ProcessEnv = process.env): s
     if (tier1UsesFullListBatch(env)) return [...TIER_1_DAILY];
     const batchIndex = resolveTier1BatchIndex(env);
     const total = resolveTier1TotalBatches(env);
-    return partitionCitySlugsRoundRobin(TIER_1_DAILY, batchIndex, total);
+    return resolveTier1RotatingCitySlugs(batchIndex, total);
   }
   if (tier === '2') return resolveTier2CitySlugs(env);
   return null;

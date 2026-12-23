@@ -27,7 +27,7 @@ on:
           - '2'
         default: ''
       batch:
-        description: 'Fatia tier 2 (0–2). Vazio = automático pelo dia da semana'
+        description: 'Fatia manual — tier 1: 0–5; tier 2: 0–2. Vazio = agenda automática'
         required: false
         type: choice
         options:
@@ -35,6 +35,9 @@ on:
           - '0'
           - '1'
           - '2'
+          - '3'
+          - '4'
+          - '5'
         default: ''
 
 concurrency:
@@ -98,9 +101,23 @@ jobs:
             local batch="${2:-}"
             echo "[workflow] collect TIER=${tier} BATCH=${batch:-auto}"
             export TIER="${tier}"
-            if [ -n "${batch}" ]; then
-              export BATCH="${batch}"
+            if [ "${tier}" = "1" ]; then
+              export TOTAL_BATCHES=6
+            elif [ "${tier}" = "2" ]; then
               export TOTAL_BATCHES=3
+            else
+              unset TOTAL_BATCHES
+            fi
+            if [ -n "${batch}" ]; then
+              if [ "${tier}" = "1" ] && ! { [ "${batch}" -ge 0 ] && [ "${batch}" -le 5 ]; }; then
+                echo "BATCH inválido para tier 1 (use 0–5): ${batch}"
+                exit 1
+              fi
+              if [ "${tier}" = "2" ] && ! { [ "${batch}" -ge 0 ] && [ "${batch}" -le 2 ]; }; then
+                echo "BATCH inválido para tier 2 (use 0–2): ${batch}"
+                exit 1
+              fi
+              export BATCH="${batch}"
             else
               unset BATCH
             fi
@@ -110,11 +127,9 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             case "${{ github.event.schedule }}" in
               "0 15 * * 1,3,5")
-                export TOTAL_BATCHES=6
                 run_collect 1
                 ;;
               "0 22 * * 1,3,5")
-                export TOTAL_BATCHES=3
                 run_collect 2
                 ;;
               *)

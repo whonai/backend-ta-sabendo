@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   TIER_1_DAILY,
+  TIER_1_PINNED_CITY_SLUGS,
   TIER_2_WEEKLY,
   partitionCitySlugsRoundRobin,
   resolveCitySlugsForTier,
   resolveTier1BatchIndexFromSchedule,
+  resolveTier1CronSlotIndex,
   resolveTier2BatchIndexFromSchedule,
   weekdayIndexMon0InTimeZone,
 } from './cities.js';
@@ -50,7 +52,30 @@ test('BATCH explícito 0|1|2 com TOTAL_BATCHES=3', () => {
   assert.deepEqual(slugs, expected);
 });
 
-test('tier 1 automático usa fatia round-robin (~13 cidades com 6 fatias)', () => {
+test('tier 1 cron seg/qua/sex alterna lotes 0–2 (semana par) e 3–5 (semana ímpar)', () => {
+  const env = { SYMPLA_SCHEDULE_TZ: 'UTC', TOTAL_BATCHES: '6' };
+  const monEven = new Date('2026-12-07T12:00:00.000Z'); // ISO semana 50 (par)
+  const wedEven = new Date('2026-12-09T12:00:00.000Z');
+  const friEven = new Date('2026-12-11T12:00:00.000Z');
+  assert.equal(resolveTier1BatchIndexFromSchedule(monEven, env), 0);
+  assert.equal(resolveTier1BatchIndexFromSchedule(wedEven, env), 1);
+  assert.equal(resolveTier1BatchIndexFromSchedule(friEven, env), 2);
+
+  const monOdd = new Date('2026-12-14T12:00:00.000Z'); // ISO semana 51 (ímpar)
+  const wedOdd = new Date('2026-12-16T12:00:00.000Z');
+  const friOdd = new Date('2026-12-18T12:00:00.000Z');
+  assert.equal(resolveTier1BatchIndexFromSchedule(monOdd, env), 3);
+  assert.equal(resolveTier1BatchIndexFromSchedule(wedOdd, env), 4);
+  assert.equal(resolveTier1BatchIndexFromSchedule(friOdd, env), 5);
+});
+
+test('resolveTier1CronSlotIndex mapeia seg/qu/sex para 0/1/2', () => {
+  assert.equal(resolveTier1CronSlotIndex(0), 0);
+  assert.equal(resolveTier1CronSlotIndex(2), 1);
+  assert.equal(resolveTier1CronSlotIndex(4), 2);
+});
+
+test('tier 1 automático fixa Salvador e Feira e fatia o restante (~13 cidades com 6 fatias)', () => {
   const mon = new Date('2026-12-07T12:00:00.000Z');
   const batchIndex = resolveTier1BatchIndexFromSchedule(mon, { SYMPLA_SCHEDULE_TZ: 'UTC' });
   const slugs = resolveCitySlugsForTier({
@@ -58,9 +83,14 @@ test('tier 1 automático usa fatia round-robin (~13 cidades com 6 fatias)', () =
     TOTAL_BATCHES: '6',
     BATCH: String(batchIndex),
   });
-  const expected = partitionCitySlugsRoundRobin(TIER_1_DAILY, batchIndex, 6);
+  const rotation = TIER_1_DAILY.filter((s) => !TIER_1_PINNED_CITY_SLUGS.includes(s));
+  const expected = [
+    ...TIER_1_PINNED_CITY_SLUGS,
+    ...partitionCitySlugsRoundRobin(rotation, batchIndex, 6),
+  ];
   assert.deepEqual(slugs, expected);
-  assert.ok(slugs.length >= 10 && slugs.length <= 14);
+  assert.deepEqual(slugs.slice(0, 2), TIER_1_PINNED_CITY_SLUGS);
+  assert.ok(slugs.length >= 12 && slugs.length <= 15);
 });
 
 test('tier 1 SYMPLA_TIER1_BATCH_MODE=full mantém todas as cidades', () => {

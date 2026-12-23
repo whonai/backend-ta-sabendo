@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { resolveCitySlugsForTier } from './cities.js';
+import { describeSymplaTierBatch, resolveCitySlugsForTier } from './cities.js';
 import {
   crawlSymplaCity,
   resolveCitySlugFromEnvOrArgv,
@@ -11,6 +11,10 @@ async function main(): Promise<void> {
   const tierCities = resolveCitySlugsForTier();
   const citySlugs = tierCities ?? [resolveCitySlugFromEnvOrArgv()];
   const maxEventPages = resolveMaxEventPagesFromEnv();
+  const tierBatch = describeSymplaTierBatch();
+  if (tierBatch) {
+    console.log(`[motor-sympla] ${tierBatch}`);
+  }
 
   console.log(
     `[motor-sympla] Coletando Sympla — ${citySlugs.length} cidade(s), máx. ${maxEventPages} eventos/cidade`
