@@ -13,7 +13,7 @@ import { sanitizeArtistsList } from './sanitizeArtistsList.js';
 export const SYMPLA_EVENT_ARTISTS_EXTRACTION_RULES = `Campo artists (array de strings):
 - APENAS nomes reais de bandas, cantores, DJs ou atrações artísticas explicitamente confirmadas como atração (line-up, atrações, composição na descrição, ou título no formato show/com/feat/grupo/banda/dj).
 - Para eventos sem lineup artístico (parques, eventos infantis, exposições, feiras, palestras, cursos, oficinas, congressos), retorne artists: [].
-- NUNCA inclua URLs, endereços, horários, dias da semana, metadados de produção/ingressos ou frases com mais de 4 palavras.
+- NUNCA inclua URLs, endereços, horários, dias da semana, metadados de produção/ingressos ou frases com mais de 5 palavras ou 45 caracteres.
 - Separe múltiplos artistas por vírgula mentalmente; no JSON use um item por nome.`;
 
 const NON_ARTISTIC_LINEUP_TOPIC_RE =
@@ -28,7 +28,7 @@ const NON_ARTISTIC_CATEGORIES = new Set([
 ]);
 
 function descriptionHasLabeledArtistBlock(description: string): boolean {
-  return /\b(?:atra[cç][õo]es?|line-?\s*up|artistas?|composi[cç][aã]o)\s*[:–\-]/iu.test(
+  return /\b(?:atra[cç][õo]es?|line-?\s*up|artistas?|bandas?|shows\s*:|shows?\s+com|com)\s*[:–\-]/iu.test(
     description
   );
 }

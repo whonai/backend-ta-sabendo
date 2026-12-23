@@ -40,7 +40,10 @@ export function normalizeEventPayload(
   }
 
   try {
-    const artists = normalizeEventArtistsFromValues(doc.artists, doc.artist);
+    const artists = normalizeEventArtistsFromValues(doc.artists, doc.artist, {
+      venueName: typeof doc.venueName === 'string' ? doc.venueName : undefined,
+      neighborhood: typeof doc.neighborhood === 'string' ? doc.neighborhood : undefined,
+    });
     if (artists?.length) {
       doc.artists = artists;
     } else if ('artists' in doc) {

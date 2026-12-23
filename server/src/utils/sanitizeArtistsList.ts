@@ -12,7 +12,7 @@ const FEAT_SPLIT_RE = /\s+(?:feat\.?|featuring)\s+/i;
 const PART_SPLIT_RE = /\s+part\.?\s+/i;
 
 const LINE_UP_PREFIX_RE =
-  /^(?:line-?\s*up|atra[cç][õo]es?|artistas?|bandas?|shows?\s+com|composi[cç][aã]o)\s*[:–\-]\s*/iu;
+  /^(?:line-?\s*up|atra[cç][õo]es?|artistas?|bandas?|shows\s*:|shows?\s+com|com|composi[cç][aã]o)\s*[:–\-]\s*/iu;
 
 function normalizeArtistToken(raw: string): string {
   const trimmed = raw.replace(/\s+/g, ' ').trim();

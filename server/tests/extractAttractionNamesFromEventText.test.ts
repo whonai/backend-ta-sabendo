@@ -47,6 +47,17 @@ describe('extractAttractionNamesFromEventTitleAndDescription', () => {
     ]);
   });
 
+  it('descarta lixo em blocos rotulados (ingresso, caps, frase longa)', () => {
+    expect(
+      extractAttractionNamesFromEventTitleAndDescription('Festa', [
+        'Line-up: Bell Marques, OPEN BAR NA PISTA VIP',
+        'Atrações: Garanta já seu ingresso no Sympla',
+        'Com: Camarote Gold',
+        'Bandas: Banda Azul',
+      ].join('\n'))
+    ).toEqual(['Bell Marques', 'Banda Azul']);
+  });
+
   it('na dúvida retorna vazio — não infere de texto genérico', () => {
     expect(
       extractAttractionNamesFromEventTitleAndDescription(

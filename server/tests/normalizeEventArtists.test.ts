@@ -27,4 +27,12 @@ describe('normalizeEventArtists', () => {
       ])
     ).toEqual(['Ivete Sangalo']);
   });
+
+  it('remove nome igual ao venue', () => {
+    expect(
+      normalizeEventArtistsFromValues(['Ivete Sangalo', 'Teatro Castro Alves'], undefined, {
+        venueName: 'Teatro Castro Alves',
+      })
+    ).toEqual(['Ivete Sangalo']);
+  });
 });
