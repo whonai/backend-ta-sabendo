@@ -133,6 +133,26 @@ describe('motor-bilheteria-digital', () => {
         description: 'Line-up: Banda Example',
       })
     ).toBe(false);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        citySlug: 'caraiva-ba',
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Praça',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+        description: 'Atrações: Banda Example',
+        artists: ['Banda Example'],
+      })
+    ).toBe(false);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        citySlug: 'porto-seguro-ba',
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Praça',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+        description: 'Atrações: Banda Example',
+        artists: ['Banda Example'],
+      })
+    ).toBe(true);
   });
 
   it('mapBilheteriaDigitalEventToEventDraft segue contrato', async () => {

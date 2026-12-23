@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       ufs:
-        description: 'UFs separadas por vírgula (ex. BA, SP) — vazio usa vars.BILHETERIA_DIGITAL_UFS ou BA'
+        description: 'UFs separadas por vírgula (ex. BA, SP) — vazio usa vars.BILHETERIA_DIGITAL_UFS ou todas as 27 UFs'
         required: false
-        default: 'BA'
+        default: ''
 
 concurrency:
   group: scrape-bilheteria-digital-${{ github.event.schedule || github.run_id }}
@@ -50,5 +50,5 @@ jobs:
         working-directory: server
         env:
           NODE_ENV: production
-          BILHETERIA_DIGITAL_UFS: ${{ github.event.inputs.ufs || vars.BILHETERIA_DIGITAL_UFS || 'BA' }}
+          BILHETERIA_DIGITAL_UFS: ${{ github.event.inputs.ufs || vars.BILHETERIA_DIGITAL_UFS }}
         run: npm run collect:bilheteria-digital

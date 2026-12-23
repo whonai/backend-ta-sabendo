@@ -1,3 +1,4 @@
+import { resolveOfficialCitySlugFromDistrictSlug } from '@ta-rolando/motor-sympla';
 import { MongoClient } from 'mongodb';
 import { BILHETERIA_DIGITAL_SOURCE } from './bilheteriaDigitalConstants';
 import type { BilheteriaDigitalListingCard } from './types';
@@ -47,8 +48,16 @@ function hasArtists(doc: Record<string, unknown>): boolean {
   return artists.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
 }
 
+/** `citySlug` antigo de distrito (ex. caraiva-ba) deve ser reprocessado para o município oficial. */
+function hasLegacyTouristDistrictCitySlug(doc: Record<string, unknown>): boolean {
+  const citySlug = String(doc.citySlug || '').trim().toLowerCase();
+  if (!citySlug) return false;
+  return resolveOfficialCitySlugFromDistrictSlug(citySlug) !== citySlug;
+}
+
 /** Evento já persistido com dados suficientes para publicação sem nova página de detalhe. */
 export function isBilheteriaDigitalEventDocComplete(doc: Record<string, unknown>): boolean {
+  if (hasLegacyTouristDistrictCitySlug(doc)) return false;
   if (!hasStartDate(doc.startDate)) return false;
   if (!hasVenueOrAddress(doc)) return false;
   if (!hasNonEmptyString(doc.imageUrl)) return false;
@@ -122,6 +131,7 @@ export async function findBilheteriaDigitalMongoDetailCacheForListing(
             imageUrl: 1,
             description: 1,
             artists: 1,
+            citySlug: 1,
           },
         }
       )
