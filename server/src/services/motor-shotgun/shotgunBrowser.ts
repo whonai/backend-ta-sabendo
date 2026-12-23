@@ -53,8 +53,9 @@ async function loadShotgunBrowserPool(env: NodeJS.ProcessEnv = process.env): Pro
     PlaywrightPlugin: new (browserType: unknown, opts?: { launchOptions?: unknown }) => unknown;
   };
   const { chromium } = req('playwright') as { chromium: unknown };
+  const motorSymplaRoot = path.dirname(symplaPkgJson);
   const { buildSymplaLaunchOptions } = req(
-    '@ta-rolando/motor-sympla/dist/symplaLaunchContext.js'
+    path.join(motorSymplaRoot, 'dist/symplaLaunchContext.js')
   ) as {
     buildSymplaLaunchOptions: (e: NodeJS.ProcessEnv) => Record<string, unknown>;
   };

@@ -46,13 +46,16 @@ jobs:
         working-directory: motor-sympla
         run: npm ci && npm run build
 
+      - name: Install Playwright Chromium
+        working-directory: motor-sympla
+        run: npx playwright install chromium --with-deps
+
       - name: Install server dependencies
         working-directory: server
         run: npm ci
 
-      - name: Install Playwright Chromium
-        working-directory: motor-sympla
-        run: npx playwright install chromium --with-deps
+      - name: Verificar dist do motor-sympla (Playwright / motor-shotgun)
+        run: test -f motor-sympla/dist/symplaLaunchContext.js
 
       - name: Coleta Shotgun e upsert no Mongo
         working-directory: server
