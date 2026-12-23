@@ -9,7 +9,7 @@ import {
   symplaListingRejectBlocksEventUrl,
   type SymplaListingRejectReason,
 } from './symplaListingIngest.js';
-import { normalizeSymplaEventUrl } from './symplaUrl.js';
+import { normalizeSymplaEventUrl, symplaExternalIdFromUrl } from './symplaUrl.js';
 import { isSymplaTracedExternalId, symplaTraceLog } from './symplaTraceExternalId.js';
 
 const API_URL_HINT =
@@ -77,7 +77,6 @@ export function ingestSymplaListingDiscoveryJson(
       );
     }
     sink.listingEarlyStop.observeStartDate(raw.start_date, sink.listingDateWindow);
-    if (sink.listingEarlyStop.tripped) break;
     const verdict = classifySymplaListingEvent(raw, {
       dateWindow: sink.listingDateWindow,
       targetCitySlug: sink.citySlug,
@@ -93,14 +92,17 @@ export function ingestSymplaListingDiscoveryJson(
               : verdict.filterReason;
       symplaTraceLog(traced, raw.external_id, 'api_listagem_verdict', tag);
     }
-    if (verdict.action === 'defer') {
-      continue;
-    }
     if (verdict.action === 'reject') {
       rejected += 1;
       if (symplaListingRejectBlocksEventUrl(verdict.reason)) {
         sink.onListingRejected?.(raw, verdict.reason);
       }
+      continue;
+    }
+    if (sink.listingEarlyStop.tripped) {
+      continue;
+    }
+    if (verdict.action === 'defer') {
       continue;
     }
     if (verdict.action === 'quarantine') {
@@ -120,7 +122,10 @@ export function ingestSymplaListingDiscoveryJson(
   }
 
   const discoveredUrls = extractEventUrlsFromSymplaApiJson(json);
-  const mergedUrls = [...new Set([...keptUrls, ...discoveredUrls])];
+  const mergedUrls = [...new Set([...keptUrls, ...discoveredUrls])].filter((url) => {
+    const id = symplaExternalIdFromUrl(url);
+    return !id || !sink.isListingUrlBlocked?.(id);
+  });
   if (mergedUrls.length > 0) {
     sink.addUrls(mergedUrls);
   }
@@ -211,6 +216,8 @@ export function extractEventUrlsFromSymplaApiJson(json: unknown): string[] {
 export type SymplaApiCaptureSink = {
   /** URLs já aprovadas na curadoria de listagem (só estas devem ir para fila de páginas). */
   addUrls: (urls: string[]) => void;
+  /** IDs bloqueados (rejeição listagem / cache 24h) — filtra URLs cruas do JSON. */
+  isListingUrlBlocked?: (externalId: string) => boolean;
   addEvents?: (events: NormalizedSymplaEvent[]) => void;
   onListingRejected?: (event: NormalizedSymplaEvent, reason: SymplaListingRejectReason) => void;
   onListingQuarantined?: (event: NormalizedSymplaEvent, filterReason: string) => void;

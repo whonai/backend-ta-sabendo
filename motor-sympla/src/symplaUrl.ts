@@ -20,6 +20,15 @@ export function symplaListingUrl(citySlug: string): string {
   return url.toString();
 }
 
+/** Vitrine paginada (`?page=2`…); página 1 = URL canônica sem `page`. */
+export function symplaListingPageUrl(citySlug: string, page: number): string {
+  const base = symplaListingUrl(citySlug);
+  if (!Number.isFinite(page) || page <= 1) return base;
+  const url = new URL(base);
+  url.searchParams.set('page', String(Math.floor(page)));
+  return url.toString();
+}
+
 export function symplaExternalIdFromUrl(url: string): string | null {
   try {
     const parsed = new URL(url, 'https://www.sympla.com.br');

@@ -6,7 +6,7 @@ import {
   sortSymplaEventsByStartDate,
 } from './symplaApiEventParser.js';
 import type { SymplaListingEarlyStop } from './symplaListingEarlyStop.js';
-import { normalizeSymplaEventUrl } from './symplaUrl.js';
+import { normalizeSymplaEventUrl, symplaListingPageUrl } from './symplaUrl.js';
 
 const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
 const BILETO_EVENT_HREF_RE = /https?:\/\/bileto\.sympla\.com\.br\/event\/\d+[^\s"'<>]*/gi;
@@ -216,3 +216,59 @@ export async function listingPageDebugHint(page: Page): Promise<string> {
   const bodySnippet = ((await page.textContent('body')) ?? '').replace(/\s+/g, ' ').trim().slice(0, 220);
   return `title="${title}" snippet="${bodySnippet}"`;
 }
+
+const LISTING_LOAD_MORE_SELECTORS = [
+  'button:has-text("Ver mais")',
+  'button:has-text("Carregar mais")',
+  'button:has-text("Mostrar mais")',
+  'a:has-text("Ver mais")',
+  'a:has-text("Carregar mais")',
+  '[data-testid*="load-more"]',
+  '[data-testid*="show-more"]',
+];
+
+/** Clica em “Ver mais” / “Carregar mais” quando visível; retorna se o DOM ganhou links de evento. */
+export async function clickSymplaListingLoadMore(page: Page): Promise<boolean> {
+  const countEventAnchors = async (): Promise<number> =>
+    (await page.locator('a[href*="/evento/"]').count()) +
+    (await page.locator('a[href*="bileto.sympla.com.br/event/"]').count());
+
+  const before = await countEventAnchors();
+  for (const sel of LISTING_LOAD_MORE_SELECTORS) {
+    const btn = page.locator(sel).first();
+    const visible = await btn.isVisible({ timeout: 600 }).catch(() => false);
+    if (!visible) continue;
+    await btn.scrollIntoViewIfNeeded().catch(() => undefined);
+    await btn.click({ timeout: 8000 }).catch(() => undefined);
+    await sleep(1200);
+    await page.waitForLoadState('networkidle', { timeout: 25_000 }).catch(() => undefined);
+    const after = await countEventAnchors();
+    return after > before;
+  }
+  return false;
+}
+
+/** Várias rodadas de “Ver mais” na mesma página de vitrine. */
+export async function symplaListingLoadMoreRound(page: Page, maxClicks: number): Promise<number> {
+  let clicks = 0;
+  for (let i = 0; i < maxClicks; i += 1) {
+    const grew = await clickSymplaListingLoadMore(page);
+    if (!grew) break;
+    clicks += 1;
+  }
+  return clicks;
+}
+
+export type ResolveSymplaListingMaxPagesOptions = {
+  maxEventPages: number;
+  hardCap?: number;
+};
+
+/** Limite de páginas `?page=N` além da primeira — escala com `maxEventPages`. */
+export function resolveSymplaListingMaxPages(options: ResolveSymplaListingMaxPagesOptions): number {
+  const hardCap = options.hardCap ?? 50;
+  const fromBudget = Math.ceil(options.maxEventPages / 6) + 6;
+  return Math.min(hardCap, Math.max(4, fromBudget));
+}
+
+export { symplaListingPageUrl };
