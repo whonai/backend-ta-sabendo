@@ -34,28 +34,59 @@ function pruneExpired(
   return out;
 }
 
+async function readPrunedRejectCacheEntriesAsync(
+  citySlug: string,
+  outputDir: string,
+  nowMs: number,
+  ttlMs: number
+): Promise<Record<string, SymplaListingRejectCacheEntry>> {
+  const filePath = cacheFilePath(outputDir, citySlug);
+  let raw: string;
+  try {
+    raw = await fs.readFile(filePath, 'utf8');
+  } catch {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as SymplaListingRejectCacheFile;
+    return pruneExpired(parsed.entries ?? {}, nowMs, ttlMs);
+  } catch {
+    return {};
+  }
+}
+
+export type SymplaListingRejectCacheState = {
+  blockedIds: Set<string>;
+  reasonById: Map<string, SymplaListingRejectReason>;
+};
+
+/** Carrega rejeições persistidas (incl. `event_page_extraction_failed`) ainda válidas no TTL. */
+export async function loadSymplaListingRejectCacheState(
+  citySlug: string,
+  outputDir: string,
+  options?: { nowMs?: number; ttlMs?: number }
+): Promise<SymplaListingRejectCacheState> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const ttlMs = options?.ttlMs ?? SYMPLA_LISTING_REJECT_CACHE_MS;
+  const entries = await readPrunedRejectCacheEntriesAsync(citySlug, outputDir, nowMs, ttlMs);
+  const blockedIds = new Set<string>();
+  const reasonById = new Map<string, SymplaListingRejectReason>();
+  for (const [id, entry] of Object.entries(entries)) {
+    if (!symplaListingRejectBlocksEventUrl(entry.reason)) continue;
+    blockedIds.add(id);
+    reasonById.set(id, entry.reason);
+  }
+  return { blockedIds, reasonById };
+}
+
 /** Carrega IDs rejeitados na listagem (fora da janela / cidade) ainda válidos no TTL. */
 export async function loadSymplaListingRejectCache(
   citySlug: string,
   outputDir: string,
   options?: { nowMs?: number; ttlMs?: number }
 ): Promise<Set<string>> {
-  const nowMs = options?.nowMs ?? Date.now();
-  const ttlMs = options?.ttlMs ?? SYMPLA_LISTING_REJECT_CACHE_MS;
-  const filePath = cacheFilePath(outputDir, citySlug);
-  let raw: string;
-  try {
-    raw = await fs.readFile(filePath, 'utf8');
-  } catch {
-    return new Set();
-  }
-  try {
-    const parsed = JSON.parse(raw) as SymplaListingRejectCacheFile;
-    const entries = pruneExpired(parsed.entries ?? {}, nowMs, ttlMs);
-    return new Set(Object.keys(entries));
-  } catch {
-    return new Set();
-  }
+  const state = await loadSymplaListingRejectCacheState(citySlug, outputDir, options);
+  return state.blockedIds;
 }
 
 export async function persistSymplaListingRejectCache(

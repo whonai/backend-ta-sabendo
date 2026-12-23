@@ -10,12 +10,14 @@ import {
 } from './symplaUrl.js';
 import { saveEvents } from './saveEvents.js';
 import {
+  appendUniqueSymplaListingEventUrls,
   collectSymplaListingEventUrls,
   collectSymplaListingEventsFromPage,
   listingPageDebugHint,
   loadSymplaCityListing,
   resolveSymplaListingMaxPages,
   scrollSymplaListingWithEarlyStop,
+  shouldContinueSymplaListingVitrinePagination,
   symplaListingLoadMoreRound,
   symplaListingPageUrl,
 } from './symplaListingPage.js';
@@ -30,7 +32,7 @@ import {
   type SymplaListingRejectReason,
 } from './symplaListingIngest.js';
 import {
-  loadSymplaListingRejectCache,
+  loadSymplaListingRejectCacheState,
   persistSymplaListingRejectCache,
 } from './symplaListingRejectCache.js';
 import { buildSymplaLaunchOptions } from './symplaLaunchContext.js';
@@ -254,10 +256,18 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
   const apiEventsById = new Map<string, NormalizedSymplaEvent>();
   const listingRejectedIds = new Set<string>();
   const listingRejectedReasonById = new Map<string, SymplaListingRejectReason>();
-  const cachedListingRejectIds = await loadSymplaListingRejectCache(citySlug, outputDir);
+  const listingRejectCacheState = await loadSymplaListingRejectCacheState(citySlug, outputDir);
+  const cachedListingRejectIds = listingRejectCacheState.blockedIds;
   for (const id of cachedListingRejectIds) {
     listingRejectedIds.add(id);
   }
+  for (const [id, reason] of listingRejectCacheState.reasonById) {
+    listingRejectedReasonById.set(id, reason);
+  }
+  const accumulatedListingUrls: string[] = [];
+  const accumulatedListingUrlSet = new Set<string>();
+  const freshMongoIds = new Set<string>();
+  const freshMongoLookupDone = new Set<string>();
   const quarantineById: SymplaQuarantineMap = new Map();
   const filterMode = resolveSymplaCollectFilterMode();
   const listingDateWindow = resolveSymplaListingWeekDateWindow();
@@ -342,8 +352,32 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
       return !id || !listingRejectedIds.has(id);
     });
 
-  const mergeListingUniqueUrls = (...lists: string[][]): string[] =>
-    filterListingUrls(mergeUniqueEventUrls(...lists));
+  const listingUrlsForWorkSelection = (): string[] =>
+    filterListingUrls(mergeUniqueEventUrls(accumulatedListingUrls, [...apiCapturedUrls]));
+
+  const mergeListingSnapshot = (domBatch: readonly string[]): number => {
+    const filtered = filterListingUrls(domBatch);
+    return appendUniqueSymplaListingEventUrls(
+      accumulatedListingUrls,
+      accumulatedListingUrlSet,
+      filtered
+    );
+  };
+
+  const refreshFreshMongoForListingIds = async (
+    log: { warning: (m: string) => void },
+    externalIds: readonly string[]
+  ): Promise<void> => {
+    const pending = externalIds.filter(
+      (id) => id && !freshMongoLookupDone.has(id) && !freshMongoIds.has(id)
+    );
+    if (pending.length === 0) return;
+    for (const id of pending) freshMongoLookupDone.add(id);
+    const fresh = await findRecentlyUpdatedSymplaExternalIds(pending, {
+      onWarning: (message) => log.warning(message),
+    });
+    for (const id of fresh) freshMongoIds.add(id);
+  };
 
   const countListingWorkSlots = (urls: readonly string[]): number => {
     const slots = Math.max(0, maxEventPages - collected.length);
@@ -351,7 +385,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     const work = selectSymplaListingWorkItems({
       listingUrlsInOrder: urls,
       maxEventPages: slots,
-      freshMongoIds: new Set(),
+      freshMongoIds,
       listingRejectedIds,
       collectedIds,
       apiEventsById,
@@ -362,13 +396,19 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     return work.urlsToEnqueue.length + work.apiEventsToAccept.length;
   };
 
-  const shouldContinueListingDiscovery = async (page: import('playwright').Page): Promise<boolean> => {
-    if (crawlState.aborted) return false;
-    const slots = Math.max(0, maxEventPages - collected.length);
-    if (slots <= 0) return false;
-    const domSnapshot = await collectSymplaListingEventUrls(page);
-    const unique = mergeListingUniqueUrls(domSnapshot, [...apiCapturedUrls]);
-    return countListingWorkSlots(unique) < slots;
+  const shouldContinueListingDiscovery = (
+    listingPageNum: number
+  ): boolean => {
+    const slotsRemaining = Math.max(0, maxEventPages - collected.length);
+    const workItemsAllocated = countListingWorkSlots(listingUrlsForWorkSelection());
+    return shouldContinueSymplaListingVitrinePagination({
+      aborted: crawlState.aborted,
+      earlyStopTripped: listingEarlyStop.tripped,
+      slotsRemaining,
+      workItemsAllocated,
+      listingPageNum,
+      maxListingPages: listingMaxPages,
+    });
   };
 
   const proxyConfiguration = resolveSymplaProxyConfiguration();
@@ -516,25 +556,46 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         };
 
         await runListingScrollPass();
+        mergeListingSnapshot(await collectSymplaListingEventUrls(page));
 
         let listingPageNum = 1;
         let loadMoreTotal = 0;
-        while (await shouldContinueListingDiscovery(page)) {
-          const loadMoreClicks = await symplaListingLoadMoreRound(page, 6);
-          loadMoreTotal += loadMoreClicks;
+        const snapshotFreshMongo = async (): Promise<void> => {
+          const ids = listingUrlsForWorkSelection()
+            .map((url) => symplaExternalIdFromUrl(url))
+            .filter((id): id is string => Boolean(id));
+          await refreshFreshMongoForListingIds(log, ids);
+        };
+        await snapshotFreshMongo();
+
+        while (shouldContinueListingDiscovery(listingPageNum)) {
+          const loadMoreClicks = await symplaListingLoadMoreRound(page, 4);
           if (loadMoreClicks > 0) {
-            log.info(`[Sympla listagem] +${loadMoreClicks} “Ver mais” (página ${listingPageNum})`);
+            loadMoreTotal += loadMoreClicks;
+            log.info(`[Sympla listagem] +${loadMoreClicks} “Ver mais” (vitrine ${listingPageNum})`);
             await runListingScrollPass();
-            continue;
+            const added = mergeListingSnapshot(await collectSymplaListingEventUrls(page));
+            if (added > 0) {
+              await snapshotFreshMongo();
+              continue;
+            }
           }
-          if (listingPageNum >= listingMaxPages) break;
-          listingPageNum += 1;
-          const nextListingUrl = symplaListingPageUrl(citySlug, listingPageNum);
-          log.info(`[Sympla listagem] vitrine página ${listingPageNum} → ${nextListingUrl}`);
+          if (!shouldContinueListingDiscovery(listingPageNum)) break;
+          const nextPage = listingPageNum + 1;
+          const nextListingUrl = symplaListingPageUrl(citySlug, nextPage);
+          log.info(`[Sympla listagem] vitrine página ${nextPage} → ${nextListingUrl}`);
           await jitterSleep(SYMPLA_LISTING_PAGE_DELAY_MS);
           await loadSymplaCityListing(page, nextListingUrl);
           await captureSymplaEmbeddedListingJson(page, buildListingApiSink(log));
+          const beforeAccumulated = accumulatedListingUrls.length;
           await runListingScrollPass();
+          const addedOnPage = mergeListingSnapshot(await collectSymplaListingEventUrls(page));
+          listingPageNum = nextPage;
+          await snapshotFreshMongo();
+          if (addedOnPage === 0 && accumulatedListingUrls.length === beforeAccumulated) {
+            log.info(`[Sympla listagem] vitrine ${listingPageNum} sem URLs novas — fim da paginação.`);
+            break;
+          }
         }
 
         if (listingEarlyStop.tripped) {
@@ -548,9 +609,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         }
 
-        const domUrls = await collectSymplaListingEventUrls(page);
-
-        let uniqueUrls = mergeListingUniqueUrls(domUrls, [...apiCapturedUrls]);
+        const domUrls = [...accumulatedListingUrls];
+        let uniqueUrls = listingUrlsForWorkSelection();
 
         if (!listingEarlyStop.tripped && uniqueUrls.length === 0 && maxEventPages > 5) {
           log.warning(
@@ -580,12 +640,12 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
             earlyStop: listingEarlyStop,
             onListingEvents: (batch) => ingestListingBatch(batch, log),
           });
-          const domRetry = await collectSymplaListingEventUrls(page);
+          mergeListingSnapshot(await collectSymplaListingEventUrls(page));
           ingestListingBatch(
             await collectSymplaListingEventsFromPage(page, citySlug, runStartedAt),
             log
           );
-          uniqueUrls = mergeListingUniqueUrls(domRetry, [...apiCapturedUrls]);
+          uniqueUrls = listingUrlsForWorkSelection();
         }
 
         const vitrineUrlsAll = mergeUniqueEventUrls(domUrls, [...apiCapturedUrls]);
@@ -603,9 +663,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           ),
         ];
 
-        const freshMongoIds = await findRecentlyUpdatedSymplaExternalIds(listingExternalIds, {
-          onWarning: (message) => log.warning(message),
-        });
+        await refreshFreshMongoForListingIds(log, listingExternalIds);
 
         if (freshMongoIds.size > 0) {
           log.info(

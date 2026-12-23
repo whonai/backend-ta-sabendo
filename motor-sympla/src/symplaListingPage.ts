@@ -227,13 +227,9 @@ const LISTING_LOAD_MORE_SELECTORS = [
   '[data-testid*="show-more"]',
 ];
 
-/** Clica em “Ver mais” / “Carregar mais” quando visível; retorna se o DOM ganhou links de evento. */
+/** Clica em “Ver mais” / “Carregar mais” quando visível; retorna se surgiu URL de evento inédita. */
 export async function clickSymplaListingLoadMore(page: Page): Promise<boolean> {
-  const countEventAnchors = async (): Promise<number> =>
-    (await page.locator('a[href*="/evento/"]').count()) +
-    (await page.locator('a[href*="bileto.sympla.com.br/event/"]').count());
-
-  const before = await countEventAnchors();
+  const urlsBefore = new Set(await collectSymplaListingEventUrls(page));
   for (const sel of LISTING_LOAD_MORE_SELECTORS) {
     const btn = page.locator(sel).first();
     const visible = await btn.isVisible({ timeout: 600 }).catch(() => false);
@@ -242,8 +238,8 @@ export async function clickSymplaListingLoadMore(page: Page): Promise<boolean> {
     await btn.click({ timeout: 8000 }).catch(() => undefined);
     await sleep(1200);
     await page.waitForLoadState('networkidle', { timeout: 25_000 }).catch(() => undefined);
-    const after = await countEventAnchors();
-    return after > before;
+    const urlsAfter = await collectSymplaListingEventUrls(page);
+    return urlsAfter.some((url) => !urlsBefore.has(url));
   }
   return false;
 }
@@ -264,11 +260,54 @@ export type ResolveSymplaListingMaxPagesOptions = {
   hardCap?: number;
 };
 
-/** Limite de páginas `?page=N` além da primeira — escala com `maxEventPages`. */
+/** Teto seguro de vitrines `?page=N` (≈26 cards/página no Sympla). */
+export const SYMPLA_LISTING_VITRINE_PAGE_SAFE_CAP = 6;
+
+/** Limite de páginas `?page=N` — escala com `maxEventPages`, com teto seguro padrão. */
 export function resolveSymplaListingMaxPages(options: ResolveSymplaListingMaxPagesOptions): number {
-  const hardCap = options.hardCap ?? 50;
-  const fromBudget = Math.ceil(options.maxEventPages / 6) + 6;
-  return Math.min(hardCap, Math.max(4, fromBudget));
+  const hardCap = options.hardCap ?? SYMPLA_LISTING_VITRINE_PAGE_SAFE_CAP;
+  const fromBudget = Math.ceil(options.maxEventPages / 6) + 1;
+  return Math.min(hardCap, Math.max(2, fromBudget));
+}
+
+/** Acumula URLs de evento na ordem de descoberta (deduplicadas). */
+export function appendUniqueSymplaListingEventUrls(
+  ordered: string[],
+  seen: Set<string>,
+  batch: readonly string[]
+): number {
+  let added = 0;
+  for (const raw of batch) {
+    const normalized = normalizeSymplaEventUrl(raw);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    ordered.push(normalized);
+    added += 1;
+  }
+  return added;
+}
+
+export type SymplaListingVitrinePaginationInput = {
+  aborted: boolean;
+  earlyStopTripped: boolean;
+  slotsRemaining: number;
+  workItemsAllocated: number;
+  listingPageNum: number;
+  maxListingPages: number;
+};
+
+/**
+ * Continua vitrine (`?page=2`…) enquanto faltar trabalho inédito (páginas individuais / API completa)
+ * e ainda há páginas permitidas.
+ */
+export function shouldContinueSymplaListingVitrinePagination(
+  input: SymplaListingVitrinePaginationInput
+): boolean {
+  if (input.aborted || input.earlyStopTripped) return false;
+  if (input.slotsRemaining <= 0) return false;
+  if (input.workItemsAllocated >= input.slotsRemaining) return false;
+  if (input.listingPageNum >= input.maxListingPages) return false;
+  return true;
 }
 
 export { symplaListingPageUrl };
