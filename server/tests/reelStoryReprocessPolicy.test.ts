@@ -45,4 +45,13 @@ describe('reelStoryNeedsGeminiReprocess', () => {
       )
     ).toBe(true);
   });
+
+  it('force reprocessa mesmo com linkedEventId', () => {
+    expect(
+      reelStoryNeedsGeminiReprocess(
+        { processingStatus: 'PROCESSED', linkedEventId: 'ev-1', ocrText: 'ok' },
+        { force: true }
+      )
+    ).toBe(true);
+  });
 });

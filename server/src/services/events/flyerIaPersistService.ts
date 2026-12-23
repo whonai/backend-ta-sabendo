@@ -13,6 +13,7 @@ import {
   type FlyerIaPublishInput,
 } from './flyerIaEventsCollectionDoc';
 import { FlyerAlreadyRegisteredError } from '../../utils/flyerAlreadyRegistered';
+import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 import {
   dedupeFlyerPersistBodiesInBatch,
   findFlyerRegistrationMatch,
@@ -280,7 +281,22 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
     );
     await upsertEventWithEnrichment(normalizedIncoming, {
       unset: flyerIaMongoUpsert(normalizedIncoming).$unset,
+      bindToId: true,
+      authoritative: true,
     });
+    invalidatePublicEventsListCache();
+    if (collectIgnoreCacheFromEnv(process.env, ['INSTAGRAM_RADAR_IGNORE_CACHE'])) {
+      const saved = await EventModel.findOne({ id: match.existingEventId }).lean();
+      return {
+        row: (saved || normalizedIncoming) as Record<string, unknown>,
+        httpStatus: 200,
+        reusedPendingDuplicate: true,
+        persistMessage: 'Evento publicado atualizado (INSTAGRAM_RADAR_IGNORE_CACHE).',
+        autoPublished: false,
+        pendingReason: undefined,
+        mergeKind: match.matchKind,
+      };
+    }
     throw new FlyerAlreadyRegisteredError(existingStatus, match.existingEventId);
   }
 

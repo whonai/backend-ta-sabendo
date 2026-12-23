@@ -27,10 +27,13 @@ import {
   sleepShotgunRateLimit,
 } from './shotgunHttp';
 import type { ShotgunListingCard, ShotgunNormalizedEvent } from './types';
+import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 
 export type ShotgunCollectOptions = {
   dryRun?: boolean;
   mongoUri?: string;
+  env?: NodeJS.ProcessEnv;
+  ignoreDetailCache?: boolean;
 };
 
 export type ShotgunCollectResult = {
@@ -129,19 +132,27 @@ export async function collectShotgunEventsForCity(
   let detailSkippedComplete = 0;
   const touchedCompleteExternalIds: string[] = [];
 
-  const detailCache = options.dryRun
-    ? new Map()
-    : await findShotgunMongoDetailCacheForListing(cards, {
-        mongoUri: options.mongoUri,
-        onWarning: (message) => console.warn(message),
-      });
+  const env = options.env ?? process.env;
+  const ignoreDetailCache =
+    options.ignoreDetailCache === true ||
+    collectIgnoreCacheFromEnv(env, ['SHOTGUN_IGNORE_CACHE']);
+
+  const detailCache =
+    options.dryRun || ignoreDetailCache
+      ? new Map()
+      : await findShotgunMongoDetailCacheForListing(cards, {
+          mongoUri: options.mongoUri,
+          onWarning: (message) => console.warn(message),
+        });
 
   for (const card of cards) {
-    const cacheHit = resolveShotgunListingDetailCacheHit(card, detailCache);
-    if (cacheHit?.complete) {
-      detailSkippedComplete += 1;
-      touchedCompleteExternalIds.push(cacheHit.externalId);
-      continue;
+    if (!ignoreDetailCache) {
+      const cacheHit = resolveShotgunListingDetailCacheHit(card, detailCache);
+      if (cacheHit?.complete) {
+        detailSkippedComplete += 1;
+        touchedCompleteExternalIds.push(cacheHit.externalId);
+        continue;
+      }
     }
 
     try {
@@ -234,6 +245,14 @@ export async function collectShotgunEvents(
   citySlugs: string[],
   options: ShotgunCollectOptions = {}
 ): Promise<ShotgunCollectResult> {
+  const env = options.env ?? process.env;
+  const ignoreDetailCache =
+    options.ignoreDetailCache === true ||
+    collectIgnoreCacheFromEnv(env, ['SHOTGUN_IGNORE_CACHE']);
+  if (ignoreDetailCache) {
+    console.log('[collect:shotgun] SHOTGUN_IGNORE_CACHE ativo — reprocessando detalhes (sem pular cache completo).');
+  }
+
   const allEvents: ShotgunNormalizedEvent[] = [];
   let listed = 0;
   let detailErrors = 0;
@@ -244,7 +263,10 @@ export async function collectShotgunEvents(
   try {
     for (const citySlug of citySlugs) {
       try {
-        const result = await collectShotgunEventsForCity(citySlug, options);
+        const result = await collectShotgunEventsForCity(citySlug, {
+          ...options,
+          ignoreDetailCache,
+        });
         listed += result.listed;
         detailErrors += result.detailErrors;
         detailSkippedComplete += result.detailSkippedComplete;

@@ -13,6 +13,7 @@ import {
   instagramRadarReelsLimit,
   onlyPostsNewerThanFromLookbackDays,
 } from '../../instagram/apifyInstagramScraperInput';
+import { instagramRadarIgnoreCache } from './instagramRadarIgnoreCache';
 
 export type InstagramRadarProfileRunResult = {
   handle: string;
@@ -118,6 +119,12 @@ export async function resolveInstagramRadarHandlesForCollect(): Promise<{
 }
 
 export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBatchSummary> {
+  if (instagramRadarIgnoreCache()) {
+    // eslint-disable-next-line no-console
+    console.log(
+      '[Instagram][Radar] INSTAGRAM_RADAR_IGNORE_CACHE=true — duplicatas de mídia/evento serão reprocessadas (upsert).'
+    );
+  }
   const resolved = await resolveInstagramRadarHandlesForCollect();
   const { handles, profiles, fromEnvOverride, skippedForUrlsOnly } = resolved;
   if (skippedForUrlsOnly) {

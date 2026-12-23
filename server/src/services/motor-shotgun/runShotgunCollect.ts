@@ -43,7 +43,7 @@ export async function runShotgunCollectBatch(
   const dryRun = env.SHOTGUN_DRY_RUN?.trim() === '1';
 
   try {
-    const collected = await collectShotgunEvents(cities, { dryRun });
+    const collected = await collectShotgunEvents(cities, { dryRun, env });
     listed = collected.listed;
     fetched = collected.events.length;
     errors = collected.detailErrors;

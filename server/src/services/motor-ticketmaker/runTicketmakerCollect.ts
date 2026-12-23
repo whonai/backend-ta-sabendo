@@ -20,6 +20,7 @@ import {
   emptyTicketmakerDiscardCounts,
   type TicketmakerCollectDiscardCounts,
 } from './ticketmakerCollectDiscard';
+import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 
 export type TicketmakerJobStatus = 'ok' | 'partial' | 'degraded';
 
@@ -76,7 +77,8 @@ function resolveRunOptions(env: NodeJS.ProcessEnv, overrides?: RunTicketmakerCol
       overrides?.maxDurationMs ??
       parsePositiveInt(env.TICKETMAKER_MAX_DURATION_MS ?? env.MAX_DURATION_MS, 240_000),
     forceRefresh:
-      overrides?.forceRefresh === true || env.FORCE_REFRESH?.trim().toLowerCase() === 'true',
+      overrides?.forceRefresh === true ||
+      collectIgnoreCacheFromEnv(env, ['TICKETMAKER_IGNORE_CACHE', 'FORCE_REFRESH']),
   };
 }
 
@@ -109,6 +111,12 @@ export async function runTicketmakerCollectBatch(
   };
 
   try {
+    if (options.forceRefresh) {
+      console.log(
+        '[collect:ticketmaker] ignore_cache ativo — reprocessando detalhes (sem pular contentHash).'
+      );
+    }
+
     let stubs: Awaited<ReturnType<typeof discoverTicketmakerListings>>['stubs'] = [];
     try {
       const discovery = await discoverTicketmakerListings({ maxPages: options.maxPages });

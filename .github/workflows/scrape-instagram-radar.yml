@@ -14,6 +14,11 @@ on:
         description: 'URLs Instagram post/reel/carrossel (linha ou vírgula) — se preenchido, só essas URLs (ignora handles e fila)'
         required: false
         default: ''
+      ignore_cache:
+        description: 'Reprocessar mídia/eventos já conhecidos (INSTAGRAM_RADAR_IGNORE_CACHE=true)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-instagram-radar-${{ github.event.schedule || github.run_id }}
@@ -43,6 +48,7 @@ jobs:
       RADAR_AUTO_REJECT_LOW_CONFIDENCE: 'true'
       INSTAGRAM_TEST_HANDLES: ${{ github.event.inputs.test_handles }}
       INSTAGRAM_RADAR_OVERRIDE_URLS: ${{ github.event.inputs.instagram_urls }}
+      INSTAGRAM_RADAR_IGNORE_CACHE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ignore_cache == 'true' && 'true' || '' }}
 
     steps:
       - name: Checkout

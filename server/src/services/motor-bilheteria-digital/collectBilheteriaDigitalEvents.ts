@@ -16,10 +16,13 @@ import {
   resolveBilheteriaDigitalListingDetailCacheHit,
 } from './bilheteriaDigitalMongoDetailCache';
 import type { BilheteriaDigitalListingCard, BilheteriaDigitalNormalizedEvent } from './types';
+import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 
 export type BilheteriaDigitalCollectOptions = {
   dryRun?: boolean;
   mongoUri?: string;
+  env?: NodeJS.ProcessEnv;
+  ignoreDetailCache?: boolean;
 };
 
 export type BilheteriaDigitalCollectResult = {
@@ -48,19 +51,27 @@ export async function collectBilheteriaDigitalEventsForUf(
   const touchedCompleteExternalIds: string[] = [];
   const now = new Date();
 
-  const detailCache = options.dryRun
-    ? new Map()
-    : await findBilheteriaDigitalMongoDetailCacheForListing(cards, {
-        mongoUri: options.mongoUri,
-        onWarning: (message) => console.warn(message),
-      });
+  const env = options.env ?? process.env;
+  const ignoreDetailCache =
+    options.ignoreDetailCache === true ||
+    collectIgnoreCacheFromEnv(env, ['BILHETERIA_DIGITAL_IGNORE_CACHE']);
+
+  const detailCache =
+    options.dryRun || ignoreDetailCache
+      ? new Map()
+      : await findBilheteriaDigitalMongoDetailCacheForListing(cards, {
+          mongoUri: options.mongoUri,
+          onWarning: (message) => console.warn(message),
+        });
 
   for (const card of cards) {
-    const cacheHit = resolveBilheteriaDigitalListingDetailCacheHit(card, detailCache);
-    if (cacheHit?.complete) {
-      detailSkippedComplete += 1;
-      touchedCompleteExternalIds.push(cacheHit.externalId);
-      continue;
+    if (!ignoreDetailCache) {
+      const cacheHit = resolveBilheteriaDigitalListingDetailCacheHit(card, detailCache);
+      if (cacheHit?.complete) {
+        detailSkippedComplete += 1;
+        touchedCompleteExternalIds.push(cacheHit.externalId);
+        continue;
+      }
     }
 
     try {
@@ -136,6 +147,16 @@ export async function collectBilheteriaDigitalEvents(
   ufs: BilheteriaDigitalUf[] | string[],
   options: BilheteriaDigitalCollectOptions = {}
 ): Promise<BilheteriaDigitalCollectResult> {
+  const env = options.env ?? process.env;
+  const ignoreDetailCache =
+    options.ignoreDetailCache === true ||
+    collectIgnoreCacheFromEnv(env, ['BILHETERIA_DIGITAL_IGNORE_CACHE']);
+  if (ignoreDetailCache) {
+    console.log(
+      '[collect:bilheteria_digital] BILHETERIA_DIGITAL_IGNORE_CACHE ativo — reprocessando detalhes (sem pular cache completo).'
+    );
+  }
+
   const allEvents: BilheteriaDigitalNormalizedEvent[] = [];
   let listed = 0;
   let detailErrors = 0;
@@ -144,7 +165,10 @@ export async function collectBilheteriaDigitalEvents(
 
   for (const uf of ufs) {
     try {
-      const result = await collectBilheteriaDigitalEventsForUf(uf, options);
+      const result = await collectBilheteriaDigitalEventsForUf(uf, {
+        ...options,
+        ignoreDetailCache,
+      });
       listed += result.listed;
       detailErrors += result.detailErrors;
       detailSkippedComplete += result.detailSkippedComplete;

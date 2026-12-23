@@ -6,6 +6,12 @@ on:
     - cron: '0 15 * * 3,5'
     - cron: '0 22 * * 3,5'
   workflow_dispatch:
+    inputs:
+      ignore_cache:
+        description: 'Reservado (Pida não usa cache de skip hoje); sem efeito na coleta'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-pida-${{ github.event.schedule || github.run_id }}

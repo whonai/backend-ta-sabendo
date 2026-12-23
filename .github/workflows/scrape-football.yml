@@ -6,6 +6,12 @@ on:
     - cron: '0 15 * * 2,5'
     - cron: '0 22 * * 2,5'
   workflow_dispatch:
+    inputs:
+      ignore_cache:
+        description: 'Reservado (futebol não usa cache de skip hoje); sem efeito na coleta'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-football-${{ github.event.schedule || github.run_id }}

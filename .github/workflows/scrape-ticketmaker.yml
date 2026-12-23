@@ -6,6 +6,12 @@ on:
     - cron: '30 14 * * 0,2,4'
     - cron: '30 21 * * 0,2,4'
   workflow_dispatch:
+    inputs:
+      ignore_cache:
+        description: 'Reprocessar eventos mesmo com contentHash inalterado (TICKETMAKER_IGNORE_CACHE=true)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-ticketmaker-${{ github.event.schedule || github.run_id }}
@@ -23,6 +29,7 @@ jobs:
       TICKETMAKER_MAX_DURATION_MS: 780000
       TICKETMAKER_CONCURRENCY: 5
       TICKETMAKER_PROXY_URL: ${{ secrets.TICKETMAKER_PROXY_URL }}
+      TICKETMAKER_IGNORE_CACHE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ignore_cache == 'true' && 'true' || '' }}
 
     steps:
       - name: Checkout

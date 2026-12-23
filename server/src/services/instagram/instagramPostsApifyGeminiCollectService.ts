@@ -28,6 +28,7 @@ import {
   findExistingInstagramEventIdsByMediaIds,
 } from './eventDuplicateDetection';
 import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
+import { instagramRadarIgnoreCache } from './instagramRadarIgnoreCache';
 
 export type RunInstagramPostsApifyGeminiCollectOptions = {
   username: string;
@@ -74,6 +75,13 @@ export class InstagramPostsApifyGeminiCollectService {
     summary.profilesActive = 1;
     summary.targetUsername = username;
     summary.apifyGemini = emptyApifyGeminiCollectMeta(username);
+    const forceReprocess = instagramRadarIgnoreCache();
+    if (forceReprocess) {
+      // eslint-disable-next-line no-console
+      console.log(
+        '[Instagram][Posts] INSTAGRAM_RADAR_IGNORE_CACHE ativo — reprocessando mídia e upsert em eventos existentes.'
+      );
+    }
 
     const apifyLimit = options.apifyResultsLimit ?? options.maxPostsPerRun ?? 5;
     const maxProcess = options.maxPostsPerRun ?? apifyLimit;
@@ -133,7 +141,7 @@ export class InstagramPostsApifyGeminiCollectService {
       const existing = await this.storiesService.findByMediaId(item.mediaId);
       if (existing) {
         const row = existing as Record<string, unknown>;
-        if (reelStoryNeedsGeminiReprocess(row)) {
+        if (reelStoryNeedsGeminiReprocess(row, { force: forceReprocess })) {
           if (
             String(row.processingStatus ?? '') === 'PROCESSED' &&
             !String(row.linkedEventId ?? '').trim()
@@ -172,7 +180,7 @@ export class InstagramPostsApifyGeminiCollectService {
               existingInstagramEventIdForMediaId(item.mediaId, existingEventByMediaId)
             )
             .find(Boolean);
-          if (skipId) {
+          if (!forceReprocess && skipId) {
             summary.storiesSkippedDuplicate += batch.length;
             summary.apifyGemini!.postsSkippedAlreadyKnown += batch.length;
             const label = batch.map((b) => b.item.mediaId).join(',');

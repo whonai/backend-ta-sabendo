@@ -10,6 +10,11 @@ on:
         description: 'UFs separadas por vírgula (ex. BA, SP) — vazio usa vars.BILHETERIA_DIGITAL_UFS ou todas as 27 UFs'
         required: false
         default: ''
+      ignore_cache:
+        description: 'Reprocessar eventos com documento completo no Mongo (BILHETERIA_DIGITAL_IGNORE_CACHE=true)'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-bilheteria-digital-${{ github.event.schedule || github.run_id }}
@@ -24,6 +29,7 @@ jobs:
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       GITHUB_EVENT_NAME: ${{ github.event_name }}
       GITHUB_RUN_ID: ${{ github.run_id }}
+      BILHETERIA_DIGITAL_IGNORE_CACHE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ignore_cache == 'true' && 'true' || '' }}
 
     steps:
       - name: Checkout

@@ -28,6 +28,7 @@ import {
   findExistingInstagramEventIdsByMediaIds,
 } from './eventDuplicateDetection';
 import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
+import { instagramRadarIgnoreCache } from './instagramRadarIgnoreCache';
 
 export type RunInstagramReelsApifyGeminiCollectOptions = {
   username?: string;
@@ -92,6 +93,13 @@ export class InstagramReelsApifyGeminiCollectService {
 
     const summary = emptyCollectionSummary();
     summary.profilesActive = 1;
+    const forceReprocess = instagramRadarIgnoreCache();
+    if (forceReprocess) {
+      // eslint-disable-next-line no-console
+      console.log(
+        '[Instagram][Reels] INSTAGRAM_RADAR_IGNORE_CACHE ativo — reprocessando mídia e upsert em eventos existentes.'
+      );
+    }
 
     const apifyLimit = options.apifyResultsLimit ?? options.maxReelsPerRun ?? 5;
     const maxProcess = collectFromReelUrl ? 1 : (options.maxReelsPerRun ?? apifyLimit);
@@ -174,7 +182,7 @@ export class InstagramReelsApifyGeminiCollectService {
       const existing = await this.storiesService.findByMediaId(reel.mediaId);
       if (existing) {
         const row = existing as Record<string, unknown>;
-        if (reelStoryNeedsGeminiReprocess(row)) {
+        if (reelStoryNeedsGeminiReprocess(row, { force: forceReprocess })) {
           newReels.push(reel);
           summary.reelsGemini!.reelsReprocessed += 1;
         } else {
@@ -207,7 +215,7 @@ export class InstagramReelsApifyGeminiCollectService {
             reel.mediaId,
             existingEventByMediaId
           );
-          if (linkedEventId) {
+          if (!forceReprocess && linkedEventId) {
             summary.storiesSkippedDuplicate += 1;
             summary.reelsGemini!.reelsSkippedAlreadyKnown += 1;
             // eslint-disable-next-line no-console

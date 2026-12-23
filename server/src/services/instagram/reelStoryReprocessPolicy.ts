@@ -8,12 +8,12 @@ export function reelStoryNeedsGeminiReprocess(
   row: Record<string, unknown>,
   options?: ReelStoryReprocessOptions
 ): boolean {
-  if (String(row.linkedEventId ?? '').trim()) {
-    return false;
-  }
-
   if (options?.force) {
     return true;
+  }
+
+  if (String(row.linkedEventId ?? '').trim()) {
+    return false;
   }
 
   const status = String(row.processingStatus ?? '');

@@ -16,11 +16,14 @@ import {
 } from './parseIngresseSearchResponse';
 import { resolveIngresseCollectScopes } from './resolveIngresseCollectScopes';
 import type { IngresseListingCard, IngresseNormalizedEvent, IngresseSearchScope } from './types';
+import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 
 export type IngresseCollectOptions = {
   dryRun?: boolean;
   mongoUri?: string;
   env?: NodeJS.ProcessEnv;
+  /** Quando true, não pula eventos com documento completo no Mongo (re-fetch e upsert). */
+  ignoreDetailCache?: boolean;
 };
 
 export type IngresseCollectResult = {
@@ -62,7 +65,8 @@ async function collectIngresseEventsForScope(
   window: { fromYmd: string; toYmd: string },
   seenExternalIds: Set<string>,
   detailCache: Map<string, IngresseMongoDetailCacheHit>,
-  aggregate: IngresseCollectResult
+  aggregate: IngresseCollectResult,
+  ignoreDetailCache: boolean
 ): Promise<void> {
   let offset = 0;
   let total = Number.POSITIVE_INFINITY;
@@ -91,7 +95,7 @@ async function collectIngresseEventsForScope(
 
     aggregate.listed += pageCards.length;
 
-    if (!options.dryRun && pageCards.length > 0) {
+    if (!options.dryRun && !ignoreDetailCache && pageCards.length > 0) {
       const batchCache = await findIngresseMongoDetailCacheForListing(pageCards, {
         mongoUri: options.mongoUri,
         onWarning: (message) => console.warn(message),
@@ -103,12 +107,14 @@ async function collectIngresseEventsForScope(
 
     const scopeCards: IngresseListingCard[] = [];
     for (const card of pageCards) {
-      const cacheHit = resolveIngresseListingDetailCacheHit(card, detailCache);
-      if (cacheHit?.complete) {
-        aggregate.detailSkippedComplete += 1;
-        aggregate.touchedCompleteExternalIds.push(cacheHit.externalId);
-        seenExternalIds.add(card.externalId);
-        continue;
+      if (!ignoreDetailCache) {
+        const cacheHit = resolveIngresseListingDetailCacheHit(card, detailCache);
+        if (cacheHit?.complete) {
+          aggregate.detailSkippedComplete += 1;
+          aggregate.touchedCompleteExternalIds.push(cacheHit.externalId);
+          seenExternalIds.add(card.externalId);
+          continue;
+        }
       }
       scopeCards.push(card);
     }
@@ -149,9 +155,16 @@ export async function collectIngresseEvents(
   options: IngresseCollectOptions = {}
 ): Promise<IngresseCollectResult> {
   const env = options.env ?? process.env;
+  const ignoreDetailCache =
+    options.ignoreDetailCache === true ||
+    collectIgnoreCacheFromEnv(env, ['INGRESSE_IGNORE_CACHE']);
   const scopes = resolveIngresseCollectScopes(env);
   const window = ingestCollectWindow();
   const seenExternalIds = new Set<string>();
+
+  if (ignoreDetailCache) {
+    console.log('[collect:ingresse] INGRESSE_IGNORE_CACHE ativo — reprocessando detalhes (sem pular cache completo).');
+  }
 
   const aggregate: IngresseCollectResult = {
     events: [],
@@ -172,7 +185,8 @@ export async function collectIngresseEvents(
         window,
         seenExternalIds,
         detailCache,
-        aggregate
+        aggregate,
+        ignoreDetailCache
       );
       console.log(
         `[collect:ingresse] escopo=${scope.label} acumulado=${aggregate.events.length} skipDetalheCompleto=${aggregate.detailSkippedComplete}`

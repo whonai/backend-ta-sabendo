@@ -44,7 +44,7 @@ export async function runBilheteriaDigitalCollectBatch(
   const dryRun = env.BILHETERIA_DIGITAL_DRY_RUN?.trim() === '1';
 
   try {
-    const collected = await collectBilheteriaDigitalEvents(ufs, { dryRun });
+    const collected = await collectBilheteriaDigitalEvents(ufs, { dryRun, env });
     listed = collected.listed;
     fetched = collected.events.length;
     errors = collected.detailErrors;

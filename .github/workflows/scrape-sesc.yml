@@ -11,6 +11,11 @@ on:
         description: 'UF (ex. BA, SP, RJ, MG, PE, CE — vazio = todos os adaptadores ativos)'
         required: false
         default: ''
+      ignore_cache:
+        description: 'Reservado (Sesc não usa cache de skip hoje); sem efeito na coleta'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: scrape-sesc-${{ github.event.schedule || github.run_id }}
