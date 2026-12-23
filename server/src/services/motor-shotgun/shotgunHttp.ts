@@ -5,8 +5,22 @@ export const SHOTGUN_HTTP_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 export const SHOTGUN_HTTP_TIMEOUT_MS = 25_000;
-export const SHOTGUN_REQUEST_DELAY_MIN_MS = 1_500;
-export const SHOTGUN_REQUEST_DELAY_MAX_MS = 3_000;
+export const SHOTGUN_REQUEST_DELAY_MIN_MS_DEFAULT = 1_500;
+export const SHOTGUN_REQUEST_DELAY_MAX_MS_DEFAULT = 3_000;
+
+function readShotgunDelayMs(envValue: string | undefined, fallback: number): number {
+  const parsed = Number(envValue?.trim());
+  if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  return fallback;
+}
+
+export function shotgunRequestDelayMinMs(env: NodeJS.ProcessEnv = process.env): number {
+  return readShotgunDelayMs(env.SHOTGUN_REQUEST_DELAY_MIN_MS, SHOTGUN_REQUEST_DELAY_MIN_MS_DEFAULT);
+}
+
+export function shotgunRequestDelayMaxMs(env: NodeJS.ProcessEnv = process.env): number {
+  return readShotgunDelayMs(env.SHOTGUN_REQUEST_DELAY_MAX_MS, SHOTGUN_REQUEST_DELAY_MAX_MS_DEFAULT);
+}
 
 const SHOTGUN_CONNECT_OPTIONS = { timeout: 25_000, family: 4 as const };
 
@@ -144,13 +158,12 @@ export function sleepMs(ms: number): Promise<void> {
   });
 }
 
-export function randomShotgunDelayMs(): number {
-  return (
-    SHOTGUN_REQUEST_DELAY_MIN_MS +
-    Math.floor(Math.random() * (SHOTGUN_REQUEST_DELAY_MAX_MS - SHOTGUN_REQUEST_DELAY_MIN_MS + 1))
-  );
+export function randomShotgunDelayMs(env: NodeJS.ProcessEnv = process.env): number {
+  const minMs = shotgunRequestDelayMinMs(env);
+  const maxMs = Math.max(minMs, shotgunRequestDelayMaxMs(env));
+  return minMs + Math.floor(Math.random() * (maxMs - minMs + 1));
 }
 
-export async function sleepShotgunRateLimit(): Promise<void> {
-  await sleepMs(randomShotgunDelayMs());
+export async function sleepShotgunRateLimit(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  await sleepMs(randomShotgunDelayMs(env));
 }

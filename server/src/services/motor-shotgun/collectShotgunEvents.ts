@@ -9,6 +9,11 @@ import {
 } from './parseShotgunCityListing';
 import { parseShotgunEventDetailPage } from './parseShotgunEventDetailPage';
 import {
+  closeShotgunBrowser,
+  shotgunBrowserFetchCityListing,
+  shotgunBrowserFetchText,
+} from './shotgunBrowser';
+import {
   findShotgunMongoDetailCacheForListing,
   resolveShotgunListingDetailCacheHit,
 } from './shotgunMongoDetailCache';
@@ -36,6 +41,29 @@ export type ShotgunCollectResult = {
   challengeErrors: number;
 };
 
+async function shotgunFetchTextWithBrowserFallback(
+  url: string,
+  mode: 'listing' | 'detail'
+): Promise<string> {
+  try {
+    return await shotgunFetchText(url);
+  } catch (err: unknown) {
+    if (!(err instanceof ShotgunHttpChallengeError)) throw err;
+    console.warn(`[collect:shotgun] HTTP bloqueado — Playwright detalhe/listagem: ${url}`);
+    return shotgunBrowserFetchText(url, mode);
+  }
+}
+
+async function fetchCityListingCardsWithBrowser(citySlug: string): Promise<ShotgunListingCard[]> {
+  console.warn(`[collect:shotgun] listagem cidade=${citySlug} — fallback Playwright`);
+  const { apiPayload, html } = await shotgunBrowserFetchCityListing(citySlug);
+  if (apiPayload != null) {
+    const fromApi = parseShotgunCityListingFromPayload(apiPayload, citySlug);
+    if (fromApi.length > 0) return fromApi;
+  }
+  return parseShotgunCityListingFromHtml(html, citySlug);
+}
+
 async function fetchCityListingCards(citySlug: string): Promise<ShotgunListingCard[]> {
   const apiUrl = shotgunCityEventsApiUrl(citySlug);
   try {
@@ -52,10 +80,22 @@ async function fetchCityListingCards(citySlug: string): Promise<ShotgunListingCa
     }
   }
 
-  await sleepShotgunRateLimit();
   const pageUrl = shotgunCityListingPageUrl(citySlug);
-  const html = await shotgunFetchText(pageUrl);
-  return parseShotgunCityListingFromHtml(html, citySlug);
+  try {
+    await sleepShotgunRateLimit();
+    const html = await shotgunFetchText(pageUrl);
+    const fromHtml = parseShotgunCityListingFromHtml(html, citySlug);
+    if (fromHtml.length > 0) return fromHtml;
+  } catch (err: unknown) {
+    if (err instanceof ShotgunHttpChallengeError) {
+      await sleepShotgunRateLimit();
+      return fetchCityListingCardsWithBrowser(citySlug);
+    }
+    throw err;
+  }
+
+  await sleepShotgunRateLimit();
+  return fetchCityListingCardsWithBrowser(citySlug);
 }
 
 export async function collectShotgunEventsForCity(
@@ -105,7 +145,7 @@ export async function collectShotgunEventsForCity(
 
     try {
       await sleepShotgunRateLimit();
-      const detailHtml = await shotgunFetchText(card.sourceUrl);
+      const detailHtml = await shotgunFetchTextWithBrowserFallback(card.sourceUrl, 'detail');
       const detail = parseShotgunEventDetailPage(detailHtml, {
         listingCitySlug: citySlug,
         fallback: {
@@ -200,29 +240,33 @@ export async function collectShotgunEvents(
   let challengeErrors = 0;
   const touchedCompleteExternalIds: string[] = [];
 
-  for (const citySlug of citySlugs) {
-    try {
-      const result = await collectShotgunEventsForCity(citySlug, options);
-      listed += result.listed;
-      detailErrors += result.detailErrors;
-      detailSkippedComplete += result.detailSkippedComplete;
-      challengeErrors += result.challengeErrors;
-      touchedCompleteExternalIds.push(...result.touchedCompleteExternalIds);
-      allEvents.push(...result.events);
-      console.log(
-        `[collect:shotgun] cidade=${citySlug} listados=${result.listed} normalizados=${result.events.length} skipDetalheCompleto=${result.detailSkippedComplete} errosDetalhe=${result.detailErrors}`
-      );
-    } catch (err: unknown) {
-      detailErrors += 1;
-      const message = err instanceof Error ? err.message : String(err);
-      console.warn(`[collect:shotgun] listagem cidade=${citySlug} falhou: ${message}`);
+  try {
+    for (const citySlug of citySlugs) {
+      try {
+        const result = await collectShotgunEventsForCity(citySlug, options);
+        listed += result.listed;
+        detailErrors += result.detailErrors;
+        detailSkippedComplete += result.detailSkippedComplete;
+        challengeErrors += result.challengeErrors;
+        touchedCompleteExternalIds.push(...result.touchedCompleteExternalIds);
+        allEvents.push(...result.events);
+        console.log(
+          `[collect:shotgun] cidade=${citySlug} listados=${result.listed} normalizados=${result.events.length} skipDetalheCompleto=${result.detailSkippedComplete} errosDetalhe=${result.detailErrors}`
+        );
+      } catch (err: unknown) {
+        detailErrors += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(`[collect:shotgun] listagem cidade=${citySlug} falhou: ${message}`);
+      }
+      await sleepShotgunRateLimit();
     }
-    await sleepShotgunRateLimit();
+  } finally {
+    await closeShotgunBrowser().catch(() => undefined);
   }
 
   if (challengeErrors > 0) {
     console.warn(
-      `[collect:shotgun] ${challengeErrors} bloqueio(s) Vercel/challenge — considere SHOTGUN_PROXY_URL (rede residencial) no CI`
+      `[collect:shotgun] ${challengeErrors} bloqueio(s) Vercel/challenge após HTTP + Playwright`
     );
   }
 
