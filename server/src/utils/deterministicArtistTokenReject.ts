@@ -25,7 +25,7 @@ const STANDALONE_GENERIC_EVENT_TERM_RE =
 
 const ONLY_NUMBERS_OR_PUNCTUATION_RE = /^[\d\s.,;:+\-/•|&]+$/u;
 
-export const MAX_SANITIZED_ARTIST_NAME_WORDS = 5;
+export const MAX_SANITIZED_ARTIST_NAME_WORDS = 4;
 export const MAX_SANITIZED_ARTIST_NAME_CHARS = 45;
 
 function isShoutingDescriptionPhrase(trimmed: string): boolean {

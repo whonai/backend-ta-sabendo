@@ -24,3 +24,11 @@ test('sanitizeArtistsList descarta URL, endereço e horário', () => {
   ]);
   assert.deepEqual(out, ['Banda Real']);
 });
+
+test('sanitizeArtistsList descarta frase com mais de 4 palavras', () => {
+  const out = sanitizeArtistsList([
+    'Show especial com convidados locais',
+    'DJ Roots',
+  ]);
+  assert.deepEqual(out, ['DJ Roots']);
+});
