@@ -73,6 +73,11 @@ import {
   SYMPLA_LISTING_SCROLL_PAUSE_MS,
 } from './symplaCrawlDelays.js';
 import { resolveSymplaMaxRequestsPerMinute } from './symplaCrawlRateLimit.js';
+import {
+  resolveSymplaMaxRequestsPerCity,
+  resolveSymplaMaxRequestsPerCrawl,
+} from './symplaCrawlLimits.js';
+import { findRecentlyRejectedSymplaExternalIds } from './symplaListingRejectCacheMongo.js';
 import { resolveSymplaProxyConfiguration } from './symplaProxyConfiguration.js';
 import { shouldTrackSymplaRateLimitResponse } from './symplaHttpRateLimitSignals.js';
 import { resolveMaxEventPagesForTier, SYMPLA_MAX_EVENT_PAGES_TIER_1 } from './cities.js';
@@ -370,15 +375,36 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     log: { warning: (m: string) => void },
     externalIds: readonly string[]
   ): Promise<void> => {
-    const pending = externalIds.filter(
+    const pendingFresh = externalIds.filter(
       (id) => id && !freshMongoLookupDone.has(id) && !freshMongoIds.has(id)
     );
-    if (pending.length === 0) return;
-    for (const id of pending) freshMongoLookupDone.add(id);
-    const fresh = await findRecentlyUpdatedSymplaExternalIds(pending, {
-      onWarning: (message) => log.warning(message),
-    });
+    const pendingReject = externalIds.filter((id) => id && !listingRejectedIds.has(id));
+
+    if (pendingFresh.length === 0 && pendingReject.length === 0) return;
+    for (const id of pendingFresh) freshMongoLookupDone.add(id);
+
+    const [fresh, rejected] = await Promise.all([
+      pendingFresh.length > 0
+        ? findRecentlyUpdatedSymplaExternalIds(pendingFresh, {
+            onWarning: (message) => log.warning(message),
+          })
+        : Promise.resolve(new Set<string>()),
+      pendingReject.length > 0
+        ? findRecentlyRejectedSymplaExternalIds(pendingReject, citySlug, {
+            onWarning: (message) => log.warning(message),
+          })
+        : Promise.resolve({
+            rejectedIds: new Set<string>(),
+            reasonById: new Map<string, SymplaListingRejectReason>(),
+          }),
+    ]);
+
     for (const id of fresh) freshMongoIds.add(id);
+    for (const id of rejected.rejectedIds) {
+      listingRejectedIds.add(id);
+      const reason = rejected.reasonById.get(id);
+      if (reason) listingRejectedReasonById.set(id, reason);
+    }
   };
 
   const countListingWorkSlots = (urls: readonly string[]): number => {
@@ -425,6 +451,8 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
   const proxyConfiguration = resolveSymplaProxyConfiguration();
   const maxRequestsPerMinute = resolveSymplaMaxRequestsPerMinute();
+  const maxRequestsPerCrawl = resolveSymplaMaxRequestsPerCrawl(maxEventPages);
+  const maxRequestsPerCity = options.maxRequestsPerCity ?? resolveSymplaMaxRequestsPerCity(maxEventPages);
 
   const buildListingApiSink = (log: SymplaApiCaptureSink['log']): SymplaApiCaptureSink => ({
     citySlug,
@@ -471,6 +499,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
 
   const crawler = new PlaywrightCrawler({
     maxConcurrency,
+    maxRequestsPerCrawl,
     maxRequestsPerMinute,
     ...(proxyConfiguration ? { proxyConfiguration } : {}),
     browserPoolOptions: {
@@ -711,14 +740,6 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         const skippedFreshThisBatch = listingWork.skippedFreshMongo;
         const enqueuedScrapeTotal = toEnqueue.length + listingWork.apiEventsToAccept.length;
 
-        if (eventLinksFound > 0) {
-          log.info(
-            `[Sympla listagem ${citySlug}] únicos /evento/=${eventLinksFound} (dom=${domUrls.length}, api=${apiCapturedUrls.size}) | ` +
-              `pulados cache rejeição<24h=${listingSkippedRejectCache} | pulados Mongo<24h=${skippedFreshThisBatch} | ` +
-              `fila raspagem=${enqueuedScrapeTotal} (${toEnqueue.length} página(s), ${listingWork.apiEventsToAccept.length} API completa)`
-          );
-        }
-
         for (const ev of listingWork.apiEventsToAccept) {
           await acceptSymplaEvent(runtime, ev, tracedExternalIds);
         }
@@ -728,6 +749,32 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           0,
           maxEventPages - collected.length
         );
+
+        listingEarlyStop.disableObservation();
+
+        let enqueuedPageCount = 0;
+        if (toEnqueue.length > 0) {
+          const enqueueResult = await enqueueLinks({
+            urls: toEnqueue,
+            label: EVENT_LABEL,
+          });
+          enqueuedPageCount = enqueueResult.processedRequests.length;
+          if (enqueuedPageCount < toEnqueue.length) {
+            log.warning(
+              `[Sympla listagem ${citySlug}] apenas ${enqueuedPageCount}/${toEnqueue.length} página(s) enfileirada(s) no Crawlee ` +
+                `(maxRequestsPerCrawl=${maxRequestsPerCrawl}, maxRequestsPerCity=${maxRequestsPerCity}).`
+            );
+          }
+        }
+
+        if (eventLinksFound > 0) {
+          log.info(
+            `[Sympla listagem ${citySlug}] únicos /evento/=${eventLinksFound} (dom=${domUrls.length}, api=${apiCapturedUrls.size}) | ` +
+              `pulados cache rejeição<24h=${listingSkippedRejectCache} | pulados Mongo<24h=${skippedFreshThisBatch} | ` +
+              `fila raspagem=${enqueuedScrapeTotal} (${toEnqueue.length} página(s), ${listingWork.apiEventsToAccept.length} API completa) | ` +
+              `enfileiradas=${enqueuedPageCount}/${toEnqueue.length}`
+          );
+        }
 
         for (const traceId of tracedExternalIds) {
           const inUnique = uniqueUrls.some((url) => symplaExternalIdFromUrl(url) === traceId);
@@ -752,28 +799,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
           );
         }
 
-        listingEarlyStop.disableObservation();
-
-        if (toEnqueue.length > 0) {
-          log.info(
-            `[Sympla listagem ${citySlug}] fila raspagem: ${toEnqueue.length} página(s) individual(is)` +
-              (skippedFreshThisBatch > 0 ? ` (${skippedFreshThisBatch} pulados Mongo <24h)` : '')
-          );
-          const enqueueResult = await enqueueLinks({
-            urls: toEnqueue,
-            label: EVENT_LABEL,
-          });
-          const enqueuedCount = enqueueResult.processedRequests.length;
-          if (enqueuedCount < toEnqueue.length) {
-            log.warning(
-              `[Sympla listagem ${citySlug}] apenas ${enqueuedCount}/${toEnqueue.length} página(s) enfileirada(s) no Crawlee.`
-            );
-          } else {
-            log.info(
-              `[Sympla listagem ${citySlug}] ${enqueuedCount} página(s) enfileirada(s) para raspagem (sem limite artificial de requests).`
-            );
-          }
-        } else {
+        if (toEnqueue.length === 0) {
           log.info(
             `Sympla: nenhuma página individual enfileirada (salvos=${collected.length}, ` +
               `ignoradosFiltro=${eventsSkippedFilter}, freshMongo=${skippedFreshThisBatch}, ` +

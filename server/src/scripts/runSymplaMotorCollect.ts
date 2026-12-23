@@ -15,7 +15,8 @@ async function main(): Promise<void> {
     const batch = await runSymplaMotorCollectBatch(process.env);
 
     console.log(
-      `[collect:sympla] ${batch.citySlugs.length} cidade(s) planejada(s), maxEventPages=${batch.maxEventPages}`
+      `[collect:sympla] ${batch.citySlugs.length} cidade(s) planejada(s), maxEventPages=${batch.maxEventPages}, ` +
+        `maxRequestsPerCrawl=${batch.maxRequestsPerCrawl}, maxRequestsPerCity=${batch.maxRequestsPerCity}`
     );
     console.log(
       `[collect:sympla] ok=${batch.citiesSucceeded} falhas=${batch.citiesFailed} circuitBreaker=${batch.circuitBreakerStopped}`

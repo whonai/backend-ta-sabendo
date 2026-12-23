@@ -96,6 +96,16 @@ export {
 } from './symplaUrl.js';
 export { jitterSleep, SYMPLA_CITY_SWITCH_DELAY_MS } from './symplaCrawlDelays.js';
 export {
+  SYMPLA_MAX_REQUESTS_PER_CRAWL,
+  SYMPLA_MAX_REQUESTS_PER_CITY,
+  resolveSymplaMaxRequestsPerCity,
+  resolveSymplaMaxRequestsPerCrawl,
+} from './symplaCrawlLimits.js';
+export {
+  SYMPLA_REJECTED_CACHE_COLLECTION,
+  findRecentlyRejectedSymplaExternalIds,
+} from './symplaListingRejectCacheMongo.js';
+export {
   findRecentlyUpdatedSymplaExternalIds,
   symplaEventUpdatedAtMs,
   SYMPPLA_MONGO_FRESH_WINDOW_MS,

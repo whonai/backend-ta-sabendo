@@ -59,16 +59,21 @@ export type SymplaMotorPackage = {
   crawlSymplaCity: (opts: {
     citySlug: string;
     maxEventPages?: number;
+    maxRequestsPerCity?: number;
     outputDir?: string;
     maxConcurrency?: number;
   }) => Promise<SymplaMotorCrawlResult>;
   DEFAULT_CITY_SLUG: string;
+  SYMPLA_MAX_REQUESTS_PER_CRAWL: number;
+  SYMPLA_MAX_REQUESTS_PER_CITY: number;
+  resolveSymplaMaxRequestsPerCrawl: (maxEventPages?: number) => number;
+  resolveSymplaMaxRequestsPerCity: (maxEventPages: number) => number;
   upsertSymplaEventsToMongo: (
     events: SymplaMotorNormalizedEvent[],
     options?: string | { mongoUri?: string; quarantined?: Array<{ event: SymplaMotorNormalizedEvent; filterReason: string }> }
   ) => Promise<SymplaMotorMongoUpsert>;
   resolveCitySlugFromEnvOrArgv: () => string;
-  resolveMaxEventPagesFromEnv: () => number;
+  resolveMaxEventPagesFromEnv: (env?: NodeJS.ProcessEnv) => number;
   resolveCitySlugsForTier: (env?: NodeJS.ProcessEnv) => string[] | null;
   describeSymplaTierBatch: (env?: NodeJS.ProcessEnv) => string | null;
   jitterSleep: (range: SymplaMotorCitySwitchDelayRange) => Promise<void>;

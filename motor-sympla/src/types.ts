@@ -35,6 +35,8 @@ export type CrawlSymplaOptions = {
   citySlug: string;
   maxConcurrency?: number;
   maxEventPages?: number;
+  /** Orçamento HTTP por cidade (padrão `resolveSymplaMaxRequestsPerCity(maxEventPages)`). */
+  maxRequestsPerCity?: number;
   listingMaxScrolls?: number;
   outputDir?: string;
 };

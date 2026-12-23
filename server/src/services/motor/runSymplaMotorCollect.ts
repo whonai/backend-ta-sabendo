@@ -38,6 +38,8 @@ export type RunSymplaMotorCollectResult = {
 export type RunSymplaMotorCollectBatchSummary = {
   citySlugs: string[];
   maxEventPages: number;
+  maxRequestsPerCrawl: number;
+  maxRequestsPerCity: number;
   results: RunSymplaMotorCollectResult[];
   citiesSucceeded: number;
   citiesFailed: number;
@@ -54,9 +56,14 @@ export async function runSymplaMotorCollect(
   const outputDir =
     params.outputDir?.trim() || path.join(process.cwd(), 'motor-sympla-output');
 
+  const maxEventPagesResolved =
+    params.maxEventPages ?? motor.resolveMaxEventPagesFromEnv();
+  const maxRequestsPerCity = motor.resolveSymplaMaxRequestsPerCity(maxEventPagesResolved);
+
   const crawl = await motor.crawlSymplaCity({
     citySlug,
     maxEventPages: params.maxEventPages,
+    maxRequestsPerCity,
     outputDir,
     maxConcurrency: 1,
   });
@@ -128,6 +135,8 @@ export async function runSymplaMotorCollectBatch(
   const motor = await loadSymplaMotorPackage();
   const citySlugs = resolveSymplaCollectCitySlugs(motor, env);
   const maxEventPages = motor.resolveMaxEventPagesFromEnv();
+  const maxRequestsPerCrawl = motor.resolveSymplaMaxRequestsPerCrawl(maxEventPages);
+  const maxRequestsPerCity = motor.resolveSymplaMaxRequestsPerCity(maxEventPages);
 
   const tierBatch = motor.describeSymplaTierBatch(env);
   if (tierBatch) {
@@ -173,6 +182,8 @@ export async function runSymplaMotorCollectBatch(
   return {
     citySlugs,
     maxEventPages,
+    maxRequestsPerCrawl,
+    maxRequestsPerCity,
     results,
     citiesSucceeded,
     citiesFailed,
