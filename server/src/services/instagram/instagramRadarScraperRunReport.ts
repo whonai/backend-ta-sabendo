@@ -5,6 +5,7 @@ import type { InstagramRadarBatchSummary } from './instagramRadarCollectRunner';
 import type { InstagramRadarOverrideUrlsBatchResult } from './instagramRadarOverrideUrlsRunner';
 import type { InstagramUrlQueueCronBatchResult } from './instagramUrlQueueService';
 import { consolidateOverrideUrlBatch } from './instagramRadarCollectRunSummary';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type InstagramRadarScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -137,7 +138,7 @@ export async function persistInstagramRadarScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

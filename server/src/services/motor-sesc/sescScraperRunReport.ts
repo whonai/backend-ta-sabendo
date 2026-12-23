@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { SescCollectBatchSummary } from './runSescCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type SescScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -170,7 +171,7 @@ export async function persistSescScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

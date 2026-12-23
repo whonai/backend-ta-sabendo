@@ -2,6 +2,7 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { TICKETMAKER_SOURCE } from './ticketmakerConstants';
 import type { TicketmakerCollectSummary } from './runTicketmakerCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type TicketmakerScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -81,14 +82,15 @@ export async function finalizeTicketmakerScraperRunReport(
     await client.connect();
     const dbName = dbNameFromUri(uri);
     const col = client.db(dbName).collection('scraper_runs');
-    await col.insertOne({
+    const finishedAt = new Date().toISOString();
+    await insertScraperRunRecord(col, {
       id: randomUUID(),
       source: TICKETMAKER_SOURCE,
       trigger: resolveTicketmakerScraperTrigger(env),
       githubEventName: env.GITHUB_EVENT_NAME,
       workflowRunId: env.GITHUB_RUN_ID,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt,
       status: summary.status,
       partial: summary.partial,
       durationMs: summary.durationMs,
@@ -107,6 +109,7 @@ export async function finalizeTicketmakerScraperRunReport(
         upserted: summary.mongo.upserted,
         modified: summary.mongo.modified,
       },
+      createdAt: new Date(finishedAt),
     });
   } finally {
     await client.close().catch(() => undefined);

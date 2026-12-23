@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { ARENA_FONTENOVA_SOURCE } from './arenaFontenovaConstants';
 import type { ArenaFontenovaCollectSummary } from './runArenaFontenovaCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type ArenaFontenovaScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -147,7 +148,7 @@ export async function persistArenaFontenovaScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

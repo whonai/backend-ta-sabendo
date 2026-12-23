@@ -3,8 +3,50 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { CLICKFEIRA_SOURCE } from './clickfeiraConstants';
 import type { ClickFeiraCollectSummary } from './runClickFeiraCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type ClickFeiraScraperTrigger = 'manual' | 'cron' | 'local';
+
+/** Cron `scrape-clickfeira.yml` — seg/qua/sex 06h BRT (09h UTC). */
+export const CLICKFEIRA_CRON_SCHEDULE_STALE_MS = 80 * 60 * 60 * 1000;
+
+export const CLICKFEIRA_CRON_SCHEDULE_STALE_ALERT =
+  '⚠️ A cron de coleta Click Feira não rodou no prazo esperado (seg/qua/sex 06h BRT)';
+
+export type ClickFeiraCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+  paused?: boolean;
+  pausedReason?: string;
+};
+
+export function evaluateClickFeiraCronScheduleStatus(
+  lastCronFinishedAt: string | null,
+  nowMs: number = Date.now()
+): ClickFeiraCronScheduleStatus {
+  if (!lastCronFinishedAt) {
+    return {
+      stale: true,
+      lastCronFinishedAt: null,
+      alertMessage: CLICKFEIRA_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const finishedMs = Date.parse(lastCronFinishedAt);
+  if (!Number.isFinite(finishedMs)) {
+    return {
+      stale: true,
+      lastCronFinishedAt,
+      alertMessage: CLICKFEIRA_CRON_SCHEDULE_STALE_ALERT,
+    };
+  }
+  const stale = nowMs - finishedMs > CLICKFEIRA_CRON_SCHEDULE_STALE_MS;
+  return {
+    stale,
+    lastCronFinishedAt,
+    alertMessage: stale ? CLICKFEIRA_CRON_SCHEDULE_STALE_ALERT : undefined,
+  };
+}
 
 export type ClickFeiraScraperRunRecord = {
   id: string;
@@ -112,7 +154,7 @@ export async function persistClickFeiraScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

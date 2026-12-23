@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { BILHETERIA_DIGITAL_SOURCE } from './bilheteriaDigitalConstants';
 import type { BilheteriaDigitalCollectSummary } from './runBilheteriaDigitalCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type BilheteriaDigitalScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -112,7 +113,7 @@ export async function persistBilheteriaDigitalScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

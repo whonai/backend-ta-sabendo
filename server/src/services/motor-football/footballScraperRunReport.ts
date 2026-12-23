@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { ApiFootballCollectBatchSummary } from './runApiFootballCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type ApiFootballScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -186,7 +187,7 @@ export async function persistApiFootballScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { INGRESSE_SOURCE } from './ingresseConstants';
 import type { IngresseCollectSummary } from './runIngresseCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type IngresseScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -114,7 +115,7 @@ export async function persistIngresseScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

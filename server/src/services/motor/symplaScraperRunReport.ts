@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import type { RunSymplaMotorCollectBatchSummary, RunSymplaMotorCollectResult } from './runSymplaMotorCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type SymplaScraperTrigger = 'manual' | 'cron' | 'local';
 
@@ -243,7 +244,7 @@ export async function persistSymplaScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });

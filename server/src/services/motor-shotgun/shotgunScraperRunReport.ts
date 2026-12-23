@@ -3,8 +3,26 @@ import { MongoClient } from 'mongodb';
 import { randomUUID } from 'node:crypto';
 import { SHOTGUN_SOURCE } from './shotgunConstants';
 import type { ShotgunCollectSummary } from './runShotgunCollect';
+import { insertScraperRunRecord } from '../scraperRuns/insertScraperRunRecord';
 
 export type ShotgunScraperTrigger = 'manual' | 'cron' | 'local';
+
+export type ShotgunCronScheduleStatus = {
+  stale: boolean;
+  lastCronFinishedAt: string | null;
+  alertMessage?: string;
+  paused?: boolean;
+  pausedReason?: string;
+};
+
+/** Agendamento desligado no painel — workflow pode existir, mas não alertamos atraso. */
+export const SHOTGUN_CRON_SCHEDULE_PAUSED: ShotgunCronScheduleStatus = {
+  stale: false,
+  lastCronFinishedAt: null,
+  paused: true,
+  pausedReason:
+    'Coleta pausada — agendamento marcado como desativado no painel (sem alerta de atraso).',
+};
 
 export type ShotgunScraperRunRecord = {
   id: string;
@@ -114,7 +132,7 @@ export async function persistShotgunScraperRun(
     } catch {
       /* índice existente */
     }
-    await col.insertOne({
+    await insertScraperRunRecord(col, {
       ...record,
       createdAt: new Date(record.finishedAt),
     });
