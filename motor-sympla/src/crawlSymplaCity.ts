@@ -15,11 +15,14 @@ import {
   collectSymplaListingEventsFromPage,
   listingPageDebugHint,
   loadSymplaCityListing,
+  readSymplaListingTotalEventCount,
   resolveSymplaListingMaxPages,
   scrollSymplaListingWithEarlyStop,
   shouldContinueSymplaListingVitrinePagination,
+  shouldStopSymplaListingVitrineAfterPage,
   symplaListingLoadMoreRound,
   symplaListingPageUrl,
+  SYMPLA_LISTING_VITRINE_PAGINATION_MAX_MS,
 } from './symplaListingPage.js';
 import {
   SymplaListingEarlyStop,
@@ -598,6 +601,49 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         await runListingScrollPass();
         mergeListingSnapshot(await collectSymplaListingEventUrls(page));
 
+        let listingTotalAdvertised: number | null = await readSymplaListingTotalEventCount(page);
+        const listingPaginationDeadline = Date.now() + SYMPLA_LISTING_VITRINE_PAGINATION_MAX_MS;
+
+        const listingPaginationTimeExceeded = (): boolean =>
+          Date.now() >= listingPaginationDeadline;
+
+        const logListingPaginationTimeBudgetExit = (): void => {
+          log.info(
+            `[Sympla listagem] orçamento de paginação (${SYMPLA_LISTING_VITRINE_PAGINATION_MAX_MS / 1000}s) esgotado — ` +
+              `processando ${accumulatedListingUrlSet.size} link(s) únicos já coletados.`
+          );
+        };
+
+        const syncListingTotalAdvertisedFromPage = async (): Promise<void> => {
+          const fromDom = await readSymplaListingTotalEventCount(page);
+          if (fromDom != null) listingTotalAdvertised = fromDom;
+        };
+
+        const stopAfterVitrineBatch = async (
+          vitrineLabel: string,
+          uniqueBefore: number
+        ): Promise<boolean> => {
+          await syncListingTotalAdvertisedFromPage();
+          const uniqueAfter = accumulatedListingUrlSet.size;
+          const newUniqueVitrineIdsAdded = uniqueAfter - uniqueBefore;
+          const verdict = shouldStopSymplaListingVitrineAfterPage({
+            newUniqueVitrineIdsAdded,
+            vitrineUniqueIdCount: uniqueAfter,
+            totalEventsAdvertised: listingTotalAdvertised,
+          });
+          if (!verdict.stop) return false;
+          if (verdict.reason === 'no_new_unique_urls') {
+            log.info(
+              `[Sympla listagem] ${vitrineLabel} sem IDs únicos novos — fim da paginação (únicos=${uniqueAfter}).`
+            );
+          } else {
+            log.info(
+              `[Sympla listagem] ${vitrineLabel} atingiu total anunciado (${listingTotalAdvertised}) — fim da paginação (únicos=${uniqueAfter}).`
+            );
+          }
+          return true;
+        };
+
         let listingPageNum = 1;
         let loadMoreTotal = 0;
         const snapshotFreshMongo = async (): Promise<void> => {
@@ -608,32 +654,52 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
         };
         await snapshotFreshMongo();
 
-        while (shouldContinueListingDiscovery(listingPageNum)) {
+        const vitrineDiscoveryComplete =
+          listingTotalAdvertised != null &&
+          accumulatedListingUrlSet.size >= listingTotalAdvertised;
+
+        if (vitrineDiscoveryComplete) {
+          log.info(
+            `[Sympla listagem] vitrine já cobre total anunciado (${listingTotalAdvertised}) — sem paginação ?page=N.`
+          );
+        }
+
+        while (!vitrineDiscoveryComplete && shouldContinueListingDiscovery(listingPageNum)) {
+          if (listingPaginationTimeExceeded()) {
+            logListingPaginationTimeBudgetExit();
+            break;
+          }
+
           const loadMoreClicks = await symplaListingLoadMoreRound(page, 4);
           if (loadMoreClicks > 0) {
             loadMoreTotal += loadMoreClicks;
             log.info(`[Sympla listagem] +${loadMoreClicks} “Ver mais” (vitrine ${listingPageNum})`);
+            const uniqueBeforeLoadMore = accumulatedListingUrlSet.size;
             await runListingScrollPass();
-            const added = mergeListingSnapshot(await collectSymplaListingEventUrls(page));
-            if (added > 0) {
-              await snapshotFreshMongo();
-              continue;
+            mergeListingSnapshot(await collectSymplaListingEventUrls(page));
+            if (await stopAfterVitrineBatch(`vitrine ${listingPageNum} (Ver mais)`, uniqueBeforeLoadMore)) {
+              break;
             }
+            await snapshotFreshMongo();
+            continue;
           }
           if (!shouldContinueListingDiscovery(listingPageNum)) break;
+          if (listingPaginationTimeExceeded()) {
+            logListingPaginationTimeBudgetExit();
+            break;
+          }
           const nextPage = listingPageNum + 1;
           const nextListingUrl = symplaListingPageUrl(citySlug, nextPage);
           log.info(`[Sympla listagem] vitrine página ${nextPage} → ${nextListingUrl}`);
           await jitterSleep(SYMPLA_LISTING_PAGE_DELAY_MS);
           await loadSymplaCityListing(page, nextListingUrl);
           await captureSymplaEmbeddedListingJson(page, buildListingApiSink(log));
-          const beforeAccumulated = accumulatedListingUrls.length;
+          const uniqueBeforePage = accumulatedListingUrlSet.size;
           await runListingScrollPass();
-          const addedOnPage = mergeListingSnapshot(await collectSymplaListingEventUrls(page));
+          mergeListingSnapshot(await collectSymplaListingEventUrls(page));
           listingPageNum = nextPage;
           await snapshotFreshMongo();
-          if (addedOnPage === 0 && accumulatedListingUrls.length === beforeAccumulated) {
-            log.info(`[Sympla listagem] vitrine ${listingPageNum} sem URLs novas — fim da paginação.`);
+          if (await stopAfterVitrineBatch(`vitrine página ${listingPageNum}`, uniqueBeforePage)) {
             break;
           }
         }
@@ -864,6 +930,7 @@ export async function crawlSymplaCity(options: CrawlSymplaOptions): Promise<Craw
     {
       url: listingUrl,
       label: LISTING_LABEL,
+      maxRetries: 1,
     },
   ]);
 

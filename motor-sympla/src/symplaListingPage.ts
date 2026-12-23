@@ -287,6 +287,45 @@ export function appendUniqueSymplaListingEventUrls(
   return added;
 }
 
+/** Tempo máximo paginando vitrines `?page=N` por cidade (antes de processar links já coletados). */
+export const SYMPLA_LISTING_VITRINE_PAGINATION_MAX_MS = 60_000;
+
+const LISTING_TOTAL_EVENTS_RE = /(\d+)\s+eventos?\s+encontrados?/i;
+
+/** Extrai o total da vitrine a partir do texto `"23 eventos encontrados"` (DOM / body). */
+export function parseSymplaListingTotalEventCountFromText(text: string): number | null {
+  const match = text.match(LISTING_TOTAL_EVENTS_RE);
+  if (!match) return null;
+  const total = Number(match[1]);
+  return Number.isFinite(total) && total >= 0 ? total : null;
+}
+
+export async function readSymplaListingTotalEventCount(page: Page): Promise<number | null> {
+  const body = (await page.textContent('body')) ?? '';
+  return parseSymplaListingTotalEventCountFromText(body);
+}
+
+export type SymplaListingVitrinePageStopReason =
+  | 'no_new_unique_urls'
+  | 'reached_total_from_page';
+
+export function shouldStopSymplaListingVitrineAfterPage(input: {
+  newUniqueVitrineIdsAdded: number;
+  vitrineUniqueIdCount: number;
+  totalEventsAdvertised: number | null;
+}): { stop: boolean; reason?: SymplaListingVitrinePageStopReason } {
+  if (input.newUniqueVitrineIdsAdded === 0) {
+    return { stop: true, reason: 'no_new_unique_urls' };
+  }
+  if (
+    input.totalEventsAdvertised != null &&
+    input.vitrineUniqueIdCount >= input.totalEventsAdvertised
+  ) {
+    return { stop: true, reason: 'reached_total_from_page' };
+  }
+  return { stop: false };
+}
+
 export type SymplaListingVitrinePaginationInput = {
   aborted: boolean;
   slotsRemaining: number;

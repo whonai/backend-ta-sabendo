@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   appendUniqueSymplaListingEventUrls,
+  parseSymplaListingTotalEventCountFromText,
   resolveSymplaListingMaxPages,
   shouldContinueSymplaListingVitrinePagination,
+  shouldStopSymplaListingVitrineAfterPage,
   SYMPLA_LISTING_VITRINE_PAGE_SAFE_CAP,
 } from './symplaListingPage.js';
 
@@ -44,6 +46,39 @@ test('shouldContinueSymplaListingVitrinePagination avança com vagas de trabalho
       listingPageNum: 6,
     }),
     false
+  );
+});
+
+test('parseSymplaListingTotalEventCountFromText lê total do DOM', () => {
+  assert.equal(parseSymplaListingTotalEventCountFromText('23 eventos encontrados'), 23);
+  assert.equal(parseSymplaListingTotalEventCountFromText('1 evento encontrado'), 1);
+  assert.equal(parseSymplaListingTotalEventCountFromText('sem contagem'), null);
+});
+
+test('shouldStopSymplaListingVitrineAfterPage para sem novos únicos ou ao atingir total', () => {
+  assert.deepEqual(
+    shouldStopSymplaListingVitrineAfterPage({
+      newUniqueVitrineIdsAdded: 0,
+      vitrineUniqueIdCount: 23,
+      totalEventsAdvertised: 30,
+    }),
+    { stop: true, reason: 'no_new_unique_urls' }
+  );
+  assert.deepEqual(
+    shouldStopSymplaListingVitrineAfterPage({
+      newUniqueVitrineIdsAdded: 3,
+      vitrineUniqueIdCount: 23,
+      totalEventsAdvertised: 23,
+    }),
+    { stop: true, reason: 'reached_total_from_page' }
+  );
+  assert.deepEqual(
+    shouldStopSymplaListingVitrineAfterPage({
+      newUniqueVitrineIdsAdded: 5,
+      vitrineUniqueIdCount: 10,
+      totalEventsAdvertised: 23,
+    }),
+    { stop: false }
   );
 });
 
