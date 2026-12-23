@@ -7,6 +7,7 @@ import { evaluateInstagramRadarCronScheduleStatus } from '../services/instagram/
 import { evaluateSescCronScheduleStatus } from '../services/motor-sesc/sescScraperRunReport';
 import { evaluateSymplaCronScheduleStatus } from '../services/motor/symplaScraperRunReport';
 import { evaluateTicketmakerCronScheduleStatus } from '../services/motor-ticketmaker/ticketmakerScraperRunReport';
+import { evaluatePidaCronScheduleStatus } from '../services/motor-pida/pidaScraperRunReport';
 
 const DEFAULT_CITY_SLUG = 'feira-de-santana-ba';
 
@@ -16,6 +17,7 @@ const SCRAPER_RUN_SOURCES = [
   'sesc',
   'ticketmaker',
   'arena_fontenova',
+  'pida',
   'instagram_radar',
 ] as const;
 
@@ -95,6 +97,7 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       sescCronSchedule: evaluateSescCronScheduleStatus(null),
       ticketmakerCronSchedule: evaluateTicketmakerCronScheduleStatus(null),
       arenaFontenovaCronSchedule: evaluateArenaFontenovaCronScheduleStatus(null),
+      pidaCronSchedule: evaluatePidaCronScheduleStatus(null),
       instagramRadarCronSchedule: evaluateInstagramRadarCronScheduleStatus(null),
     });
   }
@@ -137,6 +140,7 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       lastSescCron,
       lastTicketmakerCron,
       lastArenaFontenovaCron,
+      lastPidaCron,
       lastInstagramRadarCron,
     ] = await Promise.all([
       col
@@ -149,6 +153,7 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       col.findOne({ source: 'sesc', trigger: 'cron' }, lastCronProjection),
       col.findOne({ source: 'ticketmaker', trigger: 'cron' }, lastCronProjection),
       col.findOne({ source: 'arena_fontenova', trigger: 'cron' }, lastCronProjection),
+      col.findOne({ source: 'pida', trigger: 'cron' }, lastCronProjection),
       col.findOne({ source: 'instagram_radar', trigger: 'cron' }, lastCronProjection),
     ]);
 
@@ -164,6 +169,7 @@ router.get('/motor/sympla/scraper-runs', async (req, res) => {
       arenaFontenovaCronSchedule: evaluateArenaFontenovaCronScheduleStatus(
         finishedAtIso(lastArenaFontenovaCron)
       ),
+      pidaCronSchedule: evaluatePidaCronScheduleStatus(finishedAtIso(lastPidaCron)),
       instagramRadarCronSchedule: evaluateInstagramRadarCronScheduleStatus(
         finishedAtIso(lastInstagramRadarCron)
       ),
