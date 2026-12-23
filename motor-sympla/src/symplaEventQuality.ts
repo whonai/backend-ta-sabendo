@@ -1,5 +1,15 @@
 import type { NormalizedSymplaEvent } from './types.js';
 import { symplaEventTargetCityStatus } from './symplaEventCityMatch.js';
+import { normalizeSymplaMatchText } from './symplaTextNormalize.js';
+
+function eventDiscoveredFromTargetCityListing(
+  event: NormalizedSymplaEvent,
+  targetCitySlug: string
+): boolean {
+  const target = normalizeSymplaMatchText(targetCitySlug);
+  if (!target) return false;
+  return normalizeSymplaMatchText(event.city_slug) === target;
+}
 
 export type SymplaQualityRejectReason =
   | 'online_event'
@@ -24,6 +34,12 @@ export function rejectSymplaEventForTargetCity(
 ): 'wrong_city' | 'city_unconfirmed' | null {
   const status = symplaEventTargetCityStatus(event, targetCitySlug);
   if (status === 'mismatch') return 'wrong_city';
-  if (status === 'unknown') return 'city_unconfirmed';
-  return null;
+  if (status === 'confirmed') return null;
+  if (
+    !event.is_online &&
+    eventDiscoveredFromTargetCityListing(event, targetCitySlug)
+  ) {
+    return null;
+  }
+  return 'city_unconfirmed';
 }

@@ -23,6 +23,9 @@ export function inferSymplaEventCitySlug(event: NormalizedSymplaEvent): string |
   const venueSlug = extractCitySlugFromAddressOrText(event.venue_name ?? '');
   if (venueSlug) return venueSlug;
 
+  const descriptionSlug = extractCitySlugFromAddressOrText(event.description ?? '');
+  if (descriptionSlug) return descriptionSlug;
+
   return null;
 }
 
