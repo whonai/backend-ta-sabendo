@@ -141,7 +141,7 @@ export type ScrollSymplaListingOptions = {
   onListingEvents?: (events: NormalizedSymplaEvent[]) => void;
 };
 
-/** Scroll da listagem com early stop (12 eventos seguidos fora da janela, após 1º pass). */
+/** Scroll da listagem com early stop (35 eventos seguidos fora da janela, após 1º pass). */
 export async function scrollSymplaListingWithEarlyStop(
   page: Page,
   options: ScrollSymplaListingOptions

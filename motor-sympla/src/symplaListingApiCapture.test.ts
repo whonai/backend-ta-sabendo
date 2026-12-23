@@ -30,6 +30,21 @@ test('looksLikeSymplaListingApi matches search JSON', () => {
   assert.equal(looksLikeSymplaListingApi('https://www.sympla.com.br/eventos/x', 'text/html'), false);
 });
 
+test('looksLikeSymplaListingApi rejects ticket batch / purchase JSON', () => {
+  const json = 'application/json; charset=utf-8';
+  assert.equal(
+    looksLikeSymplaListingApi(
+      'https://www.sympla.com.br/api/event/v4/3686980/tickets/grouped',
+      json
+    ),
+    false
+  );
+  assert.equal(
+    looksLikeSymplaListingApi('https://www.sympla.com.br/purchase/checkout/session', json),
+    false
+  );
+});
+
 test('extractEventUrlsFromSymplaApiJson finds slug+id', () => {
   const urls = extractEventUrlsFromSymplaApiJson({
     data: [{ slug: 'festa-exemplo', id: 12345, title: 'Festa' }],

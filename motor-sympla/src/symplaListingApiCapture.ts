@@ -17,6 +17,10 @@ const API_URL_HINT =
 
 const wiredPages = new WeakSet<Page>();
 
+function isSymplaNonListingJsonEndpoint(url: string): boolean {
+  return /\/tickets(?:\/|$|\?)/i.test(url) || /\/purchase\//i.test(url);
+}
+
 export function looksLikeSymplaListingApi(url: string, contentType: string): boolean {
   const type = contentType.toLowerCase();
   const jsonLike =
@@ -25,6 +29,7 @@ export function looksLikeSymplaListingApi(url: string, contentType: string): boo
     type.includes('application/ld+json');
   if (!jsonLike) return false;
   if (!/sympla\.com\.br|sympla\.com/i.test(url)) return false;
+  if (isSymplaNonListingJsonEndpoint(url)) return false;
   return API_URL_HINT.test(url) || /_next\/data\//i.test(url);
 }
 

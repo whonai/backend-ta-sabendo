@@ -4,7 +4,7 @@ import {
 } from './symplaCollectFilter.js';
 
 /** Destaques futuros no topo da listagem — exige mais eventos seguidos fora da janela. */
-export const SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE = 12;
+export const SYMPLA_LISTING_EARLY_STOP_CONSECUTIVE = 35;
 
 /**
  * Listagem cronológica: N eventos seguidos após hoje+14d → parar scroll.

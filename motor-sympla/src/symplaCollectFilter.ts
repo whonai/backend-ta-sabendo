@@ -73,11 +73,11 @@ export function eventOverlapsDateWindow(
   return eventEnd >= winStart && eventStart <= winEnd;
 }
 
-/** Janela padrão na listagem (local/sem env): hoje → hoje+N dias (America/Bahia). CI usa `SYMPLA_LISTING_WINDOW_DAYS=31`. */
+/** Janela padrão na listagem (local/sem env): hoje → hoje+N dias (America/Bahia). CI usa `SYMPLA_LISTING_WINDOW_DAYS=45`. */
 export const SYMPLA_DEFAULT_LISTING_WINDOW_DAYS = 14;
 
 /** Teto do clamp em `resolveSymplaListingWeekDateWindow` (early stop evita scroll excessivo além disso). */
-export const SYMPLA_MAX_LISTING_WINDOW_DAYS = 31;
+export const SYMPLA_MAX_LISTING_WINDOW_DAYS = 45;
 
 function addDaysToYmd(ymd: string, days: number): string {
   const { start } = parseYmdBounds(ymd);

@@ -41,7 +41,7 @@ export type SymplaListingIngestOptions = {
   targetCitySlug: string;
 };
 
-/** Curadoria + janela de listagem (`SYMPLA_LISTING_WINDOW_DAYS`, CI 31d). Blacklist → quarentena; fora da janela → descarta. */
+/** Curadoria + janela de listagem (`SYMPLA_LISTING_WINDOW_DAYS`, CI 45d). Blacklist → quarentena; fora da janela → descarta. */
 export function classifySymplaListingEvent(
   event: NormalizedSymplaEvent,
   options: SymplaListingIngestOptions
