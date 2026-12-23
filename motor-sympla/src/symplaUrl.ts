@@ -8,6 +8,17 @@ export function isSymplaBiletoHostname(hostname: string): boolean {
   return hostname.toLowerCase().includes(BILETO_HOST_FRAGMENT);
 }
 
+export function isSymplaBiletoEventUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url, 'https://www.sympla.com.br');
+    return (
+      isSymplaBiletoHostname(parsed.hostname) && biletoEventIdFromPathname(parsed.pathname) != null
+    );
+  } catch {
+    return false;
+  }
+}
+
 function biletoEventIdFromPathname(pathname: string): string | null {
   const match = pathname.match(new RegExp(`${BILETO_EVENT_PATH.replace('/', '\\/')}(\\d+)`));
   return match?.[1] ?? null;

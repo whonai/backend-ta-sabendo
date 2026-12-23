@@ -60,6 +60,22 @@ test('classifySymplaListingEvent mantém evento em andamento (início antes da j
   assert.equal(v.action, 'keep');
 });
 
+test('classifySymplaListingEvent mantém Bileto na vitrine quando título confirma a cidade', () => {
+  const v = classifySymplaListingEvent(
+    base({
+      external_id: 'bileto-999',
+      title: 'Festival de Verão de Salvador 2027',
+      ticket_url: 'https://bileto.sympla.com.br/event/999',
+      listing_city_name: 'São Paulo',
+      listing_state_code: 'SP',
+      venue_name: 'Arena Festival',
+      address: 'Arena Festival',
+    }),
+    { ...ingestOpts, targetCitySlug: 'salvador-ba' }
+  );
+  assert.equal(v.action, 'keep');
+});
+
 test('classifySymplaListingEvent descarta cidade divergente no JSON', () => {
   const v = classifySymplaListingEvent(
     base({

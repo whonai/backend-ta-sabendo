@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import type { NormalizedSymplaEvent } from './types.js';
-import { symplaExternalIdFromUrl } from './symplaUrl.js';
+import { readSymplaEventFromNextData } from './symplaEventPageNextData.js';
+import { isSymplaBiletoEventUrl, symplaExternalIdFromUrl } from './symplaUrl.js';
 import { readSymplaCategoryFromDom } from './symplaDomCategory.js';
 import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
 import {
@@ -146,7 +147,10 @@ async function readJsonLdEvent(page: Page): Promise<Record<string, JsonValue> | 
   return null;
 }
 
-async function domFallback(page: Page): Promise<{
+async function domFallback(
+  page: Page,
+  isBileto: boolean
+): Promise<{
   title: string | null;
   image_url: string | null;
   start_date: string | null;
@@ -157,11 +161,16 @@ async function domFallback(page: Page): Promise<{
   body_text_sample: string;
   local_street_line: string | null;
   local_venue_name: string | null;
+  meta_description: string | null;
 }> {
-  return page.evaluate(() => {
+  return page.evaluate((biletoPage) => {
     const meta = (prop: string) =>
       document.querySelector(`meta[property="${prop}"]`)?.getAttribute('content')?.trim() || null;
     const bodyText = document.body?.innerText ?? '';
+    const meta_description =
+      meta('og:description') ||
+      document.querySelector('meta[name="description"]')?.getAttribute('content')?.trim() ||
+      null;
     const title =
       document.querySelector('h1')?.textContent?.trim() ||
       meta('og:title') ||
@@ -176,15 +185,26 @@ async function domFallback(page: Page): Promise<{
     const proseDateLine =
       bodyText.match(/De\s+\d{1,2}\s+de\s+[^\n;]+(?:;\s*até\s+[^\n.]+)?/i)?.[0]?.trim() ?? null;
 
-    const venue_name =
+    let venue_name =
       document.querySelector('[data-testid="event-location-name"]')?.textContent?.trim() ||
       document.querySelector('[class*="location"] h2')?.textContent?.trim() ||
       document.querySelector('[class*="location"] h3')?.textContent?.trim() ||
       null;
-    const address =
+    let address =
       document.querySelector('[data-testid="event-location-address"]')?.textContent?.trim() ||
       document.querySelector('[class*="address"]')?.textContent?.trim() ||
       null;
+
+    if (biletoPage && (!venue_name || !address)) {
+      const biletoLocLine =
+        bodyText.match(/evento\s+presencial\s+em\s+[^\n]+/i)?.[0] ??
+        bodyText.match(/local\s*:\s*[^\n]+/i)?.[0] ??
+        null;
+      if (biletoLocLine && !venue_name) {
+        const stripped = biletoLocLine.replace(/^local\s*:\s*/i, '').trim();
+        venue_name = stripped.split(',')[0]?.trim() || stripped;
+      }
+    }
 
     let local_street_line: string | null = null;
     let local_venue_name: string | null = null;
@@ -227,8 +247,9 @@ async function domFallback(page: Page): Promise<{
       body_text_sample: bodyText.slice(0, 14_000),
       local_street_line,
       local_venue_name,
+      meta_description,
     };
-  });
+  }, isBileto);
 }
 
 function domDatesFromText(dom: {
@@ -285,6 +306,101 @@ function toIsoDate(value: string): string {
   return d.toISOString();
 }
 
+function trimDescription(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  const normalized = value.replace(/\s+/g, ' ').trim();
+  return normalized.length >= 8 ? normalized.slice(0, 4000) : null;
+}
+
+function firstNonEmptyString(...values: Array<string | null | undefined>): string | null {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+function mergeSymplaParsedEventPages(
+  base: NormalizedSymplaEvent,
+  overlay: {
+    jsonLd: Record<string, JsonValue> | null;
+    dom: Awaited<ReturnType<typeof domFallback>>;
+    sympla_category: string | null;
+    app_category: NormalizedSymplaEvent['app_category'];
+    ticketUrl: string;
+    citySlug: string;
+    scrapedAtIso: string;
+  }
+): NormalizedSymplaEvent {
+  const { jsonLd, dom, sympla_category, app_category, ticketUrl, citySlug, scrapedAtIso } = overlay;
+  const domDates = domDatesFromText(dom);
+  const domLoc = domLocationFromText(dom);
+
+  const title = firstNonEmptyString(asString(jsonLd?.name), dom.title, base.title) ?? base.title;
+  const startRaw =
+    firstNonEmptyString(asString(jsonLd?.startDate), domDates.start_date, base.start_date) ??
+    base.start_date;
+  const start_date = /^\d{4}-\d{2}-\d{2}/.test(startRaw) ? toIsoDate(startRaw) : startRaw;
+  const endRaw =
+    firstNonEmptyString(asString(jsonLd?.endDate), domDates.end_date, dom.end_date, base.end_date) ??
+    null;
+  const end_date = endRaw
+    ? /^\d{4}-\d{2}-\d{2}/.test(endRaw)
+      ? toIsoDate(endRaw)
+      : endRaw
+    : null;
+
+  const { lat, lng, venueName, address } = geoFromLocation(jsonLd?.location);
+  const venue_name = firstNonEmptyString(venueName, domLoc.venue_name, base.venue_name);
+  const addressFormatted = firstNonEmptyString(address, domLoc.address, base.address);
+
+  const imageFromLd = jsonLd?.image;
+  let image_url: string | null = base.image_url;
+  if (typeof imageFromLd === 'string') image_url = imageFromLd;
+  else if (Array.isArray(imageFromLd) && typeof imageFromLd[0] === 'string') image_url = imageFromLd[0];
+  else if (imageFromLd && typeof imageFromLd === 'object' && !Array.isArray(imageFromLd)) {
+    image_url = asString((imageFromLd as Record<string, JsonValue>).url) ?? image_url;
+  }
+  image_url = image_url ?? dom.image_url;
+
+  const description = trimDescription(
+    firstNonEmptyString(asString(jsonLd?.description), dom.meta_description, base.description)
+  );
+
+  const coordinates: [number, number] | null =
+    lat != null && lng != null
+      ? [lng, lat]
+      : base.latitude != null && base.longitude != null
+        ? [base.longitude, base.latitude]
+        : base.coordinates;
+
+  const is_online = isOnlineFromJsonLd(jsonLd) || dom.is_online || base.is_online;
+  const is_free = jsonLd != null ? isFreeFromOffers(jsonLd.offers) : base.is_free;
+
+  return {
+    ...base,
+    title,
+    description,
+    start_date,
+    end_date,
+    venue_name,
+    address: addressFormatted,
+    latitude: lat ?? base.latitude,
+    longitude: lng ?? base.longitude,
+    coordinates,
+    image_url,
+    is_free,
+    is_online,
+    sympla_category: sympla_category ?? base.sympla_category,
+    app_category,
+    ticket_url: ticketUrl,
+    scraped_at: scrapedAtIso,
+    city_slug: citySlug,
+    listing_city_name: domLoc.listing_city_name ?? base.listing_city_name,
+    listing_state_code: domLoc.listing_state_code ?? base.listing_state_code,
+  };
+}
+
 export async function parseSymplaEventPage(
   page: Page,
   ticketUrl: string,
@@ -294,11 +410,32 @@ export async function parseSymplaEventPage(
   const external_id = symplaExternalIdFromUrl(ticketUrl);
   if (!external_id) return null;
 
+  const isBileto = isSymplaBiletoEventUrl(ticketUrl);
+  let fromNextData: NormalizedSymplaEvent | null = null;
+  if (isBileto) {
+    fromNextData = await readSymplaEventFromNextData(page, ticketUrl, citySlug, scrapedAtIso);
+  }
+
   const jsonLd = await readJsonLdEvent(page);
-  const dom = await domFallback(page);
+  const dom = await domFallback(page, isBileto);
   const sympla_category = await readSymplaCategoryFromDom(page);
   const mappedCategory = mapSymplaCategoryToApp(sympla_category);
-  const app_category = mappedCategory ?? 'shows';
+  const app_category = mappedCategory ?? fromNextData?.app_category ?? 'shows';
+
+  if (fromNextData) {
+    return mergeSymplaParsedEventPages(
+      { ...fromNextData, external_id, ticket_url: ticketUrl },
+      {
+        jsonLd,
+        dom,
+        sympla_category,
+        app_category,
+        ticketUrl,
+        citySlug,
+        scrapedAtIso,
+      }
+    );
+  }
 
   const title = asString(jsonLd?.name) ?? dom.title;
   const domDates = domDatesFromText(dom);
@@ -333,11 +470,9 @@ export async function parseSymplaEventPage(
   const coordinates: [number, number] | null =
     lat != null && lng != null ? [lng, lat] : null;
 
-  const descriptionRaw = asString(jsonLd?.description);
-  const description =
-    descriptionRaw && descriptionRaw.length >= 8
-      ? descriptionRaw.replace(/\s+/g, ' ').trim().slice(0, 4000)
-      : null;
+  const description = trimDescription(
+    firstNonEmptyString(asString(jsonLd?.description), dom.meta_description)
+  );
 
   return {
     external_id,

@@ -57,7 +57,9 @@ export function classifySymplaListingEvent(
     return { action: 'reject', reason: 'out_of_date_window' };
   }
 
-  const cityStatus = symplaEventTargetCityStatus(event, options.targetCitySlug);
+  const cityStatus = symplaEventTargetCityStatus(event, options.targetCitySlug, {
+    fromCityListing: true,
+  });
   if (cityStatus === 'mismatch') {
     return { action: 'reject', reason: 'wrong_city' };
   }

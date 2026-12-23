@@ -40,13 +40,15 @@ export function rejectSymplaEventForTargetCity(
 ): 'wrong_city' | 'city_unconfirmed' | null {
   if (event.is_online) return 'city_unconfirmed';
 
-  const status = symplaEventTargetCityStatus(event, targetCitySlug);
-  if (status === 'mismatch') return 'wrong_city';
-  if (status === 'confirmed') return null;
-
   const fromListing =
     options?.fromCityListing === true ||
     eventDiscoveredFromTargetCityListing(event, targetCitySlug);
+
+  const status = symplaEventTargetCityStatus(event, targetCitySlug, {
+    fromCityListing: fromListing,
+  });
+  if (status === 'mismatch') return 'wrong_city';
+  if (status === 'confirmed') return null;
   if (fromListing) return null;
 
   return 'city_unconfirmed';

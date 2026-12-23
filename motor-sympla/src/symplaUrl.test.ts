@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  isSymplaBiletoEventUrl,
   normalizeSymplaEventUrl,
   symplaExternalIdFromUrl,
   symplaListingPageUrl,
@@ -37,4 +38,6 @@ test('bileto URLs use bileto host and prefixed external id', () => {
   );
   assert.equal(symplaExternalIdFromUrl(raw), 'bileto-126867');
   assert.equal(symplaExternalIdFromUrl('https://www.sympla.com.br/evento/x/126867'), '126867');
+  assert.equal(isSymplaBiletoEventUrl(raw), true);
+  assert.equal(isSymplaBiletoEventUrl('https://www.sympla.com.br/evento/x/1'), false);
 });

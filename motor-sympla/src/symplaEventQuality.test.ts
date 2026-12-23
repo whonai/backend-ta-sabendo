@@ -53,6 +53,24 @@ test('rejectSymplaEventForTargetCity confia na vitrine em link Bileto sem cidade
   );
 });
 
+test('rejectSymplaEventForTargetCity aceita festival Bileto pelo título na vitrine de Salvador', () => {
+  assert.equal(
+    rejectSymplaEventForTargetCity(
+      base({
+        title: 'Festival de Verão de Salvador 2027',
+        ticket_url: 'https://bileto.sympla.com.br/event/999',
+        listing_city_name: 'São Paulo',
+        listing_state_code: 'SP',
+        venue_name: 'Arena Festival',
+        address: 'Arena Festival',
+      }),
+      'salvador-ba',
+      { fromCityListing: true }
+    ),
+    null
+  );
+});
+
 test('rejectSymplaEventForTargetCity rejeita endereço com outra cidade explícita', () => {
   assert.equal(
     rejectSymplaEventForTargetCity(

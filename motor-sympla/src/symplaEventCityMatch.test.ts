@@ -44,3 +44,46 @@ test('symplaEventTargetCityStatus detecta mismatch', () => {
     'mismatch'
   );
 });
+
+test('symplaEventTargetCityStatus na vitrine confia no título com município alvo', () => {
+  assert.equal(
+    symplaEventTargetCityStatus(
+      base({
+        title: 'Festival de Verão de Salvador 2027',
+        listing_city_name: 'São Paulo',
+        listing_state_code: 'SP',
+        address: 'Arena Festival',
+        venue_name: 'Arena Festival',
+      }),
+      'salvador-ba',
+      { fromCityListing: true }
+    ),
+    'confirmed'
+  );
+});
+
+test('symplaEventTargetCityStatus na vitrine mantém mismatch com cidade explícita no endereço', () => {
+  assert.equal(
+    symplaEventTargetCityStatus(
+      base({ address: 'Centro, Feira de Santana - BA' }),
+      'salvador-ba',
+      { fromCityListing: true }
+    ),
+    'mismatch'
+  );
+});
+
+test('symplaEventTargetCityStatus na vitrine fica unknown sem sinal de outra cidade', () => {
+  assert.equal(
+    symplaEventTargetCityStatus(
+      base({
+        ticket_url: 'https://bileto.sympla.com.br/event/126867',
+        address: 'Arena Festival',
+        venue_name: 'Arena Festival',
+      }),
+      'salvador-ba',
+      { fromCityListing: true }
+    ),
+    'unknown'
+  );
+});

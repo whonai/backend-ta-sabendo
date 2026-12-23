@@ -301,5 +301,7 @@ export function isSymplaApiEventDetailComplete(
   if (!hasSchedule || !hasAddress) return false;
 
   const cityTarget = (targetCitySlug ?? event.city_slug).trim();
-  return symplaEventTargetCityStatus(event, cityTarget) === 'confirmed';
+  return (
+    symplaEventTargetCityStatus(event, cityTarget, { fromCityListing: true }) === 'confirmed'
+  );
 }
