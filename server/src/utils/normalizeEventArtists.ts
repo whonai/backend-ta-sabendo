@@ -1,3 +1,4 @@
+import { isPlausibleEventArtistName } from './eventArtistNameQuality';
 import { formatEventTitle } from './sanitizePublicEventText';
 
 function normalizeArtistName(raw: string): string {
@@ -29,12 +30,12 @@ export function normalizeEventArtistsFromValues(
     for (const entry of artistsRaw) {
       if (entry == null) continue;
       const normalized = normalizeArtistName(String(entry));
-      if (normalized) parsed.push(normalized);
+      if (normalized && isPlausibleEventArtistName(normalized)) parsed.push(normalized);
     }
   } else if (typeof artistsRaw === 'string' && artistsRaw.trim()) {
     for (const part of artistsRaw.split(/[,;|/•]+/)) {
       const normalized = normalizeArtistName(part);
-      if (normalized) parsed.push(normalized);
+      if (normalized && isPlausibleEventArtistName(normalized)) parsed.push(normalized);
     }
   }
 
@@ -43,7 +44,7 @@ export function normalizeEventArtistsFromValues(
       legacyArtistRaw != null && String(legacyArtistRaw).trim()
         ? normalizeArtistName(String(legacyArtistRaw))
         : '';
-    if (legacy) return [legacy];
+    if (legacy && isPlausibleEventArtistName(legacy)) return [legacy];
     return undefined;
   }
 

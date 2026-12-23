@@ -1,5 +1,12 @@
 /** Mesma heurística do app/backend — ingestão Sympla sem depender do pacote server. */
 
+import {
+  EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE,
+  EVENT_ARTIST_SECTION_LABEL_RE,
+  filterPlausibleEventArtistNames,
+  isPlausibleEventArtistName,
+} from './eventArtistNameQuality.js';
+
 const FORMAT_PREFIX_WITH_CONNECTOR_RE =
   /^(?<format>roda\s+de\s+samba|samba\s+de\s+roda|show|live|dj\s+set|set\s+de\s+dj|apresenta[cç][aã]o|sarau|pe[cç]a|espet[aá]culo|festa|noite\s+de|dia\s+de|baile|pocket\s+show|ac[uú]stico|encontro\s+com)\s+(?:do|da|de|dos|das|com|o|a)\s+(?<attraction>.+)$/iu;
 
@@ -50,9 +57,6 @@ export function extractAttractionNamesFromEventTitle(title: string): string[] {
 
 const SPACED_PLUS_SPLIT_RE = /\s+\+\s+/;
 
-const LABELED_ATTRACTION_RE =
-  /(?:^|[\n•·]|\s)\s*(?:atra[cç][õo]es?|line-?\s*up|shows?|artistas?|composi[cç][aã]o|programa[cç][aã]o)\s*[:–\-]\s*(.+?)(?=$|[\n•·]|(?:\s{2,}))/giu;
-
 function dedupeAttractionNames(names: string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -88,7 +92,7 @@ function splitAttractionBlob(blob: string): string[] {
   const fromTitleHeuristic = extractAttractionNamesFromEventTitle(trimmed);
   if (fromTitleHeuristic.length) return fromTitleHeuristic;
 
-  if (trimmed.length >= 2 && trimmed.length <= 160) return [trimmed];
+  if (isPlausibleEventArtistName(trimmed)) return [trimmed];
   return [];
 }
 
@@ -98,7 +102,7 @@ function extractAttractionNamesFromEventDescription(description: string): string
 
   const collected: string[] = [];
 
-  for (const match of text.matchAll(LABELED_ATTRACTION_RE)) {
+  for (const match of text.matchAll(EVENT_ARTIST_SECTION_LABEL_GLOBAL_RE)) {
     const blob = match[1]?.trim();
     if (blob) collected.push(...splitAttractionBlob(blob));
   }
@@ -106,10 +110,7 @@ function extractAttractionNamesFromEventDescription(description: string): string
   for (const line of text.split(/\r?\n/)) {
     const trimmedLine = line.trim();
     if (!trimmedLine) continue;
-    collected.push(...extractAttractionNamesFromEventTitle(trimmedLine));
-    const inlineLabel = trimmedLine.match(
-      /^(?:atra[cç][õo]es?|line-?\s*up|shows?|artistas?)\s*[:–\-]\s*(.+)$/iu
-    );
+    const inlineLabel = trimmedLine.match(EVENT_ARTIST_SECTION_LABEL_RE);
     if (inlineLabel?.[1]) {
       collected.push(...splitAttractionBlob(inlineLabel[1]));
     }
@@ -125,5 +126,7 @@ export function extractAttractionNamesFromEventTitleAndDescription(
 ): string[] {
   const fromTitle = extractAttractionNamesFromEventTitle(title);
   const fromDescription = extractAttractionNamesFromEventDescription(description || '');
-  return dedupeAttractionNames([...fromTitle, ...fromDescription]);
+  return filterPlausibleEventArtistNames(
+    dedupeAttractionNames([...fromTitle, ...fromDescription])
+  );
 }
