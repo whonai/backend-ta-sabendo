@@ -1,10 +1,32 @@
 import { Router } from 'express';
 import VenueModel from '../models/venue';
-import EventModel from '../models/event';
 import { toAppEvent, toVenue } from '../mappers';
-import { PUBLIC_EVENT_STATUS_FILTER } from '../utils/publicEvents';
+import { readMemoryCache, writeMemoryCache } from '../utils/simpleMemoryCache';
+import {
+  findPublicScopedEventsLean,
+  publicScopedEventsCacheKey,
+  PUBLIC_SCOPED_EVENTS_CACHE_TTL_MS,
+} from '../services/events/publicScopedEventsQuery';
+import { buildMunicipalityScopeFilter } from '../services/events/publicEventsListFilter';
+import { resolveMunicipalityByCitySlug, resolveMunicipalityById } from '../services/geo/municipalityResolver';
+
+const VENUES_EVENTS_CACHE_NS = 'venues-scoped-events';
 
 const router = Router();
+
+function buildVenueScopeFilter(query: Record<string, string | undefined>): Record<string, unknown> | null {
+  const slug = (query.citySlug || '').trim().toLowerCase();
+  if (slug) {
+    const municipality = resolveMunicipalityByCitySlug(slug);
+    if (municipality?.municipalityIbgeId) {
+      return { municipalityIbgeId: municipality.municipalityIbgeId };
+    }
+    return null;
+  }
+  const ibge = (query.municipalityIbgeId || query.municipality || '').trim();
+  if (ibge) return buildMunicipalityScopeFilter(ibge, resolveMunicipalityById(ibge));
+  return null;
+}
 
 function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
   const toRad = (v: number) => (v * Math.PI) / 180;
@@ -22,11 +44,17 @@ router.get('/', async (req, res) => {
   const lat = req.query.lat !== undefined ? parseFloat(req.query.lat as string) : NaN;
   const lng = req.query.lng !== undefined ? parseFloat(req.query.lng as string) : NaN;
   const radius = parseFloat((req.query.radius as string) || '1000');
+  const query = req.query as Record<string, string | undefined>;
+  const venueScope = buildVenueScopeFilter(query);
 
-  const [venueDocs, eventDocs] = await Promise.all([
-    VenueModel.find().lean(),
-    EventModel.find(PUBLIC_EVENT_STATUS_FILTER).lean(),
-  ]);
+  const cacheKey = publicScopedEventsCacheKey(query);
+  let eventDocs = readMemoryCache<Record<string, unknown>[]>(VENUES_EVENTS_CACHE_NS, cacheKey);
+  if (!eventDocs) {
+    eventDocs = await findPublicScopedEventsLean(query);
+    writeMemoryCache(VENUES_EVENTS_CACHE_NS, cacheKey, eventDocs, PUBLIC_SCOPED_EVENTS_CACHE_TTL_MS);
+  }
+
+  const venueDocs = await VenueModel.find(venueScope ?? {}).lean();
 
   const events = eventDocs.map(e => toAppEvent(e as Record<string, unknown>));
   const eventCountByVenue = new Map<string, number>();

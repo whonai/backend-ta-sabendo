@@ -2,10 +2,44 @@
  * Campos consumidos por cards do app e pins do mapa — sem metadados pesados de ingestão.
  * Inclui `date`, `startTime`, `startDate`, `location` e `citySlug` (Sympla, Instagram, api_football).
  */
+/** Pulse, venues e agregações leves — sem `description` / campos de ingestão pesados. */
+export const PUBLIC_PULSE_VENUES_EVENT_SELECT = [
+  'id',
+  'title',
+  'category',
+  'venueName',
+  'address',
+  'neighborhood',
+  'coordinates',
+  'location',
+  'date',
+  'dayLabel',
+  'startTime',
+  'timeTbd',
+  'endTime',
+  'startDate',
+  'price',
+  'imageUrl',
+  'externalLink',
+  'interestedCount',
+  'goingCount',
+  'currentAttendees',
+  'status',
+  'origin',
+  'venueId',
+  'confirmationsCount',
+  'disputesCount',
+  'evidenceCount',
+  'reliabilityScore',
+  'municipalityIbgeId',
+  'municipalityName',
+  'municipalityUf',
+  'citySlug',
+].join(' ');
+
 export const PUBLIC_EVENTS_LIST_SELECT = [
   'id',
   'title',
-  'description',
   'artists',
   'category',
   'venueName',

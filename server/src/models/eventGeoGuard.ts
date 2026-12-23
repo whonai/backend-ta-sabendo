@@ -64,4 +64,25 @@ export function attachEventGeoGuard(schema: mongoose.Schema): void {
       partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
     }
   );
+
+  /** Upserts/idempotência por fonte — consultas com sort em `updatedAt`. */
+  schema.index(
+    { source: 1, externalId: 1, updatedAt: -1 },
+    {
+      name: 'events_source_externalId_updatedAt',
+      partialFilterExpression: {
+        source: { $type: 'string' },
+        externalId: { $type: 'string' },
+      },
+    }
+  );
+
+  /** Dedup/heurísticas por dia + título (status público). */
+  schema.index(
+    { date: 1, title: 1 },
+    {
+      name: 'events_date_title_public',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    }
+  );
 }

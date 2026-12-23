@@ -21,6 +21,16 @@ export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
     },
   },
   {
+    key: { source: 1, externalId: 1, updatedAt: -1 },
+    options: {
+      name: 'events_source_externalId_updatedAt',
+      partialFilterExpression: {
+        source: { $type: 'string' },
+        externalId: { $type: 'string' },
+      },
+    },
+  },
+  {
     key: { citySlug: 1, updatedAt: -1 },
     options: { name: 'events_citySlug_updatedAt' },
   },
@@ -43,6 +53,13 @@ export const EVENT_COLLECTION_INDEX_SPECS: MongoIndexSpec[] = [
   {
     key: { status: 1, date: 1, title: 1 },
     options: { name: 'events_dedup_status_date_title' },
+  },
+  {
+    key: { date: 1, title: 1 },
+    options: {
+      name: 'events_date_title_public',
+      partialFilterExpression: PUBLIC_EVENTS_PARTIAL_FILTER,
+    },
   },
   {
     key: { status: 1, startDate: 1 },

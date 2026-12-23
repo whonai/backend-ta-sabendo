@@ -1,14 +1,14 @@
 import { Router } from 'express';
+import { requireAdmin } from '../middleware/requireAdmin';
 
 const router = Router();
 
-router.get('/', (req, res) => {
-  // return request info for debugging
+router.get('/', requireAdmin, (req, res) => {
   res.json({
     headers: req.headers,
     query: req.query,
     path: req.path,
-    time: new Date().toISOString()
+    time: new Date().toISOString(),
   });
 });
 

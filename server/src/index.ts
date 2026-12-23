@@ -81,7 +81,9 @@ app.post('/api/admin/venues/:id/discover-instagram', requireAdmin, async (req, r
 });
 
 app.use('/api/admin', adminRouter);
-app.use('/api/debug', debugRouter);
+if (process.env.NODE_ENV !== 'production') {
+  app.use('/api/debug', requireAdmin, debugRouter);
+}
 
 /** Keep-alive + validação Mongo — público, leve (monitoramento externo). */
 app.get('/ping', pingHandler);
