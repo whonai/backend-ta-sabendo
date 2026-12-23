@@ -62,7 +62,7 @@ function extractLineupArtistNames($: cheerio.CheerioAPI): string[] {
     const container = $(el).closest('section, article, div').first();
     const scope = container.length > 0 ? container : $(el).parent();
     scope.find('a[href*="/artists/"], a[href*="/artist/"], li, p, span').each((__, child) => {
-      const tag = (child as cheerio.TagElement).name?.toLowerCase();
+      const tag = (child as cheerio.Element).name?.toLowerCase();
       if (tag === 'a') {
         pushUniqueName(names, $(child).text());
         return;

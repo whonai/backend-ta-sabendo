@@ -72,7 +72,7 @@ export async function persistSymplaEventsWithEnrichment(params: {
       if (doc.status === 'published') result.savedPublished += 1;
       else if (String(doc.status) === 'pending_location') result.savedPendingLocation += 1;
       const saved = await upsertEventWithEnrichment(doc, { store, unset: unsetBase });
-      countSaved(result, saved.action);
+      if (saved.action !== 'skip') countSaved(result, saved.action);
     }
 
     for (const { event, filterReason } of params.quarantined ?? []) {
@@ -89,7 +89,7 @@ export async function persistSymplaEventsWithEnrichment(params: {
         store,
         unset: { ...unsetBase, location: '', coordinates: '' },
       });
-      countSaved(result, saved.action);
+      if (saved.action !== 'skip') countSaved(result, saved.action);
     }
 
     return result;
