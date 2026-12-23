@@ -41,11 +41,20 @@ function hasVenueOrAddress(doc: Record<string, unknown>): boolean {
   return hasNonEmptyString(doc.address);
 }
 
+function hasArtists(doc: Record<string, unknown>): boolean {
+  const artists = doc.artists;
+  if (!Array.isArray(artists) || artists.length === 0) return false;
+  return artists.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
+}
+
 /** Evento já persistido com dados suficientes para publicação sem nova página de detalhe. */
 export function isBilheteriaDigitalEventDocComplete(doc: Record<string, unknown>): boolean {
   if (!hasStartDate(doc.startDate)) return false;
   if (!hasVenueOrAddress(doc)) return false;
-  return hasNonEmptyString(doc.imageUrl);
+  if (!hasNonEmptyString(doc.imageUrl)) return false;
+  if (!hasNonEmptyString(doc.description)) return false;
+  if (!hasArtists(doc)) return false;
+  return true;
 }
 
 function indexRow(
@@ -111,6 +120,8 @@ export async function findBilheteriaDigitalMongoDetailCacheForListing(
             venueName: 1,
             address: 1,
             imageUrl: 1,
+            description: 1,
+            artists: 1,
           },
         }
       )

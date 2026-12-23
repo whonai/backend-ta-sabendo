@@ -99,7 +99,7 @@ export async function collectBilheteriaDigitalEventsForUf(
         externalId,
         eventoId: detail.eventoId,
         title,
-        description: detail.description || title,
+        description: detail.description?.trim() || '',
         date: schedule.start,
         endDate: schedule.end,
         timeTbd: schedule.timeTbd,

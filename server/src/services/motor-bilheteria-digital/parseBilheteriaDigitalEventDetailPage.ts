@@ -73,6 +73,56 @@ function isGenericOgImage(url: string | undefined): boolean {
   return /logo-bd-og\.png/i.test(url);
 }
 
+function normalizeBlockText(raw: string): string {
+  return raw.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Texto informativo completo (vários blocos `.conteudo-longo-texto` quando existirem). */
+function readEventDescription($: cheerio.CheerioAPI): string {
+  const parts: string[] = [];
+
+  const pushUnique = (text: string) => {
+    const normalized = normalizeBlockText(text);
+    if (!normalized) return;
+    if (parts.some((existing) => existing === normalized)) return;
+    parts.push(normalized);
+  };
+
+  $('#bloco-informacoes-evento .conteudo-longo-texto').each((_, el) => {
+    pushUnique($(el).text());
+  });
+
+  if (parts.length === 0) {
+    $('.conteudo-longo-texto').each((_, el) => {
+      pushUnique($(el).text());
+    });
+  }
+
+  return parts.join('\n\n').slice(0, 4_000);
+}
+
+/** Badges / subtítulos com nomes de atração, quando a página expõe fora do bloco longo. */
+function readAttractionHintText($: cheerio.CheerioAPI): string {
+  const hints: string[] = [];
+  const selectors = [
+    '.badge-atracao',
+    '.atracao-evento',
+    '.box-atracoes',
+    '[class*="atracao"]',
+    '[class*="line-up"]',
+    '[class*="lineup"]',
+  ];
+
+  for (const selector of selectors) {
+    $(selector).each((_, el) => {
+      const text = normalizeBlockText($(el).text());
+      if (text.length >= 2 && text.length <= 240) hints.push(text);
+    });
+  }
+
+  return [...new Set(hints)].join('\n').slice(0, 1_000);
+}
+
 export function parseBilheteriaDigitalEventDetailPage(
   html: string,
   listingContext?: {
@@ -84,13 +134,9 @@ export function parseBilheteriaDigitalEventDetailPage(
 ): BilheteriaDigitalEventDetailPage {
   const $ = cheerio.load(html);
 
-  const description = $('#bloco-informacoes-evento .conteudo-longo-texto')
-    .first()
-    .text()
-    .replace(/\u2060/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 4_000);
+  const descriptionBody = readEventDescription($);
+  const attractionHints = readAttractionHintText($);
+  const description = [descriptionBody, attractionHints].filter(Boolean).join('\n\n').slice(0, 4_000);
 
   const title =
     $('h1.title').first().text().replace(/\s+/g, ' ').trim() || listingContext?.title?.trim() || '';
@@ -143,7 +189,7 @@ export function parseBilheteriaDigitalEventDetailPage(
 
   return {
     eventoId: readEventoId($),
-    description: description || title,
+    description,
     schedule: schedule ?? undefined,
     venueName,
     cityLine: cityLine || `${geo.municipalityName} - ${geo.stateUf}`.trim(),

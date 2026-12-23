@@ -89,12 +89,14 @@ describe('motor-bilheteria-digital', () => {
     expect(bilheteriaDigitalExternalIdFromSlug('SOM-DE-JORGE')).toBe('som-de-jorge');
   });
 
-  it('isBilheteriaDigitalEventDocComplete exige startDate, local e imagem', () => {
+  it('isBilheteriaDigitalEventDocComplete exige startDate, local, imagem, descrição e artistas', () => {
     expect(
       isBilheteriaDigitalEventDocComplete({
         startDate: '2025-12-25T15:00:00.000Z',
         venueName: 'Chácara Baluarte',
         imageUrl: 'https://cdn.example/flyer.jpg',
+        description: 'Atrações: Banda Example',
+        artists: ['Banda Example'],
       })
     ).toBe(true);
     expect(
@@ -102,6 +104,8 @@ describe('motor-bilheteria-digital', () => {
         startDate: '2025-12-25T15:00:00.000Z',
         venueName: 'Local a confirmar',
         imageUrl: 'https://cdn.example/flyer.jpg',
+        description: 'Atrações: Banda Example',
+        artists: ['Banda Example'],
       })
     ).toBe(false);
     expect(
@@ -109,6 +113,24 @@ describe('motor-bilheteria-digital', () => {
         startDate: '2025-12-25T15:00:00.000Z',
         address: 'Rua Exemplo, 1',
         imageUrl: '',
+        description: 'Atrações: Banda Example',
+        artists: ['Banda Example'],
+      })
+    ).toBe(false);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Chácara Baluarte',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+        artists: ['Banda Example'],
+      })
+    ).toBe(false);
+    expect(
+      isBilheteriaDigitalEventDocComplete({
+        startDate: '2025-12-25T15:00:00.000Z',
+        venueName: 'Chácara Baluarte',
+        imageUrl: 'https://cdn.example/flyer.jpg',
+        description: 'Line-up: Banda Example',
       })
     ).toBe(false);
   });

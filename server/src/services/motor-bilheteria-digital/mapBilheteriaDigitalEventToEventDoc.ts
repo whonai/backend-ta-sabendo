@@ -1,6 +1,6 @@
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
-import { extractAttractionNamesFromEventTitle } from '../../utils/extractAttractionFromEventTitle';
+import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
@@ -62,7 +62,9 @@ export async function mapBilheteriaDigitalEventToEventDraft(
   const appId = `bilheteria-digital-${externalId}`;
   const title = sanitizeEventTitle(formatEventTitle(event.title));
   const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
-  const artists = normalizeEventArtistsFromValues(extractAttractionNamesFromEventTitle(title));
+  const artists = normalizeEventArtistsFromValues(
+    extractAttractionNamesFromEventTitleAndDescription(title, description)
+  );
 
   const priceLabel = event.isFree
     ? 'Gratuito'
