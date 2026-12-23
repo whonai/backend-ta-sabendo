@@ -17,6 +17,12 @@ function dbNameFromUri(uri: string): string {
 }
 
 /** Converte `updatedAt` do documento (ISO string ou Date) para epoch ms. */
+function symplaMongoDocHasArtists(doc: Record<string, unknown>): boolean {
+  const artists = doc.artists;
+  if (!Array.isArray(artists) || artists.length === 0) return false;
+  return artists.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
+}
+
 export function symplaEventUpdatedAtMs(raw: unknown): number | null {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return raw.getTime();
@@ -78,24 +84,35 @@ export async function findRecentlyUpdatedSymplaExternalIds(
             { $or: [{ updatedAt: { $gte: cutoffDate } }, { updatedAt: { $gte: cutoffIso } }] },
           ],
         },
-        { projection: { externalId: 1, external_id: 1, source: 1, linkedSources: 1, updatedAt: 1 } }
+        {
+          projection: {
+            externalId: 1,
+            external_id: 1,
+            source: 1,
+            linkedSources: 1,
+            updatedAt: 1,
+            artists: 1,
+          },
+        }
       )
       .toArray();
 
     const fresh = new Set<string>();
     for (const row of rows) {
-      const ms = symplaEventUpdatedAtMs(row.updatedAt);
+      const doc = row as Record<string, unknown>;
+      const ms = symplaEventUpdatedAtMs(doc.updatedAt);
       if (ms == null || ms < cutoff) continue;
-      if (row.source === 'sympla') {
+      if (!symplaMongoDocHasArtists(doc)) continue;
+      if (doc.source === 'sympla') {
         const id =
-          typeof row.externalId === 'string'
-            ? row.externalId
-            : typeof row.external_id === 'string'
-              ? row.external_id
+          typeof doc.externalId === 'string'
+            ? doc.externalId
+            : typeof doc.external_id === 'string'
+              ? doc.external_id
               : '';
         if (id) fresh.add(id);
       }
-      const links = Array.isArray(row.linkedSources) ? row.linkedSources : [];
+      const links = Array.isArray(doc.linkedSources) ? doc.linkedSources : [];
       for (const link of links) {
         if (!link || typeof link !== 'object') continue;
         const source = String((link as { source?: string }).source || '');

@@ -1,6 +1,6 @@
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
-import { extractAttractionNamesFromEventTitle } from '../../utils/extractAttractionFromEventTitle';
+import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
@@ -75,7 +75,9 @@ export async function mapTicketmakerEventToEventDraft(
   const appId = `ticketmaker-${externalId}`;
   const title = sanitizeEventTitle(formatEventTitle(event.title));
   const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
-  const artists = normalizeEventArtistsFromValues(extractAttractionNamesFromEventTitle(title));
+  const artists = normalizeEventArtistsFromValues(
+    extractAttractionNamesFromEventTitleAndDescription(title, description)
+  );
   const isFree = event.isFree || detectSescIsFree(`${description} ${title}`, event.sourceUrl);
 
   const baseDraft: Record<string, unknown> = {

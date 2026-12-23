@@ -4,7 +4,14 @@ export type TicketmakerMongoSnapshot = {
   externalId: string;
   contentHash?: string;
   updatedAtMs: number | null;
+  hasArtists: boolean;
 };
+
+function mongoDocHasArtists(doc: Record<string, unknown>): boolean {
+  const artists = doc.artists;
+  if (!Array.isArray(artists) || artists.length === 0) return false;
+  return artists.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
+}
 
 function dbNameFromUri(uri: string): string {
   const fromEnv = process.env.MONGODB_DB?.trim();
@@ -45,20 +52,22 @@ export async function findTicketmakerMongoSnapshots(
     const rows = await col
       .find(
         { source: 'ticketmaker', externalId: { $in: unique } },
-        { projection: { externalId: 1, updatedAt: 1, ticketmakerContentHash: 1 } }
+        { projection: { externalId: 1, updatedAt: 1, ticketmakerContentHash: 1, artists: 1 } }
       )
       .toArray();
 
     for (const row of rows) {
-      const externalId = String(row.externalId || '').trim();
+      const doc = row as Record<string, unknown>;
+      const externalId = String(doc.externalId || '').trim();
       if (!externalId) continue;
       out.set(externalId, {
         externalId,
         contentHash:
-          typeof row.ticketmakerContentHash === 'string'
-            ? row.ticketmakerContentHash
+          typeof doc.ticketmakerContentHash === 'string'
+            ? doc.ticketmakerContentHash
             : undefined,
-        updatedAtMs: updatedAtMs(row.updatedAt),
+        updatedAtMs: updatedAtMs(doc.updatedAt),
+        hasArtists: mongoDocHasArtists(doc),
       });
     }
     return out;

@@ -159,7 +159,7 @@ export async function runTicketmakerCollectBatch(
       if (options.forceRefresh) return true;
       const snap = snapshots.get(stub.externalId);
       if (!snap) return true;
-      if (snap.contentHash && snap.contentHash === stub.contentHash) {
+      if (snap.contentHash && snap.contentHash === stub.contentHash && snap.hasArtists) {
         skippedUnchanged += 1;
         return false;
       }
