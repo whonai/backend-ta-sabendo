@@ -64,7 +64,7 @@ export async function runMeuBilheteCollectBatch(
       );
     }
     if (collected.usedPlaywrightFallback) {
-      console.log('[collect:meubilhete] listagem obtida via fallback Playwright');
+      console.log('[collect:meubilhete] coleta via sessão Playwright (config + API no browser)');
     }
 
     for (const event of collected.events) {

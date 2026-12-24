@@ -1,8 +1,8 @@
 import { formatEventTitle } from '../motor-sesc/formatEventTitle';
 import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 import { isEventScheduleInIngestCollectHorizon, ingestCollectWindow } from '../events/ingestCollectHorizon';
-import { fetchMeuBilheteSiteConfig, meuBilheteApiRequest, sleepMeuBilheteRateLimit } from './meuBilheteHttp';
-import { meuBilheteBrowserFetchPublicEvents } from './meuBilheteBrowser';
+import { meuBilhetePreferBrowserSession, sleepMeuBilheteRateLimit } from './meuBilheteHttp';
+import { withMeuBilheteBrowserSession, type MeuBilheteBrowserSession } from './meuBilheteBrowser';
 import {
   findMeuBilheteMongoDetailCacheForListing,
   resolveMeuBilheteListingDetailCacheHit,
@@ -37,29 +37,12 @@ export type MeuBilheteCollectResult = {
   usedPlaywrightFallback: boolean;
 };
 
-async function fetchPublicEventRows(
-  options: MeuBilheteCollectOptions
-): Promise<{ rows: MeuBilhetePublicEventRaw[]; usedPlaywrightFallback: boolean }> {
-  const creds = await fetchMeuBilheteSiteConfig();
-  try {
-    await sleepMeuBilheteRateLimit();
-    const result = await meuBilheteApiRequest<MeuBilhetePublicEventRaw[]>(creds, '/event/public');
-    return { rows: Array.isArray(result) ? result : [], usedPlaywrightFallback: false };
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.warn(`[collect:meubilhete] API listagem falhou (${message}) — tentando Playwright`);
-    const rows = await meuBilheteBrowserFetchPublicEvents(creds);
-    return { rows, usedPlaywrightFallback: true };
-  }
-}
-
-async function fetchTicketPricing(
-  creds: Awaited<ReturnType<typeof fetchMeuBilheteSiteConfig>>,
+async function fetchTicketPricingInBrowser(
+  session: MeuBilheteBrowserSession,
   eventId: string
 ): Promise<{ priceMin?: number; priceText: string; isFree: boolean }> {
   await sleepMeuBilheteRateLimit();
-  const sectors = await meuBilheteApiRequest<MeuBilheteTicketSectorPayload[]>(
-    creds,
+  const sectors = await session.apiGetResult<MeuBilheteTicketSectorPayload[]>(
     `/event-ticket-public/${encodeURIComponent(eventId)}`
   );
   const { priceMin, isFree } = minTicketPriceFromMeuBilheteSectors(sectors);
@@ -76,96 +59,104 @@ export async function collectMeuBilheteEvents(
   const ignoreDetailCache =
     options.ignoreDetailCache === true ||
     collectIgnoreCacheFromEnv(env, ['MEUBILHETE_IGNORE_CACHE']);
+  const usedPlaywrightFallback = meuBilhetePreferBrowserSession(env);
 
   if (ignoreDetailCache) {
     console.log(
       '[collect:meubilhete] MEUBILHETE_IGNORE_CACHE ativo — reprocessando eventos (sem pular cache <24h).'
     );
   }
-
-  const creds = await fetchMeuBilheteSiteConfig();
-  const { rows, usedPlaywrightFallback } = await fetchPublicEventRows(options);
-  const cards = parseMeuBilhetePublicListingPayload(rows, creds.site);
-  const rawByExternalId = new Map<string, MeuBilhetePublicEventRaw>();
-  for (const raw of rows) {
-    const slug = raw.slugs?.[0]?.trim().toLowerCase();
-    const key = slug || String(raw.id ?? '').trim();
-    if (key) rawByExternalId.set(key.toLowerCase(), raw);
+  if (usedPlaywrightFallback) {
+    console.log('[collect:meubilhete] coleta via Playwright (sessão browser / bypass WAF)');
   }
 
-  const detailCache =
-    options.dryRun || ignoreDetailCache
-      ? new Map()
-      : await findMeuBilheteMongoDetailCacheForListing(cards, {
-          mongoUri: options.mongoUri,
-          onWarning: (message) => console.warn(message),
-        });
+  return withMeuBilheteBrowserSession(async (session) => {
+    const creds = await session.ensureSiteConfig();
+    await sleepMeuBilheteRateLimit();
+    const rows: MeuBilhetePublicEventRaw[] = await session.fetchPublicEvents();
 
-  const events: MeuBilheteNormalizedEvent[] = [];
-  let listed = 0;
-  let priceErrors = 0;
-  let detailSkippedFresh = 0;
-  const touchedCompleteExternalIds: string[] = [];
-
-  for (const card of cards) {
-    listed += 1;
-    const raw =
-      rawByExternalId.get(card.externalId.toLowerCase()) ??
-      rawByExternalId.get(card.eventId.toLowerCase());
-    if (!raw) continue;
-
-    const preview = normalizeMeuBilheteEventFromRaw(raw, creds.site);
-    if (!preview) continue;
-
-    if (!matchMeuBilheteLocationFilter(preview, locationFilter)) continue;
-
-    if (
-      !isEventScheduleInIngestCollectHorizon(preview.date, preview.endDate, {
-        fromYmd: window.fromYmd,
-        toYmd: window.toYmd,
-      })
-    ) {
-      continue;
+    const cards = parseMeuBilhetePublicListingPayload(rows, creds.site);
+    const rawByExternalId = new Map<string, MeuBilhetePublicEventRaw>();
+    for (const raw of rows) {
+      const slug = raw.slugs?.[0]?.trim().toLowerCase();
+      const key = slug || String(raw.id ?? '').trim();
+      if (key) rawByExternalId.set(key.toLowerCase(), raw);
     }
 
-    if (!ignoreDetailCache) {
-      const cacheHit = resolveMeuBilheteListingDetailCacheHit(card, detailCache);
-      if (cacheHit?.complete) {
-        detailSkippedFresh += 1;
-        touchedCompleteExternalIds.push(cacheHit.externalId);
+    const detailCache =
+      options.dryRun || ignoreDetailCache
+        ? new Map()
+        : await findMeuBilheteMongoDetailCacheForListing(cards, {
+            mongoUri: options.mongoUri,
+            onWarning: (message) => console.warn(message),
+          });
+
+    const events: MeuBilheteNormalizedEvent[] = [];
+    let listed = 0;
+    let priceErrors = 0;
+    let detailSkippedFresh = 0;
+    const touchedCompleteExternalIds: string[] = [];
+
+    for (const card of cards) {
+      listed += 1;
+      const raw =
+        rawByExternalId.get(card.externalId.toLowerCase()) ??
+        rawByExternalId.get(card.eventId.toLowerCase());
+      if (!raw) continue;
+
+      const preview = normalizeMeuBilheteEventFromRaw(raw, creds.site);
+      if (!preview) continue;
+
+      if (!matchMeuBilheteLocationFilter(preview, locationFilter)) continue;
+
+      if (
+        !isEventScheduleInIngestCollectHorizon(preview.date, preview.endDate, {
+          fromYmd: window.fromYmd,
+          toYmd: window.toYmd,
+        })
+      ) {
         continue;
       }
+
+      if (!ignoreDetailCache) {
+        const cacheHit = resolveMeuBilheteListingDetailCacheHit(card, detailCache);
+        if (cacheHit?.complete) {
+          detailSkippedFresh += 1;
+          touchedCompleteExternalIds.push(cacheHit.externalId);
+          continue;
+        }
+      }
+
+      let pricing: { priceMin?: number; priceText: string; isFree: boolean } = {
+        priceMin: preview.priceMin,
+        priceText: 'Ingressos',
+        isFree: false,
+      };
+      try {
+        pricing = await fetchTicketPricingInBrowser(session, card.eventId);
+      } catch (err: unknown) {
+        priceErrors += 1;
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[collect:meubilhete] preços eventId=${card.eventId} (${formatEventTitle(card.title)}): ${message}`
+        );
+      }
+
+      const normalized = normalizeMeuBilheteEventFromRaw(raw, creds.site, {
+        priceMin: pricing.priceMin,
+        priceText: pricing.priceText,
+        isFree: pricing.isFree,
+      });
+      if (normalized) events.push(normalized);
     }
 
-    let pricing: { priceMin?: number; priceText: string; isFree: boolean } = {
-      priceMin: preview.priceMin,
-      priceText: 'Ingressos',
-      isFree: false,
+    return {
+      events,
+      listed,
+      priceErrors,
+      detailSkippedFresh,
+      touchedCompleteExternalIds,
+      usedPlaywrightFallback,
     };
-    try {
-      pricing = await fetchTicketPricing(creds, card.eventId);
-    } catch (err: unknown) {
-      priceErrors += 1;
-      const message = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `[collect:meubilhete] preços eventId=${card.eventId} (${formatEventTitle(card.title)}): ${message}`
-      );
-    }
-
-    const normalized = normalizeMeuBilheteEventFromRaw(raw, creds.site, {
-      priceMin: pricing.priceMin,
-      priceText: pricing.priceText,
-      isFree: pricing.isFree,
-    });
-    if (normalized) events.push(normalized);
-  }
-
-  return {
-    events,
-    listed,
-    priceErrors,
-    detailSkippedFresh,
-    touchedCompleteExternalIds,
-    usedPlaywrightFallback,
-  };
+  });
 }

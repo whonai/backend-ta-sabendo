@@ -39,12 +39,47 @@ function authHeaders(creds: MeuBilheteApiCredentials): Record<string, string> {
   };
 }
 
-function parseApiBaseUrlFromSiteHtml(html: string): string | undefined {
+export function parseApiBaseUrlFromMeuBilheteSiteHtml(html: string): string | undefined {
   const match = html.match(/apiUrl:"(https?:\/\/[^"]+)"/);
   return match?.[1]?.trim();
 }
 
-export async function fetchMeuBilheteSiteConfig(): Promise<MeuBilheteSiteConfig> {
+/** Padrão: Playwright (WAF CloudFront). `MEUBILHETE_BROWSER=false` força HTTP direto. */
+export function meuBilhetePreferBrowserSession(env: NodeJS.ProcessEnv = process.env): boolean {
+  const flag = env.MEUBILHETE_BROWSER?.trim().toLowerCase();
+  if (flag === 'false' || flag === '0' || flag === 'off') return false;
+  if (flag === 'true' || flag === '1' || flag === 'on') return true;
+  return true;
+}
+
+export function buildMeuBilheteSiteConfigFromJson(
+  configJson: Record<string, unknown>,
+  html?: string
+): MeuBilheteSiteConfig {
+  const apiAccessToken = String(configJson.apiAccessToken || '').trim();
+  const apiAccessPdv = String(configJson.apiAccessPdv || '').trim();
+  const apiCompanyId = String(configJson.apiCompanyId || '').trim();
+  if (!apiAccessToken || !apiCompanyId) {
+    throw new Error('Meu Bilhete /api/config sem apiAccessToken ou apiCompanyId');
+  }
+
+  let apiBaseUrl = MEUBILHETE_DEFAULT_API_BASE_URL;
+  if (html) {
+    const fromHtml = parseApiBaseUrlFromMeuBilheteSiteHtml(html);
+    if (fromHtml) apiBaseUrl = fromHtml.replace(/\/$/, '');
+  }
+
+  return {
+    apiBaseUrl,
+    apiAccessToken,
+    apiAccessPdv,
+    apiCompanyId,
+    site: String(configJson.site || MEUBILHETE_SITE_ORIGIN).trim(),
+    appName: String(configJson.appName || 'Meu Bilhete').trim(),
+  };
+}
+
+async function fetchMeuBilheteSiteConfigViaHttp(): Promise<MeuBilheteSiteConfig> {
   const [configRes, homeRes] = await Promise.all([
     fetch(`${MEUBILHETE_SITE_ORIGIN}/api/config`, {
       signal: meuBilheteFetchSignal(),
@@ -67,28 +102,21 @@ export async function fetchMeuBilheteSiteConfig(): Promise<MeuBilheteSiteConfig>
   }
 
   const configJson = (await configRes.json()) as Record<string, unknown>;
-  const apiAccessToken = String(configJson.apiAccessToken || '').trim();
-  const apiAccessPdv = String(configJson.apiAccessPdv || '').trim();
-  const apiCompanyId = String(configJson.apiCompanyId || '').trim();
-  if (!apiAccessToken || !apiCompanyId) {
-    throw new Error('Meu Bilhete /api/config sem apiAccessToken ou apiCompanyId');
-  }
-
-  let apiBaseUrl = MEUBILHETE_DEFAULT_API_BASE_URL;
+  let html: string | undefined;
   if (homeRes.ok) {
-    const html = await homeRes.text();
-    const fromHtml = parseApiBaseUrlFromSiteHtml(html);
-    if (fromHtml) apiBaseUrl = fromHtml.replace(/\/$/, '');
+    html = await homeRes.text();
   }
+  return buildMeuBilheteSiteConfigFromJson(configJson, html);
+}
 
-  return {
-    apiBaseUrl,
-    apiAccessToken,
-    apiAccessPdv,
-    apiCompanyId,
-    site: String(configJson.site || MEUBILHETE_SITE_ORIGIN).trim(),
-    appName: String(configJson.appName || 'Meu Bilhete').trim(),
-  };
+export async function fetchMeuBilheteSiteConfig(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<MeuBilheteSiteConfig> {
+  if (meuBilhetePreferBrowserSession(env)) {
+    const { withMeuBilheteBrowserSession } = await import('./meuBilheteBrowser');
+    return withMeuBilheteBrowserSession((session) => session.ensureSiteConfig());
+  }
+  return fetchMeuBilheteSiteConfigViaHttp();
 }
 
 export async function meuBilheteApiRequest<T>(

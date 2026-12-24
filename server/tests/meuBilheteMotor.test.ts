@@ -7,6 +7,11 @@ import {
 } from '../src/services/motor-meubilhete/parseMeuBilhetePublicApi';
 import { minTicketPriceFromMeuBilheteSectors } from '../src/services/motor-meubilhete/parseMeuBilheteTicketPrices';
 import { meuBilheteCleanTicketUrl } from '../src/services/motor-meubilhete/meuBilheteUrl';
+import {
+  buildMeuBilheteSiteConfigFromJson,
+  meuBilhetePreferBrowserSession,
+  parseApiBaseUrlFromMeuBilheteSiteHtml,
+} from '../src/services/motor-meubilhete/meuBilheteHttp';
 
 const SAMPLE_LISTING: unknown[] = [
   {
@@ -92,6 +97,27 @@ describe('motor-meubilhete', () => {
     expect(isEventScheduleInIngestCollectHorizon(futureStart, null, window)).toBe(
       false
     );
+  });
+
+  it('buildMeuBilheteSiteConfigFromJson lê tokens e apiUrl no HTML', () => {
+    const html = 'window.__NUXT__={apiUrl:"https://api.example.com/v2"}';
+    expect(parseApiBaseUrlFromMeuBilheteSiteHtml(html)).toBe('https://api.example.com/v2');
+    const cfg = buildMeuBilheteSiteConfigFromJson(
+      {
+        apiAccessToken: 'tok',
+        apiAccessPdv: 'pdv',
+        apiCompanyId: 'cid',
+        site: 'https://www.meubilhete.com.br',
+      },
+      html
+    );
+    expect(cfg.apiBaseUrl).toBe('https://api.example.com/v2');
+    expect(cfg.apiAccessToken).toBe('tok');
+  });
+
+  it('meuBilhetePreferBrowserSession usa Playwright por padrão', () => {
+    expect(meuBilhetePreferBrowserSession({ MEUBILHETE_BROWSER: 'false' })).toBe(false);
+    expect(meuBilhetePreferBrowserSession({})).toBe(true);
   });
 
   it('isMeuBilheteEventDocCacheHit exige documento completo e updatedAt <24h', () => {
