@@ -1,9 +1,10 @@
 name: Scrape Meu Bilhete → Mongo
 
 on:
-  schedule:
-    # Diário — 07:30 UTC (04:30 BRT), entre Ingresse e Click Feira
-    - cron: '30 7 * * *'
+  # Agendamento desativado — só disparo manual (economia de minutos GHA).
+  # schedule:
+  #   # Diário — 07:30 UTC (04:30 BRT), entre Ingresse e Click Feira
+  #   - cron: '30 7 * * *'
   workflow_dispatch:
     inputs:
       states:
