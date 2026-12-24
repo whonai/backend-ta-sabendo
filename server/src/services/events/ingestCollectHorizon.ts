@@ -36,3 +36,23 @@ export function isEventDateInIngestCollectRange(
   if (!ymd) return false;
   return ymd >= window.fromYmd && ymd <= window.toYmd;
 }
+
+/**
+ * Horizonte de 45d com eventos em andamento: `endDate >= hoje` mesmo se `startDate` já passou.
+ */
+export function isEventScheduleInIngestCollectHorizon(
+  start: Date,
+  end: Date | undefined | null,
+  window: { fromYmd: string; toYmd: string }
+): boolean {
+  const startYmd = eventYmdInBahia(start);
+  if (!startYmd) return false;
+  const endYmd =
+    end && !Number.isNaN(end.getTime()) ? eventYmdInBahia(end) : startYmd;
+  if (!endYmd) return false;
+  if (endYmd < window.fromYmd) return false;
+  if (startYmd > window.toYmd) return false;
+  if (startYmd >= window.fromYmd && startYmd <= window.toYmd) return true;
+  if (startYmd < window.fromYmd && endYmd >= window.fromYmd) return true;
+  return false;
+}

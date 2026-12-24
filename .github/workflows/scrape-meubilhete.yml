@@ -1,0 +1,69 @@
+name: Scrape Meu Bilhete → Mongo
+
+on:
+  schedule:
+    # Diário — 07:30 UTC (04:30 BRT), entre Ingresse e Click Feira
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+    inputs:
+      states:
+        description: 'UFs separadas por vírgula (ex. BA, GO) — vazio usa vars.MEUBILHETE_STATES ou todas'
+        required: false
+        default: ''
+      cities:
+        description: 'Cidades (slugs ou nomes, ex. salvador, goiania) — vazio usa vars.MEUBILHETE_CITIES ou todas'
+        required: false
+        default: ''
+      ignore_cache:
+        description: 'Reprocessar eventos com documento completo no Mongo (MEUBILHETE_IGNORE_CACHE=true)'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: scrape-meubilhete-${{ github.event.schedule || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CI: true
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      MEUBILHETE_IGNORE_CACHE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ignore_cache == 'true' && 'true' || '' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            motor-sympla/package-lock.json
+            server/package-lock.json
+
+      - name: Build motor-sympla
+        working-directory: motor-sympla
+        run: npm ci && npm run build
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Install Playwright Chromium (fallback listagem)
+        working-directory: server
+        run: npx playwright install chromium
+
+      - name: Coleta Meu Bilhete e upsert no Mongo
+        working-directory: server
+        env:
+          NODE_ENV: production
+          MEUBILHETE_STATES: ${{ github.event.inputs.states || vars.MEUBILHETE_STATES }}
+          MEUBILHETE_CITIES: ${{ github.event.inputs.cities || vars.MEUBILHETE_CITIES }}
+        run: npm run collect:meubilhete

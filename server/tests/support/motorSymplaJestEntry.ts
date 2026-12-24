@@ -23,3 +23,8 @@ export {
   normalizeEventIngestPayload,
   type NormalizeEventIngestOptions,
 } from '../../../motor-sympla/src/normalizeEventPayload';
+export {
+  lookupTouristDistrictByPlaceName,
+  lookupTouristDistrictByCitySlug,
+  resolveOfficialCitySlugFromDistrictSlug,
+} from '../../../motor-sympla/src/touristDistrictMunicipalityAliases';

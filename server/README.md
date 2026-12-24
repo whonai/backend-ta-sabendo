@@ -15,6 +15,22 @@ Config:
 
 APIs estão prefixadas por `/api`.
 
+## Motores de coleta (ticketeiras → Mongo)
+
+Scripts em `npm run collect:*` — cada um faz upsert na collection `events` via `event-ingest` (`upsertEventWithEnrichment`), com workflow em `.github/workflows/scrape-*.yml` no monorepo:
+
+| Motor | Script | Workflow |
+| --- | --- | --- |
+| Sympla | `collect:sympla` | `scrape-sympla.yml` |
+| TicketMaker | `collect:ticketmaker` | `scrape-ticketmaker.yml` |
+| Bilheteria Digital | `collect:bilheteria-digital` | `scrape-bilheteria-digital.yml` |
+| Ingresse | `collect:ingresse` | `scrape-ingresse.yml` |
+| Shotgun | `collect:shotgun` | `scrape-shotgun.yml` |
+| Meu Bilhete | `collect:meubilhete` | `scrape-meubilhete.yml` |
+| Click Feira | `collect:clickfeira` | `scrape-clickfeira.yml` |
+
+Variáveis por motor: `server/.env.example`.
+
 ## Web Push (PWA)
 
 Quando um evento **passa a** `published` (aprovação admin ou `PATCH /api/admin/events/:id` com `status: published`), o backend envia notificação para todas as subscriptions salvas (só na transição, sem reenviar se já estava publicado).
