@@ -36,6 +36,7 @@ import {
 } from '../services/events/liveConfirmationCandidates';
 import { listUserConfirmedHistoryEvents } from '../services/events/userConfirmedHistory';
 import { listUserProfileRoleEvents } from '../services/events/userProfileRoleEvents';
+import { syncUserRoleBadges } from '../services/roleBadges/syncUserRoleBadges';
 import { buildFlyerIaEventsCollectionDoc, flyerIaMongoUpsert } from '../services/events/flyerIaEventsCollectionDoc';
 import { resolveFlyerIaGeo } from '../services/geo/flyerIaGeocode';
 import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
@@ -86,8 +87,11 @@ router.get('/my-confirmed-history', requireAuth, async (req, res) => {
 
 router.get('/my-profile-roles', requireAuth, async (req, res) => {
   const userId = getRequestUserId(req)!;
-  const events = await listUserProfileRoleEvents(userId);
-  res.json({ events });
+  const [events, unlockedBadges] = await Promise.all([
+    listUserProfileRoleEvents(userId),
+    syncUserRoleBadges(userId),
+  ]);
+  res.json({ events, unlockedBadges });
 });
 
 router.get('/live-confirmation-candidates', requireAuth, async (req, res) => {
@@ -452,12 +456,14 @@ router.post('/:id/rsvp', requireAuth, async (req, res) => {
       : await toggleParticipation(req.params.id, userId, type);
   const ev = await findEventMapped(req.params.id, userId);
   if (!ev) return res.status(404).json({ message: 'Evento não encontrado' });
+  const unlockedBadges = await syncUserRoleBadges(userId);
   res.json({
     success: true,
     active: toggle.active,
     goingCount: toggle.counts.goingCount,
     interestedCount: toggle.counts.interestedCount,
     event: ev,
+    unlockedBadges,
   });
 });
 

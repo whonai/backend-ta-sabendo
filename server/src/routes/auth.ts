@@ -9,6 +9,7 @@ import {
 } from '../auth/googleOAuth';
 import { signOAuthState, verifyOAuthState } from '../auth/oauthState';
 import { signToken, toAuthUser } from '../auth/token';
+import { syncUserRoleBadges } from '../services/roleBadges/syncUserRoleBadges';
 import { bearerUserId } from '../auth/bearer';
 import {
   findOrCreateGoogleUser,
@@ -90,7 +91,8 @@ router.get('/me', async (req, res) => {
     if (!doc) {
       return res.status(401).json({ message: 'Usuário não encontrado', code: 'auth_user_not_found' });
     }
-    res.json(toAuthUser(doc));
+    const unlockedBadges = await syncUserRoleBadges(userId);
+    res.json({ ...toAuthUser(doc), unlockedBadges });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     if (isMongoUnavailable(err)) {
