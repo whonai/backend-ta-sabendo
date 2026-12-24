@@ -1,12 +1,12 @@
 import EventModel from '../../models/event';
 import { ensureEventGeoOnPublish } from '../geo/ensureEventGeoOnPublish';
 import {
-  applyFeiraKnownVenueHints,
+  applyIngestKnownVenueHints,
   normalizeIngestNeighborhood,
-} from '../geo/feiraKnownVenues';
+} from '../geo/ingestKnownVenues';
 import {
   isDegenerateGeoCoordinate,
-  isPlausibleEventCoordinate,
+  isMapPublishableEventCoordinate,
   readCitySlugFromDocument,
 } from '../geo/ingestGeoValidation';
 import { readEventGeoPoint } from '../../utils/eventGeoIntegrity';
@@ -52,6 +52,8 @@ export type ReprocessInvalidEventGeoResult = {
   citySlug: string | null;
   excludeSources: string[];
   samples: ReprocessInvalidEventGeoSample[];
+  totalEventsBefore: number;
+  totalEventsAfter: number;
 };
 
 function formatGeoLabel(row: Record<string, unknown>): string {
@@ -68,7 +70,7 @@ export function isEventGeoReprocessCandidate(row: Record<string, unknown>): bool
   const point = readEventGeoPoint(row);
   if (!point) return false;
   if (isDegenerateGeoCoordinate(point.lat, point.lng)) return true;
-  return !isPlausibleEventCoordinate(point.lat, point.lng, citySlug);
+  return !isMapPublishableEventCoordinate(point.lat, point.lng, citySlug);
 }
 
 function buildStatusFilter(includePendingReview: boolean): Record<string, unknown> {
@@ -193,13 +195,14 @@ function prepareRowForRegeocode(row: Record<string, unknown>): Record<string, un
   const citySlug = readCitySlugFromDocument(doc);
   const point = readEventGeoPoint(doc);
 
-  if (point && !isPlausibleEventCoordinate(point.lat, point.lng, citySlug)) {
+  if (point && !isMapPublishableEventCoordinate(point.lat, point.lng, citySlug)) {
     delete doc.coordinates;
     delete doc.location;
     doc.geoPrecision = 'pending';
+    doc.geoStatus = 'needs_review';
   }
 
-  const venueHints = applyFeiraKnownVenueHints({
+  const venueHints = applyIngestKnownVenueHints({
     venueName: String(doc.venueName || '').trim(),
     neighborhood: normalizeIngestNeighborhood(String(doc.neighborhood || '')),
     citySlug,
@@ -234,6 +237,9 @@ export async function reprocessInvalidEventGeo(
   );
   await logGeoDiagnostics(scope, log);
 
+  const totalEventsBefore = await EventModel.countDocuments({});
+  log(`Contagem total de eventos (antes): ${totalEventsBefore}`);
+
   const rows = await collectCandidateRows(scope, limit, log);
   const candidates = rows.filter(isEventGeoReprocessCandidate).slice(0, limit);
   log(`Candidatos após filtro regional: ${candidates.length}`);
@@ -257,6 +263,8 @@ export async function reprocessInvalidEventGeo(
     citySlug,
     excludeSources,
     samples: [],
+    totalEventsBefore,
+    totalEventsAfter: totalEventsBefore,
   };
 
   let index = 0;
@@ -296,9 +304,10 @@ export async function reprocessInvalidEventGeo(
       const afterPoint = readEventGeoPoint(geocoded);
       const fixed =
         afterPoint != null &&
-        isPlausibleEventCoordinate(afterPoint.lat, afterPoint.lng, citySlug);
+        isMapPublishableEventCoordinate(afterPoint.lat, afterPoint.lng, citySlug);
 
       const nowIso = new Date().toISOString();
+      const beforePoint = readEventGeoPoint(row);
       const $set: Record<string, unknown> = {
         venueName: geocoded.venueName,
         neighborhood: geocoded.neighborhood,
@@ -307,6 +316,17 @@ export async function reprocessInvalidEventGeo(
       };
 
       const update: Record<string, unknown> = { $set };
+
+      if (
+        beforePoint &&
+        !isDegenerateGeoCoordinate(beforePoint.lat, beforePoint.lng)
+      ) {
+        $set.geoRawCoordinates = {
+          lat: beforePoint.lat,
+          lng: beforePoint.lng,
+          capturedAt: nowIso,
+        };
+      }
 
       if (fixed && afterPoint) {
         $set.coordinates = { lat: afterPoint.lat, lng: afterPoint.lng };
@@ -317,8 +337,11 @@ export async function reprocessInvalidEventGeo(
         if (!geocoded.geoPrecision || geocoded.geoPrecision === 'pending') {
           $set.geoPrecision = 'approximate';
         }
+        $set.geoStatus =
+          geocoded.geoStatus === 'fallback_center' ? 'fallback_center' : 'verified';
       } else {
         $set.geoPrecision = 'pending';
+        $set.geoStatus = 'needs_review';
         update.$unset = { coordinates: 1, location: 1 };
       }
 
@@ -350,6 +373,14 @@ export async function reprocessInvalidEventGeo(
         });
       }
     }
+  }
+
+  result.totalEventsAfter = await EventModel.countDocuments({});
+  log(`Contagem total de eventos (depois): ${result.totalEventsAfter}`);
+  if (result.totalEventsAfter !== result.totalEventsBefore) {
+    log(
+      'AVISO: contagem de documentos mudou — esta migração deve usar só UPDATE (sem DELETE).'
+    );
   }
 
   log(

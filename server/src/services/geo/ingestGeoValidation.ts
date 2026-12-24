@@ -1,4 +1,5 @@
 import { ingestCityCenter } from './ingestCityCenters';
+import { isCoordOnCityTerrestrialLand } from './cityTerrestrialGeo';
 
 export const INGEST_GEO_MAX_RADIUS_KM = 45;
 
@@ -102,6 +103,17 @@ export function isPlausibleEventCoordinate(
   return isCoordWithinCityRadius(lat, lng, target, maxKm);
 }
 
+/** Pin publicável no mapa: região válida + terra firme (exclui baía/mar em Salvador). */
+export function isMapPublishableEventCoordinate(
+  lat: number,
+  lng: number,
+  citySlug: string,
+  maxKm = REGIONAL_COORD_MAX_KM
+): boolean {
+  if (!isPlausibleEventCoordinate(lat, lng, citySlug, maxKm)) return false;
+  return isCoordOnCityTerrestrialLand(citySlug, lat, lng);
+}
+
 export function readCitySlugFromDocument(raw: Record<string, unknown>): string {
   const slug = String(raw.citySlug ?? raw.city_slug ?? 'feira-de-santana-ba').trim();
   return slug || 'feira-de-santana-ba';
@@ -113,7 +125,7 @@ export function sanitizeEventCoordinatesForApi(
   lng: number,
   citySlug: string
 ): { lat: number; lng: number } | null {
-  if (!isPlausibleEventCoordinate(lat, lng, citySlug)) return null;
+  if (!isMapPublishableEventCoordinate(lat, lng, citySlug)) return null;
   return { lat, lng };
 }
 

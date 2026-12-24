@@ -2,6 +2,7 @@ import type { GeoPrecision } from './ingestGeoValidation';
 import { resolveInstagramIngestGeo } from './instagramIngestGeo';
 import {
   cityGeoTargetFromSlug,
+  isMapPublishableEventCoordinate,
   isPlausibleEventCoordinate,
   readCitySlugFromDocument,
 } from './ingestGeoValidation';
@@ -220,7 +221,7 @@ export function shouldRefreshGeocodeOnAdminPatch(
   const existing = readCoordinates(patch);
   const citySlug = readCitySlugFromDocument(patch);
   const coordsInvalid =
-    !existing || !isPlausibleEventCoordinate(existing.lat, existing.lng, citySlug);
+    !existing || !isMapPublishableEventCoordinate(existing.lat, existing.lng, citySlug);
   if (coordsInvalid && hasGeocodePlaceHint(patch) && !ctx.coordinatesInBody) {
     return true;
   }

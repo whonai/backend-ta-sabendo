@@ -1,7 +1,7 @@
 import type { FlyerExtractConfidence } from '../eventExtractor/flyerIaGeminiConfidence';
 import type { GeoPrecision } from '../geo/ingestGeoValidation';
 import {
-  isPlausibleEventCoordinate,
+  isMapPublishableEventCoordinate,
   readCitySlugFromDocument,
 } from '../geo/ingestGeoValidation';
 import { isValidYmd } from '../../utils/eventSchedule';
@@ -302,7 +302,7 @@ export function evaluateFlyerAutoPublishDecision(
       };
     }
     const citySlug = readCitySlugFromDocument(doc);
-    if (!isPlausibleEventCoordinate(lat, lng, citySlug)) {
+    if (!isMapPublishableEventCoordinate(lat, lng, citySlug)) {
       return {
         autoPublish: false,
         pendingReason: FLYER_PENDING_REASON.APPROXIMATE_OR_MISSING_LOCATION,

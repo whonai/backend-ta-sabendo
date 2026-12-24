@@ -32,4 +32,16 @@ describe('reprocessInvalidEventGeo', () => {
       })
     ).toBe(false);
   });
+
+  it('marca pin na baía de Salvador como candidato', () => {
+    expect(
+      isEventGeoReprocessCandidate({
+        citySlug: 'salvador-ba',
+        municipalityName: 'Salvador',
+        coordinates: { lat: -12.88, lng: -38.28 },
+        location: { type: 'Point', coordinates: [-38.28, -12.88] },
+        geoPrecision: 'exact',
+      })
+    ).toBe(true);
+  });
 });

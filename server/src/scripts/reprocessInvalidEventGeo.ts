@@ -5,6 +5,7 @@
  *   npm run migrate:invalid-event-geo
  *   npm run migrate:invalid-event-geo -- --dry-run --limit=30
  *   npm run migrate:invalid-event-geo -- --city-slug=feira-de-santana-ba
+ *   npm run migrate:invalid-event-geo -- --city-slug=salvador-ba --dry-run
  *   npm run migrate:invalid-event-geo -- --include-sympla  (inclui Sympla no escopo)
  */
 import mongoose from 'mongoose';
@@ -87,6 +88,9 @@ async function main(): Promise<void> {
     log(`scanned=${result.scanned} candidates=${result.candidates}`);
     log(
       `geocoded=${result.geocoded} stillPending=${result.stillPending} failed=${result.failed} dryRun=${result.dryRun}`
+    );
+    log(
+      `totalEvents before=${result.totalEventsBefore} after=${result.totalEventsAfter}`
     );
     for (const row of result.samples) {
       log(`  · ${row.id} | ${row.venueName} | ${row.before} → ${row.after} (${row.outcome})`);
