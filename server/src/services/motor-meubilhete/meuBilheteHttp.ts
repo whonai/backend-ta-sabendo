@@ -114,7 +114,7 @@ export async function fetchMeuBilheteSiteConfig(
 ): Promise<MeuBilheteSiteConfig> {
   if (meuBilhetePreferBrowserSession(env)) {
     const { withMeuBilheteBrowserSession } = await import('./meuBilheteBrowser');
-    return withMeuBilheteBrowserSession((session) => session.ensureSiteConfig());
+    return withMeuBilheteBrowserSession((session) => session.ensureSiteConfig(), env);
   }
   return fetchMeuBilheteSiteConfigViaHttp();
 }

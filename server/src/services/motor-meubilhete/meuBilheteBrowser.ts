@@ -1,36 +1,114 @@
-import type { Browser, BrowserContext, Page, Response } from 'playwright';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Page, Response } from 'playwright';
 import { MEUBILHETE_SITE_ORIGIN } from './meuBilheteConstants';
 import {
   buildMeuBilheteSiteConfigFromJson,
   type MeuBilheteApiEnvelope,
   type MeuBilheteSiteConfig,
 } from './meuBilheteHttp';
+import {
+  extractMeuBilhetePublicEventsFromEmbeddedJson,
+  extractMeuBilhetePublicEventsFromHtml,
+  parseMeuBilheteConfigFieldsFromHtml,
+} from './parseMeuBilheteEmbeddedPage';
 import type { MeuBilhetePublicEventRaw } from './parseMeuBilhetePublicApi';
 
-/** Chrome desktop — alinhado a visitante real (CloudFront/WAF). */
-export const MEUBILHETE_CHROME_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const MEUBILHETE_NAV_TIMEOUT_MS = 90_000;
+const MEUBILHETE_POST_NAV_SELECTOR_TIMEOUT_MS = 20_000;
+const MEUBILHETE_POST_NAV_NETWORKIDLE_MS = 12_000;
+const MEUBILHETE_POLL_MS = 1_200;
+const MEUBILHETE_BOOTSTRAP_DEADLINE_MS = 45_000;
 
-const NAV_TIMEOUT_MS = 90_000;
-const CONFIG_INTERCEPT_TIMEOUT_MS = 45_000;
+type MeuBilheteBrowserPool = {
+  newPage: () => Promise<Page>;
+  destroy: () => Promise<void>;
+};
 
-async function launchMeuBilheteChromium(): Promise<Browser> {
-  const { chromium } = await import('playwright');
-  return chromium.launch({
-    headless: process.env.MEUBILHETE_HEADLESS?.trim() !== 'false',
-  });
+type MeuBilhetePassiveCapture = {
+  configJson?: Record<string, unknown>;
+  publicEvents: MeuBilhetePublicEventRaw[];
+};
+
+let meuBilheteBrowserPool: MeuBilheteBrowserPool | undefined;
+let meuBilheteBrowserPoolInit: Promise<MeuBilheteBrowserPool> | undefined;
+let meuBilheteSessionWarmed = false;
+
+function resolveMotorSymplaPackageJson(): string {
+  const candidates = [
+    path.resolve(__dirname, '../../../../motor-sympla/package.json'),
+    path.resolve(process.cwd(), '../motor-sympla/package.json'),
+    path.resolve(process.cwd(), 'motor-sympla/package.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    'motor-sympla não encontrado — necessário para Crawlee/Playwright (mesmo padrão do motor-shotgun)'
+  );
 }
 
-async function newMeuBilheteBrowserContext(browser: Browser): Promise<BrowserContext> {
-  return browser.newContext({
-    userAgent: MEUBILHETE_CHROME_USER_AGENT,
-    locale: 'pt-BR',
-    timezoneId: 'America/Bahia',
-    viewport: { width: 1365, height: 900 },
-    extraHTTPHeaders: {
-      'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
-    },
+/** Mesmas variáveis de launch que Sympla/Shotgun usam no GitHub Actions. */
+function meuBilhetePlaywrightEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const ci = env.CI === 'true' || env.CI === '1';
+  return {
+    ...env,
+    SYMPPLA_HEADLESS: env.MEUBILHETE_HEADLESS ?? env.SYMPPLA_HEADLESS ?? (ci ? 'true' : undefined),
+    SYMPPLA_FORCE_CHROMIUM:
+      env.MEUBILHETE_FORCE_CHROMIUM ?? env.SYMPPLA_FORCE_CHROMIUM ?? (ci ? '1' : undefined),
+  };
+}
+
+async function loadMeuBilheteBrowserPool(env: NodeJS.ProcessEnv = process.env): Promise<MeuBilheteBrowserPool> {
+  const symplaPkgJson = resolveMotorSymplaPackageJson();
+  const req = createRequire(symplaPkgJson);
+  const { BrowserPool, PlaywrightPlugin } = req('@crawlee/browser-pool') as {
+    BrowserPool: new (options: Record<string, unknown>) => MeuBilheteBrowserPool;
+    PlaywrightPlugin: new (browserType: unknown, opts?: { launchOptions?: unknown }) => unknown;
+  };
+  const { chromium } = req('playwright') as { chromium: unknown };
+  const motorSymplaRoot = path.dirname(symplaPkgJson);
+  const { buildSymplaLaunchOptions } = req(
+    path.join(motorSymplaRoot, 'dist/symplaLaunchContext.js')
+  ) as {
+    buildSymplaLaunchOptions: (e: NodeJS.ProcessEnv) => Record<string, unknown>;
+  };
+
+  const launchEnv = meuBilhetePlaywrightEnv(env);
+  const pool = new BrowserPool({
+    browserPlugins: [new PlaywrightPlugin(chromium)],
+    useFingerprints: true,
+    preLaunchHooks: [
+      (_pageId: string, launchContext: { launchOptions: Record<string, unknown> }) => {
+        launchContext.launchOptions = {
+          ...launchContext.launchOptions,
+          ...buildSymplaLaunchOptions(launchEnv),
+        };
+      },
+    ],
   });
+  return pool;
+}
+
+async function getMeuBilheteBrowserPool(env: NodeJS.ProcessEnv = process.env): Promise<MeuBilheteBrowserPool> {
+  if (meuBilheteBrowserPool) return meuBilheteBrowserPool;
+  if (!meuBilheteBrowserPoolInit) {
+    meuBilheteBrowserPoolInit = loadMeuBilheteBrowserPool(env).then((pool) => {
+      meuBilheteBrowserPool = pool;
+      return pool;
+    });
+  }
+  return meuBilheteBrowserPoolInit;
+}
+
+export async function closeMeuBilheteBrowserPool(): Promise<void> {
+  const pool = meuBilheteBrowserPool;
+  meuBilheteBrowserPool = undefined;
+  meuBilheteBrowserPoolInit = undefined;
+  meuBilheteSessionWarmed = false;
+  if (!pool) return;
+  await pool.destroy().catch(() => undefined);
 }
 
 function isMeuBilheteSiteConfigUrl(url: string): boolean {
@@ -42,106 +120,158 @@ function isMeuBilheteSiteConfigUrl(url: string): boolean {
   }
 }
 
-function attachMeuBilheteConfigInterceptor(
-  page: Page
-): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      page.off('response', onResponse);
-      reject(new Error('Meu Bilhete /api/config timeout (interceptação no browser)'));
-    }, CONFIG_INTERCEPT_TIMEOUT_MS);
+function unwrapMeuBilhetePublicRows(json: unknown): MeuBilhetePublicEventRaw[] {
+  if (Array.isArray(json)) return json as MeuBilhetePublicEventRaw[];
+  if (json && typeof json === 'object' && 'result' in json) {
+    const result = (json as MeuBilheteApiEnvelope<MeuBilhetePublicEventRaw[]>).result;
+    return Array.isArray(result) ? result : [];
+  }
+  return [];
+}
 
-    const onResponse = async (response: Response) => {
-      if (!isMeuBilheteSiteConfigUrl(response.url())) return;
-      const status = response.status();
+function mergePublicEventRows(
+  sink: MeuBilhetePublicEventRaw[],
+  rows: MeuBilhetePublicEventRaw[]
+): void {
+  const keys = new Set(
+    sink.map((row) => {
+      const slug = row.slugs?.[0]?.trim().toLowerCase();
+      return slug || String(row.id ?? '').trim().toLowerCase();
+    })
+  );
+  for (const row of rows) {
+    const slug = row.slugs?.[0]?.trim().toLowerCase();
+    const key = slug || String(row.id ?? '').trim().toLowerCase();
+    if (!key || keys.has(key)) continue;
+    keys.add(key);
+    sink.push(row);
+  }
+}
+
+function wireMeuBilhetePassiveCapture(page: Page, capture: MeuBilhetePassiveCapture): void {
+  page.on('response', (response: Response) => {
+    void (async () => {
+      if (response.status() < 200 || response.status() >= 300) return;
+      const url = response.url();
       try {
-        if (status !== 200) {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          page.off('response', onResponse);
-          reject(new Error(`Meu Bilhete /api/config HTTP ${status} (interceptação)`));
+        if (isMeuBilheteSiteConfigUrl(url)) {
+          const json = (await response.json()) as Record<string, unknown>;
+          capture.configJson = json;
           return;
         }
-        const json = (await response.json()) as Record<string, unknown>;
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        page.off('response', onResponse);
-        resolve(json);
-      } catch (err: unknown) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        page.off('response', onResponse);
-        reject(err instanceof Error ? err : new Error(String(err)));
+        if (!/\/event\/public(?:\?|$)/i.test(url)) return;
+        const json = await response.json();
+        mergePublicEventRows(capture.publicEvents, unwrapMeuBilhetePublicRows(json));
+      } catch {
+        /* corpo não-JSON ou stream já consumido */
       }
-    };
-
-    page.on('response', onResponse);
+    })();
   });
 }
 
-async function fetchMeuBilheteSiteConfigInPage(
-  page: Page
-): Promise<Record<string, unknown>> {
-  return page.evaluate(async () => {
-    const response = await fetch('/api/config', {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      throw new Error(`Meu Bilhete /api/config HTTP ${response.status} (page.fetch)`);
+async function waitForMeuBilhetePageStable(page: Page): Promise<void> {
+  await page
+    .waitForSelector('main, [id*="app"], script', {
+      timeout: MEUBILHETE_POST_NAV_SELECTOR_TIMEOUT_MS,
+    })
+    .catch(() => undefined);
+  await page
+    .waitForLoadState('networkidle', { timeout: MEUBILHETE_POST_NAV_NETWORKIDLE_MS })
+    .catch(() => undefined);
+}
+
+async function getMeuBilhetePageContent(page: Page): Promise<string> {
+  try {
+    return await page.content();
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/navigating and changing the content|Unable to retrieve content/i.test(message)) {
+      throw err;
     }
-    return (await response.json()) as Record<string, unknown>;
-  });
+    await page.waitForTimeout(2_000);
+    return await page.content();
+  }
 }
 
-async function browserPageFetchJson<T>(
+async function warmupMeuBilheteSession(page: Page, capture: MeuBilhetePassiveCapture): Promise<void> {
+  await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
+    waitUntil: 'domcontentloaded',
+    timeout: MEUBILHETE_NAV_TIMEOUT_MS,
+  });
+  await waitForMeuBilhetePageStable(page);
+
+  const deadline = Date.now() + MEUBILHETE_BOOTSTRAP_DEADLINE_MS;
+  while (Date.now() < deadline && !capture.configJson && capture.publicEvents.length === 0) {
+    await page.waitForTimeout(MEUBILHETE_POLL_MS);
+  }
+}
+
+async function bootstrapMeuBilheteListingPage(
   page: Page,
-  url: string,
-  headers: Record<string, string>
-): Promise<T> {
-  return page.evaluate(
-    async ({ targetUrl, reqHeaders }) => {
-      const response = await fetch(targetUrl, {
-        headers: reqHeaders,
-        credentials: 'same-origin',
-      });
-      if (!response.ok) {
-        throw new Error(`browser fetch HTTP ${response.status} ${targetUrl}`);
-      }
-      return (await response.json()) as T;
-    },
-    { targetUrl: url, reqHeaders: headers }
+  capture: MeuBilhetePassiveCapture
+): Promise<string> {
+  if (!meuBilheteSessionWarmed) {
+    await warmupMeuBilheteSession(page, capture);
+    meuBilheteSessionWarmed = true;
+  } else {
+    await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
+      waitUntil: 'domcontentloaded',
+      timeout: MEUBILHETE_NAV_TIMEOUT_MS,
+    });
+    await waitForMeuBilhetePageStable(page);
+  }
+
+  await page.evaluate(async () => {
+    window.scrollTo(0, document.body.scrollHeight);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 1200);
+    });
+  });
+  await page.waitForTimeout(1_500);
+
+  return getMeuBilhetePageContent(page);
+}
+
+function resolveConfigJson(capture: MeuBilhetePassiveCapture, html: string): Record<string, unknown> {
+  if (capture.configJson) return capture.configJson;
+  const fromHtml = parseMeuBilheteConfigFieldsFromHtml(html);
+  if (fromHtml) return fromHtml;
+  throw new Error(
+    'Meu Bilhete: não foi possível obter /api/config (interceptação passiva nem HTML embutido)'
   );
 }
 
-function dedupeMeuBilhetePublicRows(rows: MeuBilhetePublicEventRaw[]): MeuBilhetePublicEventRaw[] {
-  const byKey = new Map<string, MeuBilhetePublicEventRaw>();
-  for (const row of rows) {
-    const slug = row.slugs?.[0]?.trim().toLowerCase();
-    const key = (slug || String(row.id ?? '').trim()).toLowerCase();
-    if (!key) continue;
-    byKey.set(key, row);
+function resolvePublicEvents(capture: MeuBilhetePassiveCapture, html: string): MeuBilhetePublicEventRaw[] {
+  if (capture.publicEvents.length > 0) return capture.publicEvents;
+  const fromHtml = extractMeuBilhetePublicEventsFromHtml(html);
+  if (fromHtml.length > 0) return fromHtml;
+  if (capture.configJson) {
+    const fromConfig = extractMeuBilhetePublicEventsFromEmbeddedJson(capture.configJson);
+    if (fromConfig.length > 0) return fromConfig;
   }
-  return [...byKey.values()];
+  return [];
 }
 
 export class MeuBilheteBrowserSession {
-  private browser: Browser | null = null;
-  private context: BrowserContext | null = null;
+  private readonly env: NodeJS.ProcessEnv;
   private page: Page | null = null;
   private siteConfig: MeuBilheteSiteConfig | null = null;
+  private capture: MeuBilhetePassiveCapture = { publicEvents: [] };
+  private bootstrapped = false;
+
+  constructor(env: NodeJS.ProcessEnv = process.env) {
+    this.env = env;
+  }
 
   async open(): Promise<void> {
     if (this.page) return;
-    this.browser = await launchMeuBilheteChromium();
-    this.context = await newMeuBilheteBrowserContext(this.browser);
-    this.page = await this.context.newPage();
+    const pool = await getMeuBilheteBrowserPool(this.env);
+    const page = await pool.newPage();
+    await page.context().setExtraHTTPHeaders({
+      'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+    });
+    wireMeuBilhetePassiveCapture(page, this.capture);
+    this.page = page;
   }
 
   private pageOrThrow(): Page {
@@ -149,146 +279,58 @@ export class MeuBilheteBrowserSession {
     return this.page;
   }
 
-  /** Reutiliza credenciais já obtidas (ex. após HTTP direto parcial). */
   primeSiteConfig(creds: MeuBilheteSiteConfig): void {
     this.siteConfig = creds;
+  }
+
+  getSiteConfig(): MeuBilheteSiteConfig | null {
+    return this.siteConfig;
   }
 
   async ensureSiteConfig(): Promise<MeuBilheteSiteConfig> {
     if (this.siteConfig) return this.siteConfig;
     await this.open();
-    const page = this.pageOrThrow();
-
-    const interceptedConfig = attachMeuBilheteConfigInterceptor(page);
-    await page
-      .goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
-        waitUntil: 'domcontentloaded',
-        timeout: NAV_TIMEOUT_MS,
-      })
-      .catch(async () => {
-        await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
-          waitUntil: 'commit',
-          timeout: NAV_TIMEOUT_MS,
-        });
-      });
-
-    let configJson: Record<string, unknown>;
-    try {
-      configJson = await interceptedConfig;
-    } catch {
-      configJson = await fetchMeuBilheteSiteConfigInPage(page);
-    }
-
-    let html: string | undefined;
-    try {
-      html = await page.content();
-    } catch {
-      html = undefined;
-    }
-
+    const html = await this.ensureBootstrapHtml();
+    const configJson = resolveConfigJson(this.capture, html);
     this.siteConfig = buildMeuBilheteSiteConfigFromJson(configJson, html);
     return this.siteConfig;
   }
 
-  async apiGetResult<T>(
-    path: string,
-    query?: Record<string, string | string[] | undefined>
-  ): Promise<T> {
-    const creds = await this.ensureSiteConfig();
-    const page = this.pageOrThrow();
-    const base = creds.apiBaseUrl.replace(/\/$/, '');
-    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-    const url = new URL(`${base}${normalizedPath}`);
-    if (query) {
-      for (const [key, value] of Object.entries(query)) {
-        if (value == null) continue;
-        if (Array.isArray(value)) {
-          for (const entry of value) url.searchParams.append(key, entry);
-        } else {
-          url.searchParams.set(key, value);
-        }
-      }
+  private async ensureBootstrapHtml(): Promise<string> {
+    if (this.bootstrapped) {
+      return getMeuBilhetePageContent(this.pageOrThrow());
     }
-
-    const headers: Record<string, string> = {
-      'x-access-token': creds.apiAccessToken,
-      'x-access-pdv': creds.apiAccessPdv,
-      'x-company-id': creds.apiCompanyId,
-      Accept: 'application/json',
-    };
-
-    const body = await browserPageFetchJson<MeuBilheteApiEnvelope<T> | T>(
-      page,
-      url.toString(),
-      headers
-    );
-    if (body && typeof body === 'object' && 'result' in body) {
-      return (body as MeuBilheteApiEnvelope<T>).result as T;
-    }
-    return body as T;
+    const html = await bootstrapMeuBilheteListingPage(this.pageOrThrow(), this.capture);
+    this.bootstrapped = true;
+    return html;
   }
 
   async fetchPublicEvents(): Promise<MeuBilhetePublicEventRaw[]> {
-    const page = this.pageOrThrow();
-    const fromApi = await this.apiGetResult<MeuBilhetePublicEventRaw[]>('/event/public');
-    if (Array.isArray(fromApi) && fromApi.length > 0) {
-      return fromApi;
+    await this.ensureSiteConfig();
+    const html = await this.ensureBootstrapHtml();
+    const rows = resolvePublicEvents(this.capture, html);
+    if (rows.length === 0) {
+      throw new Error('Meu Bilhete: listagem vazia após vitrine (interceptação passiva / DOM)');
     }
-
-    const captured: MeuBilhetePublicEventRaw[] = [];
-    const onPublicListResponse = async (response: Response) => {
-      if (response.status() !== 200) return;
-      const url = response.url();
-      if (!/\/event\/public(?:\?|$)/i.test(url)) return;
-      try {
-        const json = (await response.json()) as unknown;
-        let rows: MeuBilhetePublicEventRaw[] = [];
-        if (Array.isArray(json)) {
-          rows = json as MeuBilhetePublicEventRaw[];
-        } else if (json && typeof json === 'object' && 'result' in json) {
-          const result = (json as MeuBilheteApiEnvelope<MeuBilhetePublicEventRaw[]>).result;
-          if (Array.isArray(result)) rows = result;
-        }
-        if (rows.length) captured.push(...rows);
-      } catch {
-        /* resposta não-JSON */
-      }
-    };
-
-    page.on('response', onPublicListResponse);
-    try {
-      await page.evaluate(async () => {
-        window.scrollTo(0, document.body.scrollHeight);
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 1200);
-        });
-      });
-      await page.waitForTimeout(1500);
-    } finally {
-      page.off('response', onPublicListResponse);
-    }
-
-    if (captured.length > 0) return dedupeMeuBilhetePublicRows(captured);
-    return Array.isArray(fromApi) ? fromApi : [];
+    return rows;
   }
 
   async close(): Promise<void> {
-    await this.context?.close().catch(() => undefined);
-    await this.browser?.close().catch(() => undefined);
-    this.browser = null;
-    this.context = null;
+    await this.page?.close().catch(() => undefined);
     this.page = null;
   }
 }
 
 export async function withMeuBilheteBrowserSession<T>(
-  fn: (session: MeuBilheteBrowserSession) => Promise<T>
+  fn: (session: MeuBilheteBrowserSession) => Promise<T>,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<T> {
-  const session = new MeuBilheteBrowserSession();
+  const session = new MeuBilheteBrowserSession(env);
   try {
     return await fn(session);
   } finally {
     await session.close();
+    await closeMeuBilheteBrowserPool();
   }
 }
 

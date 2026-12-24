@@ -12,6 +12,7 @@ import {
   meuBilhetePreferBrowserSession,
   parseApiBaseUrlFromMeuBilheteSiteHtml,
 } from '../src/services/motor-meubilhete/meuBilheteHttp';
+import { parseMeuBilheteConfigFieldsFromHtml } from '../src/services/motor-meubilhete/parseMeuBilheteEmbeddedPage';
 
 const SAMPLE_LISTING: unknown[] = [
   {
@@ -113,6 +114,14 @@ describe('motor-meubilhete', () => {
     );
     expect(cfg.apiBaseUrl).toBe('https://api.example.com/v2');
     expect(cfg.apiAccessToken).toBe('tok');
+  });
+
+  it('parseMeuBilheteConfigFieldsFromHtml extrai credenciais do bundle Nuxt', () => {
+    const html =
+      'apiUrl:"https://api.acessofacil.com/v2",apiAccessToken:"abc",apiAccessPdv:"pdv",apiCompanyId:"co",site:"https://www.meubilhete.com.br"';
+    const fields = parseMeuBilheteConfigFieldsFromHtml(html);
+    expect(fields?.apiAccessToken).toBe('abc');
+    expect(fields?.apiCompanyId).toBe('co');
   });
 
   it('meuBilhetePreferBrowserSession usa Playwright por padrão', () => {

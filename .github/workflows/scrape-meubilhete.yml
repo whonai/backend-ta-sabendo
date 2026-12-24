@@ -52,13 +52,16 @@ jobs:
         working-directory: motor-sympla
         run: npm ci && npm run build
 
+      - name: Install Playwright Chromium
+        working-directory: motor-sympla
+        run: npx playwright install chromium --with-deps
+
       - name: Install server dependencies
         working-directory: server
         run: npm ci
 
-      - name: Install Playwright Chromium (WAF bypass)
-        working-directory: server
-        run: npx playwright install chromium --with-deps
+      - name: Verificar dist do motor-sympla (Playwright / motor-meubilhete)
+        run: test -f motor-sympla/dist/symplaLaunchContext.js
 
       - name: Coleta Meu Bilhete e upsert no Mongo
         working-directory: server
@@ -66,4 +69,6 @@ jobs:
           NODE_ENV: production
           MEUBILHETE_STATES: ${{ github.event.inputs.states || vars.MEUBILHETE_STATES }}
           MEUBILHETE_CITIES: ${{ github.event.inputs.cities || vars.MEUBILHETE_CITIES }}
+          MEUBILHETE_HEADLESS: 'true'
+          SYMPPLA_FORCE_CHROMIUM: '1'
         run: npm run collect:meubilhete

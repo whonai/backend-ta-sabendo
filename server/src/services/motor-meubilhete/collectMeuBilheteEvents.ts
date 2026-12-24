@@ -1,8 +1,13 @@
 import { formatEventTitle } from '../motor-sesc/formatEventTitle';
 import { collectIgnoreCacheFromEnv } from '../../utils/collectIgnoreCache';
 import { isEventScheduleInIngestCollectHorizon, ingestCollectWindow } from '../events/ingestCollectHorizon';
-import { meuBilhetePreferBrowserSession, sleepMeuBilheteRateLimit } from './meuBilheteHttp';
-import { withMeuBilheteBrowserSession, type MeuBilheteBrowserSession } from './meuBilheteBrowser';
+import {
+  meuBilheteApiRequest,
+  meuBilhetePreferBrowserSession,
+  sleepMeuBilheteRateLimit,
+  type MeuBilheteSiteConfig,
+} from './meuBilheteHttp';
+import { withMeuBilheteBrowserSession } from './meuBilheteBrowser';
 import {
   findMeuBilheteMongoDetailCacheForListing,
   resolveMeuBilheteListingDetailCacheHit,
@@ -37,12 +42,13 @@ export type MeuBilheteCollectResult = {
   usedPlaywrightFallback: boolean;
 };
 
-async function fetchTicketPricingInBrowser(
-  session: MeuBilheteBrowserSession,
+async function fetchTicketPricing(
+  creds: MeuBilheteSiteConfig,
   eventId: string
 ): Promise<{ priceMin?: number; priceText: string; isFree: boolean }> {
   await sleepMeuBilheteRateLimit();
-  const sectors = await session.apiGetResult<MeuBilheteTicketSectorPayload[]>(
+  const sectors = await meuBilheteApiRequest<MeuBilheteTicketSectorPayload[]>(
+    creds,
     `/event-ticket-public/${encodeURIComponent(eventId)}`
   );
   const { priceMin, isFree } = minTicketPriceFromMeuBilheteSectors(sectors);
@@ -67,7 +73,9 @@ export async function collectMeuBilheteEvents(
     );
   }
   if (usedPlaywrightFallback) {
-    console.log('[collect:meubilhete] coleta via Playwright (sessão browser / bypass WAF)');
+    console.log(
+      '[collect:meubilhete] coleta via Crawlee/Playwright (interceptação passiva — padrão motor-shotgun)'
+    );
   }
 
   return withMeuBilheteBrowserSession(async (session) => {
@@ -133,7 +141,7 @@ export async function collectMeuBilheteEvents(
         isFree: false,
       };
       try {
-        pricing = await fetchTicketPricingInBrowser(session, card.eventId);
+        pricing = await fetchTicketPricing(creds, card.eventId);
       } catch (err: unknown) {
         priceErrors += 1;
         const message = err instanceof Error ? err.message : String(err);
@@ -158,5 +166,5 @@ export async function collectMeuBilheteEvents(
       touchedCompleteExternalIds,
       usedPlaywrightFallback,
     };
-  });
+  }, env);
 }
