@@ -8,12 +8,15 @@ export type Coordinates = { lat: number; lng: number; accuracy?: number };
 
 export type EventCategory =
   | 'shows'
+  | 'bailes'
+  | 'cultura_rua'
   | 'barzinho'
   | 'cultura'
   | 'esporte'
   | 'infantil'
   | 'espiritualidade'
   | 'palestras'
+  | 'gastronomia'
   | 'espontaneo';
 
 export type EventStatus =

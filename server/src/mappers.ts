@@ -49,12 +49,15 @@ function coerceEventDateYmd(raw: unknown, fallback: string): string {
 
 const EVENT_CATEGORIES = new Set<string>([
   'shows',
+  'bailes',
+  'cultura_rua',
   'barzinho',
   'cultura',
   'esporte',
   'infantil',
   'espiritualidade',
   'palestras',
+  'gastronomia',
   'espontaneo',
   // Legado (docs pré-migração)
   'teatro_arte',

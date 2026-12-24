@@ -38,8 +38,8 @@ describe('rejectArtistsMatchingTitleOrVenue', () => {
 });
 
 describe('parseGeminiArtistsJson', () => {
-  it('parseia artists', () => {
-    expect(parseGeminiArtistsJson('{"artists":["Liniker","Filhos de Jorge"]}')).toEqual([
+  it('parseia artists e category', () => {
+    expect(parseGeminiArtistsJson('{"artists":["Liniker","Filhos de Jorge"],"category":"Shows e Festas"}')).toEqual([
       'Liniker',
       'Filhos de Jorge',
     ]);

@@ -3,7 +3,7 @@ import { normalizeFlyerIaGeminiCategory } from '../src/services/eventExtractor/f
 describe('normalizeFlyerIaGeminiCategory', () => {
   it('maps cultura and gastronomia', () => {
     expect(normalizeFlyerIaGeminiCategory('cultura')).toBe('cultura');
-    expect(normalizeFlyerIaGeminiCategory('gastronomia')).toBe('barzinho');
+    expect(normalizeFlyerIaGeminiCategory('gastronomia')).toBe('gastronomia');
     expect(normalizeFlyerIaGeminiCategory('esportes')).toBe('esporte');
   });
 
@@ -13,6 +13,6 @@ describe('normalizeFlyerIaGeminiCategory', () => {
         title: 'Roda de Samba do Grupo Botequim',
         venueName: 'Pátio da Igreja do Santo Antônio',
       })
-    ).toBe('shows');
+    ).toBe('barzinho');
   });
 });

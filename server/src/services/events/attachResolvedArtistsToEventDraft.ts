@@ -9,6 +9,7 @@ export async function attachResolvedArtistsToEventDraft(
     symplaAppCategory?: string | null;
     rawArtists?: unknown;
     rawArtistsOnly?: boolean;
+    forceGeminiEnrichment?: boolean;
   }
 ): Promise<{ geminiUsed: boolean }> {
   const title = String(draft.title || '');
@@ -32,13 +33,17 @@ export async function attachResolvedArtistsToEventDraft(
     venueName,
     rawArtists,
     rawArtistsOnly: options?.rawArtistsOnly,
+    forceGeminiEnrichment: options?.forceGeminiEnrichment,
   };
 
-  const { artists, geminiUsed } = await resolveIngestEventArtists(input);
+  const { artists, categorySlug, geminiUsed } = await resolveIngestEventArtists(input);
   if (artists?.length) {
     draft.artists = artists;
   } else {
     delete draft.artists;
+  }
+  if (categorySlug) {
+    draft.category = categorySlug;
   }
   return { geminiUsed };
 }

@@ -53,6 +53,8 @@ export type GeminiGenerateContentOptions = {
   throttleMode?: 'batch' | 'interactive';
   /** Grounding (ex.: confirmar endereço / município). */
   tools?: GeminiGoogleSearchTool[];
+  /** Modelo explícito (ex.: gemini-2.5-flash-lite para enrichment textual). */
+  model?: string;
 };
 
 export async function geminiGenerateContent(
@@ -61,7 +63,8 @@ export async function geminiGenerateContent(
 ): Promise<unknown> {
   assertGeminiReadyForVision();
   const apiKey = getGeminiApiKey()!;
-  const model = await ensureGeminiVisionModelReady();
+  const model =
+    options?.model?.trim() || (await ensureGeminiVisionModelReady());
   const url = `${GEMINI_GENERATE_CONTENT_HOST}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const generationConfig: GeminiGenerationConfig = {

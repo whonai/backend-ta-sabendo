@@ -4,7 +4,8 @@ import { classifyEventCategory, normalizeAppEventCategory } from './eventAppCate
 
 test('normalizeAppEventCategory mapeia legados', () => {
   assert.equal(normalizeAppEventCategory('festas_shows'), 'shows');
-  assert.equal(normalizeAppEventCategory('gastronomia'), 'barzinho');
+  assert.equal(normalizeAppEventCategory('gastronomia'), 'gastronomia');
+  assert.equal(normalizeAppEventCategory('Kids'), 'infantil');
   assert.equal(normalizeAppEventCategory('teatro_standup'), 'cultura');
   assert.equal(normalizeAppEventCategory('teatro_arte'), 'cultura');
   assert.equal(normalizeAppEventCategory('ar_livre'), 'esporte');
@@ -62,14 +63,14 @@ test('classifyEventCategory detecta espiritualidade e palestras', () => {
   );
 });
 
-test('classifyEventCategory prioriza samba/show sobre igreja no local', () => {
+test('classifyEventCategory prioriza samba/barzinho sobre igreja no local', () => {
   assert.equal(
     classifyEventCategory({
       title: 'Roda de Samba do Grupo Botequim - Última do ano!',
       venueName: 'Pátio da Igreja do Santo Antônio Além do Carmo',
       rawCategory: 'espiritualidade',
     }),
-    'shows'
+    'barzinho'
   );
   assert.equal(
     classifyEventCategory({

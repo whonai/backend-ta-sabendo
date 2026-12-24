@@ -4,6 +4,14 @@
  */
 export const DEFAULT_GEMINI_VISION_MODEL = 'gemini-3.5-flash-lite';
 
+/** Enrichment textual (artists + category) — Structured Outputs leve. */
+export const DEFAULT_GEMINI_EVENT_ENRICHMENT_MODEL = 'gemini-2.5-flash-lite';
+
+export function resolveGeminiEventEnrichmentModel(): string {
+  const configured = process.env.GEMINI_EVENT_ENRICHMENT_MODEL?.trim();
+  return configured || DEFAULT_GEMINI_EVENT_ENRICHMENT_MODEL;
+}
+
 /** Remapeados automaticamente para DEFAULT (evita 404 no Render). */
 const LEGACY_GEMINI_VISION_MODELS = new Set([
   'gemini-2.0-flash',

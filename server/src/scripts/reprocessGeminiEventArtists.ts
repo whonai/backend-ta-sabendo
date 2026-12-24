@@ -19,7 +19,8 @@ async function main(): Promise<void> {
   const dbName = process.env.MONGODB_DB?.trim() || 'ta_rolando';
   await mongoose.connect(uri, { dbName });
 
-  const limit = Number(process.env.MIGRATE_LIMIT || 5_000);
+  const limitRaw = process.env.MIGRATE_LIMIT?.trim();
+  const limit = limitRaw ? Number(limitRaw) : 0;
   const dryRun = process.env.DRY_RUN?.trim() === '1';
   const concurrency = Number(process.env.GEMINI_ARTISTS_CONCURRENCY || 3);
 
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
 
   // eslint-disable-next-line no-console
   console.log(
-    `[migrate:gemini-artists] scanned=${result.scanned} eligible=${result.eligible} updated=${result.updated} geminiCalls=${result.geminiCalls} cleared=${result.clearedArtists} dryRun=${dryRun}`
+    `[migrate:gemini-artists] scanned=${result.scanned} updated=${result.updated} categoryUpdated=${result.categoryUpdated} geminiCalls=${result.geminiCalls} cleared=${result.clearedArtists} dryRun=${dryRun}`
   );
   await mongoose.disconnect();
   process.exit(0);

@@ -6,7 +6,7 @@ export type SymplaAppCategory = AppEventCategory;
 
 const SYMPLA_CATEGORY_TO_APP: { pattern: RegExp; category: AppEventCategory }[] = [
   { pattern: /infantil/i, category: 'infantil' },
-  { pattern: /gastronomia/i, category: 'barzinho' },
+  { pattern: /gastronomia/i, category: 'gastronomia' },
   { pattern: /festas?\s*e\s*shows/i, category: 'shows' },
   { pattern: /religiao|espiritual/i, category: 'espiritualidade' },
   { pattern: /congressos?\s*e\s*palestras|palestras?/i, category: 'palestras' },

@@ -14,10 +14,15 @@ dotenv.config({ path: path.join(__dirname, '..', '..', '.env') });
 const CATEGORY_RENAMES: Record<string, string> = {
   teatro_arte: 'cultura',
   ar_livre: 'esporte',
-  Cultura: 'Arte & Teatro',
-  Infantil: 'Kids',
-  Palestra: 'Palestras',
-  Espiritualidade: 'Fé & Espiritualidade',
+  Cultura: 'cultura',
+  'Arte & Teatro': 'cultura',
+  Infantil: 'infantil',
+  Kids: 'infantil',
+  Palestra: 'palestras',
+  Espiritualidade: 'espiritualidade',
+  'Fé & Espiritualidade': 'espiritualidade',
+  'Shows & Festas': 'shows',
+  gastronomico: 'gastronomia',
 };
 
 const BATCH_SIZE = 500;

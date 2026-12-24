@@ -1,7 +1,7 @@
 import { getGeminiApiKey } from '../vision/geminiRuntimeStatus';
 import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
-import { extractArtistsWithGemini } from './extractArtistsWithGemini';
+import { extractEventArtistsAndCategoryWithGemini } from './extractArtistsWithGemini';
 
 const ARTIST_METADATA_MARKERS_RE =
   /\b(?:hor[aá]rio|abertura|local:|endere[cç]o|ingresso|open\s*bar|classifica[cç][aã]o|vendas|whatsapp|wa\.me|data:|cidade:|estilo\s+do\s+evento)\b|https?:\/\//iu;
@@ -64,10 +64,13 @@ export type ResolveIngestEventArtistsInput = {
   rawArtists?: unknown;
   /** Quando true, não chama regex — só usa rawArtists explícito (reprocessamento). */
   rawArtistsOnly?: boolean;
+  /** Reprocessamento: sempre chama Gemini (artists + category) se houver API key. */
+  forceGeminiEnrichment?: boolean;
 };
 
 export type ResolveIngestEventArtistsResult = {
   artists: string[] | undefined;
+  categorySlug?: string;
   geminiUsed: boolean;
 };
 
@@ -94,7 +97,11 @@ export async function resolveIngestEventArtists(
       ? coerceArtistsCandidateList(input.rawArtists)
       : extractAttractionNamesFromEventTitleAndDescription(title, description);
 
-  if (!shouldExtractArtistsWithGemini(heuristicRaw, description)) {
+  const needsGemini =
+    input.forceGeminiEnrichment === true ||
+    shouldExtractArtistsWithGemini(heuristicRaw, description);
+
+  if (!needsGemini) {
     return {
       artists: finalizeArtists(heuristicRaw, input),
       geminiUsed: false,
@@ -109,9 +116,17 @@ export async function resolveIngestEventArtists(
   }
 
   try {
-    const fromGemini = await extractArtistsWithGemini(title, description, heuristicRaw);
-    const artists = finalizeArtists(fromGemini, input);
-    return { artists, geminiUsed: true };
+    const fromGemini = await extractEventArtistsAndCategoryWithGemini(
+      title,
+      description,
+      heuristicRaw
+    );
+    const artists = finalizeArtists(fromGemini.artists, input);
+    return {
+      artists,
+      categorySlug: fromGemini.categorySlug,
+      geminiUsed: true,
+    };
   } catch {
     return {
       artists: finalizeArtists(heuristicRaw, input),

@@ -105,7 +105,10 @@ function validateRawItemShape(
   const categoryDraft: Record<string, unknown> = { category: readString(row, 'category') };
   classifyAndNormalizeEventCategory(categoryDraft);
   if (!String(categoryDraft.category || '').trim()) {
-    push('category', 'Categoria inválida (shows, barzinho, cultura, esporte, infantil, espiritualidade, palestras).');
+    push(
+      'category',
+      'Categoria inválida (shows, bailes, cultura_rua, barzinho, cultura, esporte, infantil, espiritualidade, palestras, gastronomia).'
+    );
   }
 
   const venueName = readString(row, 'venueName');
@@ -335,7 +338,7 @@ export const TEXT_PUBLISH_GEMINI_CONTRACT_HINT = {
     'title (string, min 2)',
     'date (YYYY-MM-DD)',
     'startTime (HH:MM)',
-    'category (shows | barzinho | cultura | esporte | infantil | espiritualidade | palestras)',
+    'category (shows | bailes | cultura_rua | barzinho | cultura | esporte | infantil | espiritualidade | palestras | gastronomia)',
     'venueName (string)',
     'address ou suggestedAddress (string)',
     'municipalityIbgeId + municipalityName + municipalityUf (ou city + state)',

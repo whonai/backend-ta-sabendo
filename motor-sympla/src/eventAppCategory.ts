@@ -5,47 +5,61 @@ import { mapSymplaCategoryToApp } from './symplaAppCategory.js';
  */
 export type AppEventCategory =
   | 'shows'
+  | 'bailes'
+  | 'cultura_rua'
   | 'barzinho'
   | 'cultura'
   | 'esporte'
   | 'infantil'
   | 'espiritualidade'
-  | 'palestras';
+  | 'palestras'
+  | 'gastronomia';
 
 export const APP_EVENT_CATEGORY_VALUES: readonly AppEventCategory[] = [
   'shows',
+  'bailes',
+  'cultura_rua',
   'barzinho',
   'cultura',
   'esporte',
   'infantil',
   'espiritualidade',
   'palestras',
+  'gastronomia',
 ] as const;
 
 export const APP_EVENT_CATEGORY_LABELS: Record<AppEventCategory, string> = {
-  shows: 'Shows & Festas',
+  shows: 'Shows e Festas',
+  bailes: 'Bailes',
+  cultura_rua: 'Cultura de Rua',
   barzinho: 'Barzinho',
-  cultura: 'Arte & Teatro',
+  cultura: 'Arte e Teatro',
   esporte: 'Esporte',
-  infantil: 'Kids',
-  espiritualidade: 'Fé & Espiritualidade',
+  infantil: 'Infantil',
+  espiritualidade: 'Fé e Espiritualidade',
   palestras: 'Palestras',
+  gastronomia: 'Gastronomia',
 };
 
 /** Rótulos antigos ainda possíveis no Mongo até a migração. */
 const LEGACY_STORED_CATEGORY_LABELS: Partial<Record<AppEventCategory, readonly string[]>> = {
-  cultura: ['Cultura'],
-  infantil: ['Infantil'],
-  espiritualidade: ['Espiritualidade'],
+  shows: ['Shows & Festas'],
+  cultura: ['Cultura', 'Arte & Teatro'],
+  infantil: ['Infantil', 'Kids'],
+  espiritualidade: ['Espiritualidade', 'Fé & Espiritualidade'],
   palestras: ['Palestra'],
 };
 
 const LEGACY_HUMAN_LABEL_TO_SLUG: Record<string, AppEventCategory> = {
   cultura: 'cultura',
   infantil: 'infantil',
+  kids: 'infantil',
   espiritualidade: 'espiritualidade',
   palestra: 'palestras',
   palestras: 'palestras',
+  bailes: 'bailes',
+  cultura_de_rua: 'cultura_rua',
+  gastronomia: 'gastronomia',
 };
 
 function foldCategoryLabel(value: string): string {
@@ -77,9 +91,14 @@ const LEGACY_CATEGORY_MAP: Record<string, AppEventCategory> = {
   espontaneo: 'shows',
   barzinho: 'barzinho',
   bares: 'barzinho',
-  gastronomico: 'barzinho',
-  gastronomia: 'barzinho',
+  gastronomico: 'gastronomia',
+  gastronomia: 'gastronomia',
+  bailes: 'bailes',
+  baile: 'bailes',
+  cultura_rua: 'cultura_rua',
+  cultura_de_rua: 'cultura_rua',
   infantil: 'infantil',
+  kids: 'infantil',
   cultura: 'cultura',
   teatro_arte: 'cultura',
   teatro: 'cultura',
@@ -144,9 +163,24 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
   },
   { category: 'palestras', pattern: PALESTRAS_PATTERN },
   {
+    category: 'gastronomia',
+    pattern:
+      /\b(festival gastronom|degustacao|feira culinaria|food truck|jantar tematico|almoco tematico|gastronomico)\b/i,
+  },
+  {
     category: 'barzinho',
     pattern:
-      /\b(barzinho|bar\b|pub\b|boteco|acustico|voz e violao|happy hour|chopp|drinks?|cervejaria|gastronomia|gastronomic|comida e bebida|jantar)\b/i,
+      /\b(barzinho|bar\b|pub\b|boteco|acustico|voz e violao|happy hour|chopp|drinks?|cervejaria|roda de samba|samba de mesa|pagode de mesa|resenha)\b/i,
+  },
+  {
+    category: 'bailes',
+    pattern:
+      /\b(baile funk|baile\b|pagod[aã]o|charme|flashback|funk\b|pagode dan[cç]ante|festa funk)\b/i,
+  },
+  {
+    category: 'cultura_rua',
+    pattern:
+      /\b(batalha de rima|batalha de mc|hip[\s-]?hop|breakdance|graffiti|graffite|rod(a|as) de rima|rap battle|street dance|cultura de rua|skate jam|jam de skate)\b/i,
   },
   {
     category: 'cultura',
@@ -156,12 +190,12 @@ const KEYWORD_RULES: { category: AppEventCategory; pattern: RegExp }[] = [
   {
     category: 'esporte',
     pattern:
-      /\b(corrida|trilha|feira livre|parque|yoga|esporte|futebol|campeonato|maratona|outdoor|ar livre|ciclismo|bike|treino|crossfit|natacao|surf|skate|basquete|volei)\b/i,
+      /\b(corrida|trilha|feira livre|parque|yoga|esporte|futebol|campeonato|maratona|outdoor|ar livre|ciclismo|bike|treino|crossfit|natacao|surf|basquete|volei|beach tennis)\b/i,
   },
   {
     category: 'shows',
     pattern:
-      /\b(show\b|festa|festival|dj\b|eletronica|sertanejo|pagode|forro|rock\b|mpb|baile|samba|roda de samba|batucada|bloco|afro|reggae|funk\b|trap\b|hip hop|rap\b)\b/i,
+      /\b(show\b|festa|festival|dj\b|eletronica|sertanejo|pagode|forro|rock\b|mpb|samba|batucada|bloco|trio eletrico|afro|reggae|trap\b)\b/i,
   },
 ];
 
