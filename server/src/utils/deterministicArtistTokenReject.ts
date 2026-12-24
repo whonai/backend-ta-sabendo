@@ -20,6 +20,13 @@ const INGEST_METADATA_MARKERS_RE =
 const PROMO_VERB_MARKERS_RE =
   /\b(?:apresenta|convida|garanta|compre|venha|confira|abertura|in[ií]cio|encerr[ao]|proibid|obrigat[oó]ri)\b/iu;
 
+/** Verbos/temas de sinopse que às vezes viram «artistas» após split na descrição. */
+const SINOPSE_PROSE_MARKERS_RE =
+  /\b(?:interpretar[aá]|repert[oó]rio|banda\s+residente|residente\s+do\s+projeto|convidad[oa]s?)\b/iu;
+
+const STANDALONE_DESCRIPTION_ADJECTIVE_RE =
+  /^(?:suingad[oa]|vibrante|aut[êe]ntic[oa]|inesquec[ií]vel|imperd[ií]vel|inesperad[oa])\.?$/iu;
+
 const STANDALONE_GENERIC_EVENT_TERM_RE =
   /^(?:r[eé]veillon|reveillon|carnaval|festival|edi[cç][aã]o|anivers[aá]rio|ensaio|after|festa|show|baile|tour|turn[eê])\.?$/iu;
 
@@ -50,6 +57,8 @@ export function isDeterministicJunkArtistToken(raw: string): boolean {
   if (SCHEDULE_DAY_MARKERS_RE.test(trimmed)) return true;
   if (INGEST_METADATA_MARKERS_RE.test(trimmed)) return true;
   if (PROMO_VERB_MARKERS_RE.test(trimmed)) return true;
+  if (SINOPSE_PROSE_MARKERS_RE.test(trimmed)) return true;
+  if (STANDALONE_DESCRIPTION_ADJECTIVE_RE.test(trimmed)) return true;
   if (STANDALONE_GENERIC_EVENT_TERM_RE.test(trimmed)) return true;
   if (isShoutingDescriptionPhrase(trimmed)) return true;
   if (ONLY_NUMBERS_OR_PUNCTUATION_RE.test(trimmed)) return true;

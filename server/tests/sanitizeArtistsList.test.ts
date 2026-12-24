@@ -34,4 +34,14 @@ describe('sanitizeArtistsList', () => {
       ])
     ).toEqual(['Orquestra ABC']);
   });
+
+  it('descarta trechos de sinopse sem lineup nomeado', () => {
+    expect(
+      sanitizeArtistsList([
+        'banda residente do projeto',
+        'interpretará um repertório vibrante',
+        'suingado',
+      ])
+    ).toEqual([]);
+  });
 });

@@ -32,3 +32,12 @@ test('sanitizeArtistsList descarta frase com mais de 4 palavras', () => {
   ]);
   assert.deepEqual(out, ['DJ Roots']);
 });
+
+test('sanitizeArtistsList descarta sinopse Sympla sem nomes (Jam no Mam)', () => {
+  const out = sanitizeArtistsList([
+    'banda residente do projeto',
+    'interpretará um repertório vibrante',
+    'suingado',
+  ]);
+  assert.deepEqual(out, []);
+});
