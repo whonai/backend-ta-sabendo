@@ -1,7 +1,6 @@
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
-import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
-import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
+import { attachResolvedArtistsToEventDraft } from '../events/attachResolvedArtistsToEventDraft';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
 import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
@@ -54,17 +53,12 @@ export async function mapPidaEventToEventDraft(
   const appId = `pida-${externalId}`;
   const title = sanitizeEventTitle(event.title);
   const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
-  const artists = normalizeEventArtistsFromValues(
-    extractAttractionNamesFromEventTitleAndDescription(title, description)
-  );
-
   const baseDraft: Record<string, unknown> = {
     id: appId,
     externalId,
     source: PIDA_SOURCE,
     title,
     ...(description ? { description } : {}),
-    ...(artists ? { artists } : {}),
     category,
     startDate: event.date,
     timeTbd: event.timeTbd,
@@ -79,6 +73,8 @@ export async function mapPidaEventToEventDraft(
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+
+  await attachResolvedArtistsToEventDraft(baseDraft);
 
   const coords = await resolveCoordinates(
     String(baseDraft.venueName || ''),

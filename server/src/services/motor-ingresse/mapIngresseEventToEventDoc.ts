@@ -1,8 +1,7 @@
 import { resolveOfficialCitySlugFromDistrictSlug } from '@ta-rolando/motor-sympla';
 import { computeExpiresAtFromStart } from '../../utils/eventsIngestSchedule';
 import { sanitizeEventDescription, sanitizeEventTitle } from '../../utils/sanitizePublicEventText';
-import { extractAttractionNamesFromEventTitleAndDescription } from '../../utils/extractAttractionNamesFromEventText';
-import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
+import { attachResolvedArtistsToEventDraft } from '../events/attachResolvedArtistsToEventDraft';
 import { normalizeEventPayload } from '../events/normalizeEventPayload';
 import { attachPublicListScheduleFields } from '../motor-football/apiFootballIngestSchedule';
 import { applyFeiraKnownVenueHints } from '../geo/feiraKnownVenues';
@@ -70,10 +69,6 @@ export async function mapIngresseEventToEventDraft(
   const appId = `ingresse-${externalId}`;
   const title = sanitizeEventTitle(formatEventTitle(event.title));
   const description = sanitizeEventDescription(event.description || '', title).trim().slice(0, 4000);
-  const artists = normalizeEventArtistsFromValues(
-    extractAttractionNamesFromEventTitleAndDescription(title, description)
-  );
-
   const priceLabel = event.isFree
     ? 'Gratuito'
     : event.priceText?.trim() || 'Ingressos';
@@ -84,7 +79,6 @@ export async function mapIngresseEventToEventDraft(
     source: INGRESSE_SOURCE,
     title,
     ...(description ? { description } : {}),
-    ...(artists ? { artists } : {}),
     category,
     startDate: event.date,
     timeTbd: event.timeTbd,
@@ -99,6 +93,8 @@ export async function mapIngresseEventToEventDraft(
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+
+  await attachResolvedArtistsToEventDraft(baseDraft);
 
   const coords = await resolveCoordinates(event);
 

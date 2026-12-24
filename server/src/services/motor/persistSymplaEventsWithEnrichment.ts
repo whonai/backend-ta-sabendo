@@ -4,6 +4,7 @@ import {
   createMongoCollectionEventStore,
   upsertEventWithEnrichment,
 } from '../events/eventIngestionService';
+import { attachResolvedArtistsToEventDraft } from '../events/attachResolvedArtistsToEventDraft';
 import type { SymplaMotorNormalizedEvent, SymplaMotorPackage } from './symplaMotorEventTypes';
 
 export type SymplaEnrichmentUpsertResult = {
@@ -69,6 +70,11 @@ export async function persistSymplaEventsWithEnrichment(params: {
     for (const event of params.events) {
       const enriched = await motor.enrichSymplaEventGeo(event);
       const doc = motor.symplaEventToEventsCollectionDoc(enriched) as Record<string, unknown>;
+      await attachResolvedArtistsToEventDraft(doc, {
+        symplaAppCategory: enriched.app_category ?? null,
+        rawArtists: doc.artists,
+        rawArtistsOnly: true,
+      });
       if (doc.status === 'published') result.savedPublished += 1;
       else if (String(doc.status) === 'pending_location') result.savedPendingLocation += 1;
       const saved = await upsertEventWithEnrichment(doc, { store, unset: unsetBase });
@@ -79,6 +85,11 @@ export async function persistSymplaEventsWithEnrichment(params: {
       const doc = {
         ...(motor.symplaEventToEventsCollectionDoc(event) as Record<string, unknown>),
       };
+      await attachResolvedArtistsToEventDraft(doc, {
+        symplaAppCategory: event.app_category ?? null,
+        rawArtists: doc.artists,
+        rawArtistsOnly: true,
+      });
       doc.status = 'filtered_out';
       doc.filterReason = filterReason;
       delete doc.location;
