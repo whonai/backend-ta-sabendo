@@ -52,6 +52,26 @@ export function meuBilhetePreferBrowserSession(env: NodeJS.ProcessEnv = process.
   return true;
 }
 
+export function buildMeuBilheteDefaultSiteConfig(html?: string): MeuBilheteSiteConfig {
+  let apiBaseUrl = MEUBILHETE_DEFAULT_API_BASE_URL;
+  if (html) {
+    const fromHtml = parseApiBaseUrlFromMeuBilheteSiteHtml(html);
+    if (fromHtml) apiBaseUrl = fromHtml.replace(/\/$/, '');
+  }
+  return {
+    apiBaseUrl,
+    apiAccessToken: '',
+    apiAccessPdv: '',
+    apiCompanyId: '',
+    site: MEUBILHETE_SITE_ORIGIN,
+    appName: 'Meu Bilhete',
+  };
+}
+
+export function meuBilheteSiteConfigHasApiCredentials(creds: MeuBilheteSiteConfig): boolean {
+  return Boolean(creds.apiAccessToken.trim() && creds.apiCompanyId.trim());
+}
+
 export function buildMeuBilheteSiteConfigFromJson(
   configJson: Record<string, unknown>,
   html?: string

@@ -4,13 +4,19 @@ import path from 'node:path';
 import type { Page, Response } from 'playwright';
 import { MEUBILHETE_SITE_ORIGIN } from './meuBilheteConstants';
 import {
+  buildMeuBilheteDefaultSiteConfig,
   buildMeuBilheteSiteConfigFromJson,
   type MeuBilheteApiEnvelope,
   type MeuBilheteSiteConfig,
 } from './meuBilheteHttp';
 import {
+  extractMeuBilheteEventLinksFromHtml,
+  type MeuBilheteDomEventLink,
+} from './meuBilheteListingDom';
+import {
   extractMeuBilhetePublicEventsFromEmbeddedJson,
   extractMeuBilhetePublicEventsFromHtml,
+  findMeuBilhetePublicEventBySlug,
   parseMeuBilheteConfigFieldsFromHtml,
 } from './parseMeuBilheteEmbeddedPage';
 import type { MeuBilhetePublicEventRaw } from './parseMeuBilhetePublicApi';
@@ -29,6 +35,15 @@ type MeuBilheteBrowserPool = {
 type MeuBilhetePassiveCapture = {
   configJson?: Record<string, unknown>;
   publicEvents: MeuBilhetePublicEventRaw[];
+  homeHttpStatus: number | null;
+};
+
+export type MeuBilheteListingBootstrap = {
+  homeHttpStatus: number | null;
+  domEventLinks: MeuBilheteDomEventLink[];
+  publicEvents: MeuBilhetePublicEventRaw[];
+  hasApiConfig: boolean;
+  html: string;
 };
 
 let meuBilheteBrowserPool: MeuBilheteBrowserPool | undefined;
@@ -49,7 +64,6 @@ function resolveMotorSymplaPackageJson(): string {
   );
 }
 
-/** Mesmas variáveis de launch que Sympla/Shotgun usam no GitHub Actions. */
 function meuBilhetePlaywrightEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const ci = env.CI === 'true' || env.CI === '1';
   return {
@@ -120,11 +134,17 @@ function isMeuBilheteSiteConfigUrl(url: string): boolean {
   }
 }
 
+function isMeuBilhetePublicEventApiUrl(url: string): boolean {
+  return /\/event\/public(?:\?|$)/i.test(url) || /\/event(?:\/|$|\?)/i.test(url);
+}
+
 function unwrapMeuBilhetePublicRows(json: unknown): MeuBilhetePublicEventRaw[] {
   if (Array.isArray(json)) return json as MeuBilhetePublicEventRaw[];
   if (json && typeof json === 'object' && 'result' in json) {
-    const result = (json as MeuBilheteApiEnvelope<MeuBilhetePublicEventRaw[]>).result;
-    return Array.isArray(result) ? result : [];
+    const result = (json as MeuBilheteApiEnvelope<MeuBilhetePublicEventRaw[] | MeuBilhetePublicEventRaw>)
+      .result;
+    if (Array.isArray(result)) return result;
+    if (result && typeof result === 'object') return [result as MeuBilhetePublicEventRaw];
   }
   return [];
 }
@@ -151,15 +171,18 @@ function mergePublicEventRows(
 function wireMeuBilhetePassiveCapture(page: Page, capture: MeuBilhetePassiveCapture): void {
   page.on('response', (response: Response) => {
     void (async () => {
-      if (response.status() < 200 || response.status() >= 300) return;
       const url = response.url();
+      const resourceType = response.request().resourceType();
+      if (resourceType === 'document' && url.startsWith(MEUBILHETE_SITE_ORIGIN)) {
+        capture.homeHttpStatus = response.status();
+      }
+      if (response.status() < 200 || response.status() >= 300) return;
       try {
         if (isMeuBilheteSiteConfigUrl(url)) {
-          const json = (await response.json()) as Record<string, unknown>;
-          capture.configJson = json;
+          capture.configJson = (await response.json()) as Record<string, unknown>;
           return;
         }
-        if (!/\/event\/public(?:\?|$)/i.test(url)) return;
+        if (!isMeuBilhetePublicEventApiUrl(url)) return;
         const json = await response.json();
         mergePublicEventRows(capture.publicEvents, unwrapMeuBilhetePublicRows(json));
       } catch {
@@ -171,7 +194,7 @@ function wireMeuBilhetePassiveCapture(page: Page, capture: MeuBilhetePassiveCapt
 
 async function waitForMeuBilhetePageStable(page: Page): Promise<void> {
   await page
-    .waitForSelector('main, [id*="app"], script', {
+    .waitForSelector('main, [id*="app"], a[href], script', {
       timeout: MEUBILHETE_POST_NAV_SELECTOR_TIMEOUT_MS,
     })
     .catch(() => undefined);
@@ -194,14 +217,17 @@ async function getMeuBilhetePageContent(page: Page): Promise<string> {
 }
 
 async function warmupMeuBilheteSession(page: Page, capture: MeuBilhetePassiveCapture): Promise<void> {
-  await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
+  const response = await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
     waitUntil: 'domcontentloaded',
     timeout: MEUBILHETE_NAV_TIMEOUT_MS,
   });
+  if (capture.homeHttpStatus == null && response) {
+    capture.homeHttpStatus = response.status();
+  }
   await waitForMeuBilhetePageStable(page);
 
   const deadline = Date.now() + MEUBILHETE_BOOTSTRAP_DEADLINE_MS;
-  while (Date.now() < deadline && !capture.configJson && capture.publicEvents.length === 0) {
+  while (Date.now() < deadline && capture.publicEvents.length === 0 && !capture.configJson) {
     await page.waitForTimeout(MEUBILHETE_POLL_MS);
   }
 }
@@ -214,10 +240,13 @@ async function bootstrapMeuBilheteListingPage(
     await warmupMeuBilheteSession(page, capture);
     meuBilheteSessionWarmed = true;
   } else {
-    await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
+    const response = await page.goto(`${MEUBILHETE_SITE_ORIGIN}/`, {
       waitUntil: 'domcontentloaded',
       timeout: MEUBILHETE_NAV_TIMEOUT_MS,
     });
+    if (capture.homeHttpStatus == null && response) {
+      capture.homeHttpStatus = response.status();
+    }
     await waitForMeuBilhetePageStable(page);
   }
 
@@ -232,32 +261,41 @@ async function bootstrapMeuBilheteListingPage(
   return getMeuBilhetePageContent(page);
 }
 
-function resolveConfigJson(capture: MeuBilhetePassiveCapture, html: string): Record<string, unknown> {
-  if (capture.configJson) return capture.configJson;
-  const fromHtml = parseMeuBilheteConfigFieldsFromHtml(html);
-  if (fromHtml) return fromHtml;
-  throw new Error(
-    'Meu Bilhete: não foi possível obter /api/config (interceptação passiva nem HTML embutido)'
-  );
+function resolvePublicEvents(capture: MeuBilhetePassiveCapture, html: string): MeuBilhetePublicEventRaw[] {
+  const merged: MeuBilhetePublicEventRaw[] = [];
+  mergePublicEventRows(merged, capture.publicEvents);
+  mergePublicEventRows(merged, extractMeuBilhetePublicEventsFromHtml(html));
+  if (capture.configJson) {
+    mergePublicEventRows(merged, extractMeuBilhetePublicEventsFromEmbeddedJson(capture.configJson));
+  }
+  return merged;
 }
 
-function resolvePublicEvents(capture: MeuBilhetePassiveCapture, html: string): MeuBilhetePublicEventRaw[] {
-  if (capture.publicEvents.length > 0) return capture.publicEvents;
-  const fromHtml = extractMeuBilhetePublicEventsFromHtml(html);
-  if (fromHtml.length > 0) return fromHtml;
-  if (capture.configJson) {
-    const fromConfig = extractMeuBilhetePublicEventsFromEmbeddedJson(capture.configJson);
-    if (fromConfig.length > 0) return fromConfig;
+function tryBuildSiteConfigFromCapture(
+  capture: MeuBilhetePassiveCapture,
+  html: string
+): MeuBilheteSiteConfig | null {
+  try {
+    if (capture.configJson) {
+      return buildMeuBilheteSiteConfigFromJson(capture.configJson, html);
+    }
+    const fromHtml = parseMeuBilheteConfigFieldsFromHtml(html);
+    if (fromHtml) {
+      return buildMeuBilheteSiteConfigFromJson(fromHtml, html);
+    }
+  } catch {
+    return null;
   }
-  return [];
+  return null;
 }
 
 export class MeuBilheteBrowserSession {
   private readonly env: NodeJS.ProcessEnv;
   private page: Page | null = null;
   private siteConfig: MeuBilheteSiteConfig | null = null;
-  private capture: MeuBilhetePassiveCapture = { publicEvents: [] };
+  private capture: MeuBilhetePassiveCapture = { publicEvents: [], homeHttpStatus: null };
   private bootstrapped = false;
+  private bootstrapSnapshot: MeuBilheteListingBootstrap | null = null;
 
   constructor(env: NodeJS.ProcessEnv = process.env) {
     this.env = env;
@@ -287,12 +325,32 @@ export class MeuBilheteBrowserSession {
     return this.siteConfig;
   }
 
-  async ensureSiteConfig(): Promise<MeuBilheteSiteConfig> {
-    if (this.siteConfig) return this.siteConfig;
+  async bootstrapListing(): Promise<MeuBilheteListingBootstrap> {
+    if (this.bootstrapSnapshot) return this.bootstrapSnapshot;
     await this.open();
     const html = await this.ensureBootstrapHtml();
-    const configJson = resolveConfigJson(this.capture, html);
-    this.siteConfig = buildMeuBilheteSiteConfigFromJson(configJson, html);
+    const publicEvents = resolvePublicEvents(this.capture, html);
+    const domEventLinks = extractMeuBilheteEventLinksFromHtml(html);
+    this.bootstrapSnapshot = {
+      homeHttpStatus: this.capture.homeHttpStatus,
+      domEventLinks,
+      publicEvents,
+      hasApiConfig: Boolean(this.capture.configJson) || Boolean(parseMeuBilheteConfigFieldsFromHtml(html)),
+      html,
+    };
+    return this.bootstrapSnapshot;
+  }
+
+  async ensureSiteConfig(): Promise<MeuBilheteSiteConfig> {
+    if (this.siteConfig) return this.siteConfig;
+    const bootstrap = await this.bootstrapListing();
+    const fromApi = tryBuildSiteConfigFromCapture(this.capture, bootstrap.html);
+    this.siteConfig = fromApi ?? buildMeuBilheteDefaultSiteConfig(bootstrap.html);
+    if (!fromApi) {
+      console.warn(
+        '[collect:meubilhete] /api/config não interceptado — seguindo com config padrão (listagem DOM + páginas de evento)'
+      );
+    }
     return this.siteConfig;
   }
 
@@ -306,13 +364,54 @@ export class MeuBilheteBrowserSession {
   }
 
   async fetchPublicEvents(): Promise<MeuBilhetePublicEventRaw[]> {
-    await this.ensureSiteConfig();
-    const html = await this.ensureBootstrapHtml();
-    const rows = resolvePublicEvents(this.capture, html);
-    if (rows.length === 0) {
-      throw new Error('Meu Bilhete: listagem vazia após vitrine (interceptação passiva / DOM)');
+    const bootstrap = await this.bootstrapListing();
+    return bootstrap.publicEvents;
+  }
+
+  async fetchEventRawFromPage(
+    eventUrl: string,
+    expectedSlug: string
+  ): Promise<MeuBilhetePublicEventRaw | null> {
+    await this.open();
+    const page = this.pageOrThrow();
+    const eventCapture: MeuBilhetePublicEventRaw[] = [];
+
+    const onResponse = (response: Response) => {
+      void (async () => {
+        if (response.status() < 200 || response.status() >= 300) return;
+        if (!isMeuBilhetePublicEventApiUrl(response.url())) return;
+        try {
+          const json = await response.json();
+          mergePublicEventRows(eventCapture, unwrapMeuBilhetePublicRows(json));
+        } catch {
+          /* ignore */
+        }
+      })();
+    };
+
+    page.on('response', onResponse);
+    try {
+      await page.goto(eventUrl, {
+        waitUntil: 'domcontentloaded',
+        timeout: MEUBILHETE_NAV_TIMEOUT_MS,
+      });
+      await waitForMeuBilhetePageStable(page);
+      const html = await getMeuBilhetePageContent(page);
+      const fromHtml = [
+        ...extractMeuBilhetePublicEventsFromHtml(html),
+        ...extractMeuBilhetePublicEventsFromEmbeddedJson(
+          parseMeuBilheteConfigFieldsFromHtml(html) ?? {}
+        ),
+      ];
+      mergePublicEventRows(eventCapture, fromHtml);
+      return (
+        findMeuBilhetePublicEventBySlug(eventCapture, expectedSlug) ??
+        eventCapture[0] ??
+        null
+      );
+    } finally {
+      page.off('response', onResponse);
     }
-    return rows;
   }
 
   async close(): Promise<void> {
@@ -334,7 +433,7 @@ export async function withMeuBilheteBrowserSession<T>(
   }
 }
 
-/** @deprecated Preferir `withMeuBilheteBrowserSession` + `fetchPublicEvents`. */
+/** @deprecated Preferir `withMeuBilheteBrowserSession` + `bootstrapListing`. */
 export async function meuBilheteBrowserFetchPublicEvents(
   creds: MeuBilheteSiteConfig
 ): Promise<MeuBilhetePublicEventRaw[]> {

@@ -13,6 +13,11 @@ import {
   parseApiBaseUrlFromMeuBilheteSiteHtml,
 } from '../src/services/motor-meubilhete/meuBilheteHttp';
 import { parseMeuBilheteConfigFieldsFromHtml } from '../src/services/motor-meubilhete/parseMeuBilheteEmbeddedPage';
+import {
+  extractMeuBilheteEventLinksFromHtml,
+  isMeuBilheteExcludedListingPath,
+} from '../src/services/motor-meubilhete/meuBilheteListingDom';
+import { buildMeuBilheteDefaultSiteConfig } from '../src/services/motor-meubilhete/meuBilheteHttp';
 
 const SAMPLE_LISTING: unknown[] = [
   {
@@ -122,6 +127,23 @@ describe('motor-meubilhete', () => {
     const fields = parseMeuBilheteConfigFieldsFromHtml(html);
     expect(fields?.apiAccessToken).toBe('abc');
     expect(fields?.apiCompanyId).toBe('co');
+  });
+
+  it('extractMeuBilheteEventLinksFromHtml ignora rotas estáticas e coleta slug de evento', () => {
+    expect(isMeuBilheteExcludedListingPath('/login')).toBe(true);
+    const html = `
+      <a href="/festival-exemplo-2026">Festival Exemplo</a>
+      <a href="/login">Entrar</a>
+      <a href="https://www.meubilhete.com.br/show-baiano">Show Baiano</a>
+    `;
+    const links = extractMeuBilheteEventLinksFromHtml(html);
+    expect(links.map((l) => l.slug).sort()).toEqual(['festival-exemplo-2026', 'show-baiano']);
+  });
+
+  it('buildMeuBilheteDefaultSiteConfig não exige /api/config', () => {
+    const cfg = buildMeuBilheteDefaultSiteConfig('apiUrl:"https://api.acessofacil.com/v2"');
+    expect(cfg.apiBaseUrl).toBe('https://api.acessofacil.com/v2');
+    expect(cfg.apiAccessToken).toBe('');
   });
 
   it('meuBilhetePreferBrowserSession usa Playwright por padrão', () => {

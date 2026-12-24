@@ -4,6 +4,7 @@ import { isEventScheduleInIngestCollectHorizon, ingestCollectWindow } from '../e
 import {
   meuBilheteApiRequest,
   meuBilhetePreferBrowserSession,
+  meuBilheteSiteConfigHasApiCredentials,
   sleepMeuBilheteRateLimit,
   type MeuBilheteSiteConfig,
 } from './meuBilheteHttp';
@@ -14,17 +15,21 @@ import {
 } from './meuBilheteMongoDetailCache';
 import { matchMeuBilheteLocationFilter } from './meuBilheteLocation';
 import {
+  meuBilheteListingCardFromDomLink,
+} from './meuBilheteListingDom';
+import {
   formatMeuBilhetePriceLabel,
   minTicketPriceFromMeuBilheteSectors,
   type MeuBilheteTicketSectorPayload,
 } from './parseMeuBilheteTicketPrices';
 import {
   normalizeMeuBilheteEventFromRaw,
+  parseMeuBilheteListingCardFromRaw,
   parseMeuBilhetePublicListingPayload,
   type MeuBilhetePublicEventRaw,
 } from './parseMeuBilhetePublicApi';
 import { resolveMeuBilheteCollectLocationFilter } from './resolveMeuBilheteCollectFilters';
-import type { MeuBilheteNormalizedEvent } from './types';
+import type { MeuBilheteListingCard, MeuBilheteNormalizedEvent } from './types';
 
 export type MeuBilheteCollectOptions = {
   dryRun?: boolean;
@@ -56,6 +61,19 @@ async function fetchTicketPricing(
   return { priceMin, priceText, isFree };
 }
 
+function mergeListingCards(
+  fromApi: MeuBilheteListingCard[],
+  fromDom: MeuBilheteListingCard[]
+): MeuBilheteListingCard[] {
+  const byId = new Map<string, MeuBilheteListingCard>();
+  for (const card of [...fromApi, ...fromDom]) {
+    const key = card.externalId.toLowerCase();
+    if (!key) continue;
+    if (!byId.has(key)) byId.set(key, card);
+  }
+  return [...byId.values()];
+}
+
 export async function collectMeuBilheteEvents(
   options: MeuBilheteCollectOptions = {}
 ): Promise<MeuBilheteCollectResult> {
@@ -74,18 +92,45 @@ export async function collectMeuBilheteEvents(
   }
   if (usedPlaywrightFallback) {
     console.log(
-      '[collect:meubilhete] coleta via Crawlee/Playwright (interceptação passiva — padrão motor-shotgun)'
+      '[collect:meubilhete] coleta via Crawlee/Playwright (DOM + interceptação passiva — padrão motor-shotgun)'
     );
   }
 
   return withMeuBilheteBrowserSession(async (session) => {
+    const bootstrap = await session.bootstrapListing();
     const creds = await session.ensureSiteConfig();
-    await sleepMeuBilheteRateLimit();
-    const rows: MeuBilhetePublicEventRaw[] = await session.fetchPublicEvents();
 
-    const cards = parseMeuBilhetePublicListingPayload(rows, creds.site);
+    console.log(
+      `[collect:meubilhete] home HTTP=${bootstrap.homeHttpStatus ?? 'n/d'} ` +
+        `links_dom=${bootstrap.domEventLinks.length} ` +
+        `eventos_rede=${bootstrap.publicEvents.length} ` +
+        `api_config=${bootstrap.hasApiConfig ? 'sim' : 'não'}`
+    );
+
+    const cardsFromApi = parseMeuBilhetePublicListingPayload(bootstrap.publicEvents, creds.site);
+    const cardsFromDom = bootstrap.domEventLinks.map((link) =>
+      meuBilheteListingCardFromDomLink(link, creds.site)
+    );
+    const cards = mergeListingCards(cardsFromApi, cardsFromDom);
+
+    if (cards.length === 0) {
+      console.warn('[collect:meubilhete] vitrine sem cards (DOM nem JSON de rede) — coleta vazia');
+      return {
+        events: [],
+        listed: 0,
+        priceErrors: 0,
+        detailSkippedFresh: 0,
+        touchedCompleteExternalIds: [],
+        usedPlaywrightFallback,
+      };
+    }
+
+    console.log(
+      `[collect:meubilhete] abrindo ${cards.length} página(s) de evento após diagnóstico da home`
+    );
+
     const rawByExternalId = new Map<string, MeuBilhetePublicEventRaw>();
-    for (const raw of rows) {
+    for (const raw of bootstrap.publicEvents) {
       const slug = raw.slugs?.[0]?.trim().toLowerCase();
       const key = slug || String(raw.id ?? '').trim();
       if (key) rawByExternalId.set(key.toLowerCase(), raw);
@@ -104,13 +149,35 @@ export async function collectMeuBilheteEvents(
     let priceErrors = 0;
     let detailSkippedFresh = 0;
     const touchedCompleteExternalIds: string[] = [];
+    const canFetchTicketApi = meuBilheteSiteConfigHasApiCredentials(creds);
 
     for (const card of cards) {
       listed += 1;
-      const raw =
+      let raw =
         rawByExternalId.get(card.externalId.toLowerCase()) ??
         rawByExternalId.get(card.eventId.toLowerCase());
-      if (!raw) continue;
+
+      if (!raw) {
+        await sleepMeuBilheteRateLimit();
+        raw =
+          (await session.fetchEventRawFromPage(card.sourceUrl, card.externalId)) ?? undefined;
+        if (raw) {
+          const slug = raw.slugs?.[0]?.trim().toLowerCase() || card.externalId.toLowerCase();
+          rawByExternalId.set(slug, raw);
+          const enriched = parseMeuBilheteListingCardFromRaw(raw, creds.site);
+          if (enriched) {
+            card.eventId = enriched.eventId;
+            card.title = enriched.title;
+          }
+        }
+      }
+
+      if (!raw) {
+        console.warn(
+          `[collect:meubilhete] sem payload para ${card.sourceUrl} (${formatEventTitle(card.title)})`
+        );
+        continue;
+      }
 
       const preview = normalizeMeuBilheteEventFromRaw(raw, creds.site);
       if (!preview) continue;
@@ -140,14 +207,16 @@ export async function collectMeuBilheteEvents(
         priceText: 'Ingressos',
         isFree: false,
       };
-      try {
-        pricing = await fetchTicketPricing(creds, card.eventId);
-      } catch (err: unknown) {
-        priceErrors += 1;
-        const message = err instanceof Error ? err.message : String(err);
-        console.warn(
-          `[collect:meubilhete] preços eventId=${card.eventId} (${formatEventTitle(card.title)}): ${message}`
-        );
+      if (canFetchTicketApi) {
+        try {
+          pricing = await fetchTicketPricing(creds, card.eventId);
+        } catch (err: unknown) {
+          priceErrors += 1;
+          const message = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[collect:meubilhete] preços eventId=${card.eventId} (${formatEventTitle(card.title)}): ${message}`
+          );
+        }
       }
 
       const normalized = normalizeMeuBilheteEventFromRaw(raw, creds.site, {

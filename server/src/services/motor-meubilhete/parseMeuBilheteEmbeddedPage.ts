@@ -91,3 +91,12 @@ export function extractMeuBilhetePublicEventsFromHtml(html: string): MeuBilheteP
 
   return [...byKey.values()];
 }
+
+export function findMeuBilhetePublicEventBySlug(
+  rows: MeuBilhetePublicEventRaw[],
+  slug: string
+): MeuBilhetePublicEventRaw | undefined {
+  const key = slug.trim().toLowerCase();
+  if (!key) return undefined;
+  return rows.find((row) => row.slugs?.[0]?.trim().toLowerCase() === key);
+}
