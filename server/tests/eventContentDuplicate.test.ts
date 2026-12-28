@@ -1,5 +1,8 @@
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import EventModel from '../src/models/event';
 import {
   eventContentFingerprint,
+  findExactContentDuplicate,
   isExactContentDuplicate,
 } from '../src/utils/eventContentDuplicate';
 
@@ -72,5 +75,79 @@ describe('eventContentDuplicate', () => {
         }
       )
     ).toBe(true);
+  });
+});
+
+type Row = Record<string, unknown>;
+
+/** Banco em memória que respeita a projeção e registra de quem a imagem foi carregada. */
+function fakeEvents(rows: Row[]): { imagesLoaded: unknown[] } {
+  const imagesLoaded: unknown[] = [];
+  const project = (row: Row, projection: Row): Row => {
+    if (projection.imageUrl === 0) {
+      const { imageUrl: _omitted, ...rest } = row;
+      return rest;
+    }
+    imagesLoaded.push(row.id);
+    return { _id: row._id, imageUrl: row.imageUrl };
+  };
+  jest.spyOn(EventModel, 'find').mockImplementation((() => ({
+    select: (projection: Row) => ({
+      lean: async () => rows.map((row) => project(row, projection)),
+    }),
+  })) as never);
+  jest.spyOn(EventModel, 'findOne').mockImplementation(((filter: Row) => ({
+    select: (projection: Row) => ({
+      lean: async () => {
+        const row = rows.find((r) => r._id === filter._id);
+        return row ? project(row, projection) : null;
+      },
+    }),
+  })) as never);
+  return { imagesLoaded };
+}
+
+describe('findExactContentDuplicate', () => {
+  const dataUrl = `data:image/jpeg;base64,${'A'.repeat(2000)}`;
+  const stored = (id: string, extra: Row = {}): Row => ({ ...base, _id: `oid_${id}`, id, ...extra });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ['URL', base.imageUrl],
+    ['data URL em base64', dataUrl],
+  ])('reconhece o reenvio do mesmo evento com imagem (%s)', async (_kind, imageUrl) => {
+    fakeEvents([stored('evt_1', { imageUrl })]);
+    await expect(findExactContentDuplicate({ candidate: { ...base, imageUrl } })).resolves.toEqual({
+      isDuplicate: true,
+      existingEventId: 'evt_1',
+    });
+  });
+
+  it('não trata como duplicado quando só a imagem muda', async () => {
+    fakeEvents([stored('evt_1')]);
+    await expect(
+      findExactContentDuplicate({ candidate: { ...base, imageUrl: dataUrl } })
+    ).resolves.toEqual({ isDuplicate: false });
+  });
+
+  it('continua procurando quando o primeiro de mesmo conteúdo tem outra imagem', async () => {
+    fakeEvents([stored('evt_1', { imageUrl: dataUrl }), stored('evt_2')]);
+    await expect(findExactContentDuplicate({ candidate: base })).resolves.toEqual({
+      isDuplicate: true,
+      existingEventId: 'evt_2',
+    });
+  });
+
+  it('só carrega a imagem de quem é igual em todo o resto e não foi excluído', async () => {
+    const { imagesLoaded } = fakeEvents([
+      stored('evt_outro_local', { venueName: 'Outro bar' }),
+      stored('evt_proprio'),
+      stored('evt_igual'),
+    ]);
+    await findExactContentDuplicate({ candidate: base, excludeEventId: 'evt_proprio' });
+    expect(imagesLoaded).toEqual(['evt_igual']);
   });
 });

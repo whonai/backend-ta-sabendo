@@ -112,10 +112,16 @@ export async function findExactContentDuplicate(params: {
 
   const rows = await EventModel.find(filter).select(EVENT_DEDUP_QUERY_PROJECTION).lean();
   for (const row of rows) {
-    const doc = row as EventContentFields & { id?: unknown };
+    const doc = row as EventContentFields & { _id?: unknown; id?: unknown };
     const existingId = String(doc.id || '');
     if (params.excludeEventId && existingId === params.excludeEventId) continue;
-    if (eventContentFingerprint(doc) === fingerprint) {
+    // Primeiro o resto do conteúdo; a imagem só é lida de quem já empatou.
+    const imageUrl = params.candidate.imageUrl;
+    if (eventContentFingerprint({ ...doc, imageUrl }) !== fingerprint) continue;
+    const stored = (await EventModel.findOne({ _id: doc._id })
+      .select({ imageUrl: 1 })
+      .lean()) as EventContentFields | null;
+    if (eventContentFingerprint({ ...doc, imageUrl: stored?.imageUrl }) === fingerprint) {
       return { isDuplicate: true, existingEventId: existingId || undefined };
     }
   }
