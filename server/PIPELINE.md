@@ -120,9 +120,20 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 | GET | `/api/admin/events/pending` | Lista eventos aguardando revisão; `?page&limit` → `{ items, page, limit, total, totalPages }` (default limit 20, máx 100). OCR completo em `GET /events/:id` | Mongo |
 | GET | `/api/admin/events/:id` | Detalhe do pendente + texto OCR (`extractedText`) | Mongo |
 | PATCH | `/api/admin/events/:id` | Edita campos do pendente antes de publicar | Mongo |
-| DELETE | `/api/admin/events/:id` | Remove evento (admin) | Mongo |
+| DELETE | `/api/admin/events/:id` | Remove evento (admin) e bloqueia a recriação automática | Mongo |
+| POST | `/api/admin/events/publish-text-json` | Publica por JSON; reenvio atualiza o evento de mesma chave | Mongo |
 | POST | `/api/admin/events/:id/approve` | `pending` → **`published`** (aparece no mapa / `GET /api/events`) | Mongo |
 | POST | `/api/admin/events/:id/reject` | Marca `rejected` | Mongo |
+
+### Evento apagado não volta sozinho
+
+`DELETE /api/admin/events/:id` e `PATCH /api/admin/events/:id/reject` gravam antes um registro mínimo em `deleted_events` (id, fonte + `externalId`, título, data, horário, local, município). Expiração, "limpar pendentes" e reprocessamento não gravam.
+
+Coleta automática (bilheterias, Instagram, seed e catálogo curado no boot) não recria o evento reconhecido por: mesmo `id`; mesma fonte + `externalId` na mesma data; ou mesmo título, data, horário e local. Se a fonte mudar a data, é evento novo. Envio feito por uma pessoa (`manualPublish`: texto, mapa, flyer no painel, duplicar datas, `POST /api/events`, comunidade/organizador) continua criando. O registro não expira.
+
+### Reenvio na importação por texto
+
+`publish-text-json` procura um evento com o mesmo título, data, horário e local (nome, ou `venueId` sem nome) no mesmo município, ignorando caixa, acentos e pontuação. Se achar (prefere o publicado, depois o mais antigo), atualiza mantendo `id`, fonte, `createdAt` e contagens, e publica. Campo ausente no JSON não apaga o que já existe.
 
 ### Rotas públicas relacionadas (não admin)
 
