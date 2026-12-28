@@ -166,6 +166,18 @@ describe('publish-text-json: reenvio faz upsert', () => {
     expect(rows[0]!.price).toBe('R$ 35');
   });
 
+  it('lote publicado pela metade: atualiza o que existe e cria o que falta', async () => {
+    const first = await publish(JSON_EVENT);
+    const other = { ...JSON_EVENT, title: 'Forró do Mercado', startTime: '22:00', venueName: 'Mercado de Arte' };
+
+    const result = await publishTextEventsFromJson(JSON.stringify([JSON_EVENT, other]));
+
+    expect(result.count).toBe(2);
+    expect(result.events[0]!.id).toBe(first.id);
+    expect(result.events[1]!.id).not.toBe(first.id);
+    expect(rows.map((row) => row.title)).toEqual([JSON_EVENT.title, other.title]);
+  });
+
   it('outro horário cria outro evento', async () => {
     await publish(JSON_EVENT);
     await publish({ ...JSON_EVENT, startTime: '22:00' });
