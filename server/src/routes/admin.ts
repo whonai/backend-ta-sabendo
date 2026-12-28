@@ -24,6 +24,7 @@ import {
 } from '../services/cityBroadcastService';
 import { invalidatePublicEventsListCache } from '../services/events/publicEventsListCache';
 import { upsertEventWithEnrichment } from '../services/events/eventIngestionService';
+import { rememberDeletedEvent } from '../services/events/deletedEvents';
 
 const router = Router();
 
@@ -69,8 +70,9 @@ router.patch('/events/:id/approve', async (req, res) => {
 });
 
 router.patch('/events/:id/reject', async (req, res) => {
-  const result = await EventModel.deleteOne({ id: req.params.id });
-  if (!result.deletedCount) {
+  const found = await rememberDeletedEvent(req.params.id);
+  const result = found ? await EventModel.deleteOne({ id: req.params.id }) : null;
+  if (!result?.deletedCount) {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
   invalidatePublicEventsListCache();

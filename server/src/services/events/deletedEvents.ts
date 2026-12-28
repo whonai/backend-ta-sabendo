@@ -1,4 +1,5 @@
 import DeletedEventModel from '../../models/deletedEvent';
+import EventModel from '../../models/event';
 import { eventContentKey, sameEventContentKey } from './eventContentKey';
 import { eventCityKey, eventDateKey, readLinkedSources } from './eventIngestionMerge';
 
@@ -43,14 +44,23 @@ export function buildDeletedEventRecord(
   };
 }
 
-/** Deve ser chamado antes de apagar, nas exclusões feitas por um admin. */
-export async function recordDeletedEvent(doc: Record<string, unknown>): Promise<void> {
-  const record = buildDeletedEventRecord(doc);
+const RECORD_SOURCE_FIELDS =
+  'id source externalId external_id linkedSources title date startDate startTime venueName venueId citySlug municipalityName municipalityUf';
+
+/**
+ * Deve ser chamado antes de apagar, nas exclusões feitas por um admin.
+ * Devolve false quando o evento não existe.
+ */
+export async function rememberDeletedEvent(eventId: string): Promise<boolean> {
+  const doc = await EventModel.findOne({ id: eventId }).select(RECORD_SOURCE_FIELDS).lean();
+  if (!doc) return false;
+  const record = buildDeletedEventRecord(doc as Record<string, unknown>);
   await DeletedEventModel.updateOne(
     { eventId: record.eventId, date: record.date },
     { $set: record },
     { upsert: true }
   );
+  return true;
 }
 
 /** Registros que podem bloquear o payload: mesmo id ou mesma data. */

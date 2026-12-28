@@ -1,6 +1,7 @@
-import { MongoClient, type AnyBulkWriteOperation, type Document } from 'mongodb';
+import { MongoClient, type AnyBulkWriteOperation, type Collection, type Document } from 'mongodb';
 import pLimit from 'p-limit';
 import { upsertEventWithEnrichment, type EventIngestionStore } from '../events/eventIngestionService';
+import { DELETED_EVENTS_COLLECTION } from '../../models/deletedEvent';
 import { legacyUnsetForTicketmaker } from './legacyUnsetForTicketmaker';
 
 const EVENTS_SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
@@ -55,7 +56,8 @@ async function ensureTicketmakerEventsIdempotencyIndex(
 }
 
 function createBulkFlushingEventStore(
-  collection: MongoIngestionCollection
+  collection: MongoIngestionCollection,
+  deletedEvents: Collection<Document>
 ): EventIngestionStore & { flush: () => Promise<void> } {
   const pending: AnyBulkWriteOperation<Document>[] = [];
 
@@ -66,6 +68,9 @@ function createBulkFlushingEventStore(
   }
 
   return {
+    async findDeletedRecords(filter) {
+      return deletedEvents.find(filter).toArray();
+    },
     async findCandidates(filter) {
       return collection.find(filter).limit(500).toArray();
     },
@@ -121,7 +126,10 @@ export async function upsertTicketmakerEventsToMongo(
 
     skipped = docs.length - prepared.length;
 
-    const store = createBulkFlushingEventStore(col);
+    const store = createBulkFlushingEventStore(
+      col,
+      client.db(dbName).collection(DELETED_EVENTS_COLLECTION)
+    );
     const unsetLegacy = {
       ...legacyUnsetForTicketmaker(),
       filterReason: '' as const,
@@ -132,10 +140,14 @@ export async function upsertTicketmakerEventsToMongo(
       prepared.map(({ doc }) =>
         limit(async () => {
           const status = String(doc.status || '');
+          const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
+          if (result.action === 'skip') {
+            skipped += 1;
+            return;
+          }
           if (status === 'published') savedPublished += 1;
           else if (status === 'pending_location') savedPendingLocation += 1;
 
-          const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
           if (result.action === 'insert') upserted += 1;
           else {
             matched += 1;

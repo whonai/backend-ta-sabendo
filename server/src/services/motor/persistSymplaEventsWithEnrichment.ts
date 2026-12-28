@@ -4,6 +4,7 @@ import {
   createMongoCollectionEventStore,
   upsertEventWithEnrichment,
 } from '../events/eventIngestionService';
+import { DELETED_EVENTS_COLLECTION } from '../../models/deletedEvent';
 import { attachResolvedArtistsToEventDraft } from '../events/attachResolvedArtistsToEventDraft';
 import type { SymplaMotorNormalizedEvent, SymplaMotorPackage } from './symplaMotorEventTypes';
 
@@ -63,7 +64,12 @@ export async function persistSymplaEventsWithEnrichment(params: {
     const store = createMongoCollectionEventStore(
       client.db(dbName).collection('events') as unknown as Parameters<
         typeof createMongoCollectionEventStore
-      >[0]
+      >[0],
+      client
+        .db(dbName)
+        .collection(DELETED_EVENTS_COLLECTION) as unknown as Parameters<
+        typeof createMongoCollectionEventStore
+      >[1]
     );
     const unsetBase = { ...legacyUnsetPayload(), filterReason: '' as const };
 
@@ -75,10 +81,11 @@ export async function persistSymplaEventsWithEnrichment(params: {
         rawArtists: doc.artists,
         rawArtistsOnly: true,
       });
+      const saved = await upsertEventWithEnrichment(doc, { store, unset: unsetBase });
+      if (saved.action === 'skip') continue;
       if (doc.status === 'published') result.savedPublished += 1;
       else if (String(doc.status) === 'pending_location') result.savedPendingLocation += 1;
-      const saved = await upsertEventWithEnrichment(doc, { store, unset: unsetBase });
-      if (saved.action !== 'skip') countSaved(result, saved.action);
+      countSaved(result, saved.action);
     }
 
     for (const { event, filterReason } of params.quarantined ?? []) {
@@ -95,12 +102,13 @@ export async function persistSymplaEventsWithEnrichment(params: {
       delete doc.location;
       delete doc.coordinates;
       delete doc.geoPrecision;
-      result.savedFilteredOut += 1;
       const saved = await upsertEventWithEnrichment(doc, {
         store,
         unset: { ...unsetBase, location: '', coordinates: '' },
       });
-      if (saved.action !== 'skip') countSaved(result, saved.action);
+      if (saved.action === 'skip') continue;
+      result.savedFilteredOut += 1;
+      countSaved(result, saved.action);
     }
 
     return result;

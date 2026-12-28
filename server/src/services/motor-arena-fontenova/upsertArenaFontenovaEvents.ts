@@ -3,6 +3,7 @@ import {
   createMongoCollectionEventStore,
   upsertEventWithEnrichment,
 } from '../events/eventIngestionService';
+import { DELETED_EVENTS_COLLECTION } from '../../models/deletedEvent';
 import { legacyUnsetForArenaFontenova } from './legacyUnsetForArenaFontenova';
 
 const EVENTS_SOURCE_EXTERNAL_ID_INDEX = 'events_source_external_id_unique';
@@ -78,7 +79,12 @@ export async function upsertArenaFontenovaEventsToMongo(
     skipped = docs.length - prepared.length;
 
     const store = createMongoCollectionEventStore(
-      col as unknown as Parameters<typeof createMongoCollectionEventStore>[0]
+      col as unknown as Parameters<typeof createMongoCollectionEventStore>[0],
+      client
+        .db(dbName)
+        .collection(DELETED_EVENTS_COLLECTION) as unknown as Parameters<
+        typeof createMongoCollectionEventStore
+      >[1]
     );
     const unsetLegacy = {
       ...legacyUnsetForArenaFontenova(),
@@ -88,10 +94,14 @@ export async function upsertArenaFontenovaEventsToMongo(
 
     for (const { doc } of prepared) {
       const status = String(doc.status || '');
+      const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
+      if (result.action === 'skip') {
+        skipped += 1;
+        continue;
+      }
       if (status === 'published') savedPublished += 1;
       else if (status === 'pending_location') savedPendingLocation += 1;
 
-      const result = await upsertEventWithEnrichment(doc, { store, unset: unsetLegacy });
       if (result.action === 'insert') upserted += 1;
       else {
         matched += 1;

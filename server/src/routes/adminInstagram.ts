@@ -48,6 +48,7 @@ import {
   formatMissingEventPublishMessage,
   listMissingEventPublishFields,
 } from '../services/events/validateEventForPublish';
+import { rememberDeletedEvent } from '../services/events/deletedEvents';
 const router = Router();
 
 function normalizeUsername(raw: string): string {
@@ -428,8 +429,7 @@ router.patch('/events/:id', async (req, res) => {
 });
 
 router.delete('/events/:id', async (req, res) => {
-  const exists = await EventModel.findOne({ id: req.params.id }).select('id').lean();
-  if (!exists) {
+  if (!(await rememberDeletedEvent(req.params.id))) {
     return res.status(404).json({ message: 'Evento não encontrado' });
   }
   await purgeEventById(req.params.id);

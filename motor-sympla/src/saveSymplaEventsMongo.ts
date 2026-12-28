@@ -113,8 +113,8 @@ type CentralIngestionModule = {
       store: unknown;
       unset?: Record<string, ''>;
     }
-  ) => Promise<{ action: 'insert' | 'merge' | 'merge_protected' }>;
-  createMongoCollectionEventStore: (collection: unknown) => unknown;
+  ) => Promise<{ action: 'insert' | 'merge' | 'merge_protected' | 'skip' }>;
+  createMongoCollectionEventStore: (collection: unknown, deletedEvents: unknown) => unknown;
 };
 
 const CENTRAL_INGESTION_MODULE_URL = new URL(
@@ -143,10 +143,12 @@ async function loadCentralIngestion(): Promise<CentralIngestionModule> {
 
 async function persistPreparedEventsWithEnrichment(
   collection: Collection<Document>,
+  deletedEvents: Collection<Document>,
   prepared: PreparedIngestDoc[]
-): Promise<{ upserted: number; modified: number; matched: number }> {
+): Promise<{ upserted: number; modified: number; matched: number; skipped: PreparedIngestDoc[] }> {
   const ingestion = await loadCentralIngestion();
-  const store = ingestion.createMongoCollectionEventStore(collection);
+  const store = ingestion.createMongoCollectionEventStore(collection, deletedEvents);
+  const skipped: PreparedIngestDoc[] = [];
   let upserted = 0;
   let modified = 0;
   let matched = 0;
@@ -155,13 +157,14 @@ async function persistPreparedEventsWithEnrichment(
       store,
       unset: row.unset,
     });
-    if (saved.action === 'insert') upserted += 1;
+    if (saved.action === 'skip') skipped.push(row);
+    else if (saved.action === 'insert') upserted += 1;
     else {
       matched += 1;
       modified += 1;
     }
   }
-  return { upserted, modified, matched };
+  return { upserted, modified, matched, skipped };
 }
 
 export async function upsertSymplaEventsToMongo(
@@ -214,7 +217,17 @@ export async function upsertSymplaEventsToMongo(
     }
 
     if (prepared.length > 0) {
-      const saved = await persistPreparedEventsWithEnrichment(col, prepared);
+      const saved = await persistPreparedEventsWithEnrichment(
+        col,
+        client.db(dbName).collection('deleted_events'),
+        prepared
+      );
+      for (const { doc } of saved.skipped) {
+        const status = String(doc.status || '');
+        if (status === 'published') savedPublished -= 1;
+        else if (status === 'pending_location') savedPendingLocation -= 1;
+        else if (status === 'filtered_out') savedFilteredOut -= 1;
+      }
       upserted = saved.upserted;
       modified = saved.modified;
       matched = saved.matched;
