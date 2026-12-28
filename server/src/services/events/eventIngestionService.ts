@@ -1,4 +1,6 @@
+import DeletedEventModel from '../../models/deletedEvent';
 import EventModel from '../../models/event';
+import { buildDeletedEventFilter, isBlockedByDeletion } from './deletedEvents';
 import { invalidatePublicEventsListCache } from './publicEventsListCache';
 import {
   EVENT_INGEST_CANDIDATE_QUERY_LIMIT,
@@ -31,6 +33,8 @@ export type UpsertEventWithEnrichmentResult = {
   eventId: string;
   sources: string[];
   matchedBy?: EventMatchReason;
+  /** Só quando action = 'skip'. */
+  skipReason?: 'noise' | 'deleted';
 };
 
 export type UpsertEventWithEnrichmentOptions = {
@@ -49,11 +53,14 @@ export type UpsertEventWithEnrichmentOptions = {
   identityOnly?: boolean;
   /** Publicação curada: não mescla por título/local/horário de outro documento. */
   skipFuzzyDedup?: boolean;
+  /** Uma pessoa enviou o evento: pode recriar o que um admin apagou. */
+  manualPublish?: boolean;
 };
 
 export type EventIngestionStore = {
   findCandidates(filter: Record<string, unknown>): Promise<Record<string, unknown>[]>;
   write(id: string, doc: Record<string, unknown>, unset?: Record<string, ''>): Promise<void>;
+  findDeletedRecords(filter: Record<string, unknown>): Promise<Record<string, unknown>[]>;
 };
 
 type MongoIngestionCollection = {
@@ -67,6 +74,10 @@ type MongoIngestionCollection = {
   ): Promise<unknown>;
 };
 
+type MongoDeletedEventsCollection = {
+  find(filter: Record<string, unknown>): { toArray(): Promise<Record<string, unknown>[]> };
+};
+
 const mongooseEventIngestionStore: EventIngestionStore = {
   async findCandidates(filter) {
     const rows = await EventModel.find(filter).limit(EVENT_INGEST_CANDIDATE_QUERY_LIMIT).lean();
@@ -77,10 +88,20 @@ const mongooseEventIngestionStore: EventIngestionStore = {
     if (unset && Object.keys(unset).length > 0) update.$unset = unset;
     await EventModel.updateOne({ id }, update, { upsert: true });
   },
+  async findDeletedRecords(filter) {
+    const rows = await DeletedEventModel.find(filter).lean();
+    return rows as unknown as Record<string, unknown>[];
+  },
 };
 
-export function createMongoCollectionEventStore(collection: MongoIngestionCollection): EventIngestionStore {
+export function createMongoCollectionEventStore(
+  collection: MongoIngestionCollection,
+  deletedEvents: MongoDeletedEventsCollection
+): EventIngestionStore {
   return {
+    async findDeletedRecords(filter) {
+      return deletedEvents.find(filter).toArray();
+    },
     async findCandidates(filter) {
       return collection.find(filter).limit(EVENT_INGEST_CANDIDATE_QUERY_LIMIT).toArray();
     },
@@ -131,7 +152,7 @@ export async function upsertEventWithEnrichment(
       console.info(
         `${EVENT_INGEST_LOG_PREFIX} skip noise title="${title}" reason=${noiseReason} source=${source}`
       );
-      return { action: 'skip', eventId: '', sources: [] };
+      return { action: 'skip', eventId: '', sources: [], skipReason: 'noise' };
     }
   }
 
@@ -145,6 +166,12 @@ export async function upsertEventWithEnrichment(
   });
 
   if (!match) {
+    if (!options.manualPublish && (await wasDeleted(store, incoming))) {
+      console.info(
+        `${EVENT_INGEST_LOG_PREFIX} skip deleted title="${String(incoming.title || '').trim()}" source=${source} date=${eventDateKey(incoming) || '-'}`
+      );
+      return { action: 'skip', eventId: '', sources: [], skipReason: 'deleted' };
+    }
     const doc = buildInsertDocument(incoming, {
       manualOverride: options.manualOverride,
       manuallyEdited: options.manuallyEdited,
@@ -181,6 +208,15 @@ export async function upsertEventWithEnrichment(
     sources: readEventSources(merged.doc),
     matchedBy: match.reason,
   };
+}
+
+async function wasDeleted(
+  store: EventIngestionStore,
+  incoming: Record<string, unknown>
+): Promise<boolean> {
+  const filter = buildDeletedEventFilter(incoming);
+  if (!filter) return false;
+  return isBlockedByDeletion(incoming, await store.findDeletedRecords(filter));
 }
 
 async function loadCandidates(

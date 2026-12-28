@@ -9,14 +9,22 @@ import {
   upsertEventWithEnrichment,
   type EventIngestionStore,
 } from '../src/services/events/eventIngestionService';
+import { buildDeletedEventRecord } from '../src/services/events/deletedEvents';
 import { eventIngestTitleNoiseReason } from '../src/services/events/eventIngestNoiseFilter';
 
-function memoryStore(seed: Record<string, unknown>[] = []): EventIngestionStore & {
+function memoryStore(
+  seed: Record<string, unknown>[] = [],
+  deletedEvents: Record<string, unknown>[] = []
+): EventIngestionStore & {
   rows: Record<string, unknown>[];
 } {
   const rows = seed.map((row) => ({ ...row }));
+  const deleted = deletedEvents.map((doc) => ({ ...buildDeletedEventRecord(doc) }));
   return {
     rows,
+    async findDeletedRecords(filter) {
+      return deleted.filter((row) => matchesFilter(row, filter));
+    },
     async findCandidates(filter) {
       return rows.filter((row) => matchesFilter(row, filter));
     },
@@ -213,21 +221,139 @@ describe('upsertEventWithEnrichment', () => {
   });
 });
 
+describe('evento apagado não é recriado sozinho', () => {
+  it('coletor não recria o mesmo externalId na mesma data, mesmo com outro título', async () => {
+    const store = memoryStore([], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(
+      { ...symplaPayload(), title: 'Liniker ao vivo em Salvador', startTime: '22:00' },
+      { store }
+    );
+    expect(result).toMatchObject({ action: 'skip', skipReason: 'deleted', eventId: '' });
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('outra fonte não recria o mesmo título, data, horário e local', async () => {
+    const store = memoryStore([], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(
+      {
+        ...instagramPayload(),
+        title: 'SHOW DA LINIKER - BYE BYE CAJU: EDICAO ESPECIAL',
+        startTime: '21:00',
+        startDate: new Date('2026-12-19T00:00:00.000Z'),
+      },
+      { store }
+    );
+    expect(result.action).toBe('skip');
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('reconhece a fonte que estava em linkedSources', async () => {
+    const store = memoryStore(
+      [],
+      [{ ...symplaPayload(), linkedSources: [{ source: 'instagram', externalId: 'ABC123' }] }]
+    );
+    const result = await upsertEventWithEnrichment(instagramPayload(), { store });
+    expect(result.action).toBe('skip');
+  });
+
+  it('quarentena (filtered_out) também não recria', async () => {
+    const store = memoryStore([], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(
+      { ...symplaPayload(), status: 'filtered_out' },
+      { store }
+    );
+    expect(result.action).toBe('skip');
+  });
+
+  it('sincronização curada não recria, mesmo com a data do seed avançada', async () => {
+    const curated = {
+      id: 'evt_varandinha_show',
+      source: 'curated',
+      title: 'Sextou na Varandinha',
+      date: '2026-12-18',
+      startTime: '20:00',
+      venueName: 'Varandinha',
+      status: 'published',
+    };
+    const store = memoryStore([], [curated]);
+    const result = await upsertEventWithEnrichment(
+      { ...curated, date: '2026-12-25' },
+      { store, bindToId: true, authoritative: true }
+    );
+    expect(result.action).toBe('skip');
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('publicação manual recria o evento apagado', async () => {
+    const store = memoryStore([], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(symplaPayload(), { store, manualPublish: true });
+    expect(result.action).toBe('insert');
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it('o mesmo externalId em outra data é evento novo', async () => {
+    const store = memoryStore([], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(
+      {
+        ...symplaPayload(),
+        date: '2027-01-15',
+        startDate: new Date('2027-01-16T00:00:00.000Z'),
+      },
+      { store }
+    );
+    expect(result.action).toBe('insert');
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it('não impede a atualização de um evento que existe', async () => {
+    const store = memoryStore([symplaPayload()], [symplaPayload()]);
+    const result = await upsertEventWithEnrichment(symplaPayload(), { store });
+    expect(result.action).toBe('merge');
+  });
+
+  it('o registro guarda só os campos necessários para reconhecer o evento', () => {
+    const record = buildDeletedEventRecord(
+      {
+        ...symplaPayload(),
+        organizerContact: '75 99999-0000',
+        submittedByUserId: 'usr_1',
+        imageUrl: 'https://example.com/a.jpg',
+      },
+      new Date('2026-12-01T12:00:00.000Z')
+    );
+    expect(record).toEqual({
+      eventId: 'sympla-99',
+      sources: [{ source: 'sympla', externalId: '99' }],
+      title: 'Show da Liniker: Bye Bye Caju — Edição Especial',
+      date: '2026-12-18',
+      startTime: '21:00',
+      venueName: 'Arena Fonte Nova',
+      venueId: '',
+      city: 'salvador-ba',
+      deletedAt: '2026-12-01T12:00:00.000Z',
+    });
+  });
+});
+
 describe('createMongoCollectionEventStore', () => {
   it('expõe a coleção Mongo no mesmo contrato do serviço', () => {
     const docs: Record<string, unknown>[] = [];
-    const store = createMongoCollectionEventStore({
-      find() {
-        return { limit: () => ({ toArray: async () => docs }) };
+    const store = createMongoCollectionEventStore(
+      {
+        find() {
+          return { limit: () => ({ toArray: async () => docs }) };
+        },
+        async updateOne(filter, update) {
+          const id = String((filter as { id?: string }).id || '');
+          const doc = (update as { $set: Record<string, unknown> }).$set;
+          docs.push({ ...doc, id });
+        },
       },
-      async updateOne(filter, update) {
-        const id = String((filter as { id?: string }).id || '');
-        const doc = (update as { $set: Record<string, unknown> }).$set;
-        docs.push({ ...doc, id });
-      },
-    });
+      { find: () => ({ toArray: async () => [{ eventId: 'apagado' }] }) }
+    );
     expect(store.write).toEqual(expect.any(Function));
     expect(store.findCandidates).toEqual(expect.any(Function));
+    return expect(store.findDeletedRecords({})).resolves.toEqual([{ eventId: 'apagado' }]);
   });
 });
 
