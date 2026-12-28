@@ -52,3 +52,5 @@ server/backups/
 server/data/*
 !server/data/municipios-br.min.json
 server/python/.venv/
+
+.flow/
