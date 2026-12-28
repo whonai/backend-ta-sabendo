@@ -32,10 +32,11 @@ function splitLocationFilterTokens(raw: string | undefined): string[] {
 
 function classifyLocationToken(
   token: string
-): { kind: 'uf'; uf: IngresseUf } | { kind: 'city'; slug: string } {
+): { kind: 'uf'; uf: IngresseUf } | { kind: 'city'; slug: string } | { kind: 'invalid' } {
   const upper = token.trim().toUpperCase();
-  if (/^[A-Z]{2}$/.test(upper) && UF_SET.has(upper)) {
-    return { kind: 'uf', uf: upper as IngresseUf };
+  if (/^[A-Z]{2}$/.test(upper)) {
+    // Duas letras é sigla: se não existe, é erro de digitação, não nome de cidade.
+    return UF_SET.has(upper) ? { kind: 'uf', uf: upper as IngresseUf } : { kind: 'invalid' };
   }
   return { kind: 'city', slug: normalizeCityToken(token) };
 }
@@ -58,7 +59,7 @@ function parseLocationFilterFromEnv(env: NodeJS.ProcessEnv): {
       if (!explicitUfs.includes(classified.uf)) {
         explicitUfs.push(classified.uf);
       }
-    } else if (!citySlugs.includes(classified.slug)) {
+    } else if (classified.kind === 'city' && !citySlugs.includes(classified.slug)) {
       citySlugs.push(classified.slug);
     }
   }
