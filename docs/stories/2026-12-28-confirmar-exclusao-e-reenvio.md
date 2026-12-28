@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| Status | Pronta |
+| Status | Em aceite |
 | Tamanho | P |
 | Risco | baixo |
 | Bloco | BACKLOG.md, P2 "Impedir retorno de eventos excluídos e tratar reenvio da importação por texto" |
@@ -38,10 +38,10 @@ A pergunta sobre a exclusão partiu de uma leitura desatualizada: ela dizia não
 
 | Caso | Situação | Prova existente |
 | :--- | :--- | :--- |
-| Coletor ou seed não recria o excluído | Entregue | `eventIngestionService.test.ts`, "evento apagado não é recriado sozinho" |
+| Coletor ou seed não recria o excluído | Entregue | `eventIngestionService.test.ts`, "evento apagado não é recriado sozinho"; boot em `curatedCatalogSyncDeleted.test.ts` (criado nesta entrega) |
 | Exclusão e recusa gravam o registro antes de apagar | Entregue | `adminEventDeletion.test.ts` |
 | Mesmo JSON não duplica e atualiza | Entregue | `adminTextEventUpsert.test.ts` |
-| Lote com um já existente e um novo | O código trata item a item | **Falta teste** |
+| Lote com um já existente e um novo | O código trata item a item | `adminTextEventUpsert.test.ts`, "lote publicado pela metade" (criado nesta entrega) |
 
 - Os testes de exclusão, reenvio, ingestão e chave do evento passam: 4 arquivos, 40 testes.
 - `npm run verify` passa, mas roda só os testes de geo do server.
@@ -52,6 +52,7 @@ A pergunta sobre a exclusão partiu de uma leitura desatualizada: ela dizia não
 **Incluído**
 
 - Um teste do lote publicado pela metade.
+- Um teste da sincronização no boot com evento excluído (o primeiro critério não tinha essa prova).
 - Rodar os testes dos dois casos.
 
 **Fora de escopo**
@@ -66,7 +67,7 @@ Sem dependência nova, sem mudança em código de produção, contratos, motor o
 
 - `server/tests/adminTextEventUpsert.test.ts`: novo caso que publica o evento A, depois envia o array `[A, B]` a `publishTextEventsFromJson`. Esperado: sem erro, `count` 2, A com o mesmo `id`, B criado e dois registros ao todo. Reaproveitar os mocks do arquivo.
 - Se o teste falhar, corrigir `server/src/services/events/adminTextEventPublishService.ts` e informar no resumo que o comportamento precisou de ajuste.
-- Validar com `npm run verify` e `cd server && npx jest -c jest.config.cjs adminEventDeletion adminTextEventUpsert eventIngestionService eventContentKey`.
+- Validar com `npm run verify` e `cd server && npx jest -c jest.config.cjs adminEventDeletion adminTextEventUpsert eventIngestionService eventContentKey curatedCatalogSyncDeleted`.
 
 ## Roteiro de aceite
 
@@ -79,8 +80,8 @@ Local, com Mongo e `npm run dev`, usando um token de admin e dois eventos futuro
 
 ## Critérios de Aceite
 
-- [ ] Teste: evento excluído não é recriado pela coleta automática nem pela sincronização no boot.
-- [ ] Teste: reenviar o mesmo JSON não cria duplicata.
-- [ ] Teste: lote com evento existente e evento novo conclui sem erro, atualizando um e criando o outro.
-- [ ] Os 4 arquivos de teste citados no plano passam.
-- [ ] `npm run verify` passa.
+- [x] Teste: evento excluído não é recriado pela coleta automática nem pela sincronização no boot.
+- [x] Teste: reenviar o mesmo JSON não cria duplicata.
+- [x] Teste: lote com evento existente e evento novo conclui sem erro, atualizando um e criando o outro.
+- [x] Os 5 arquivos de teste citados no plano passam.
+- [x] `npm run verify` passa.
