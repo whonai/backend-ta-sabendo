@@ -27,4 +27,5 @@ export {
   lookupTouristDistrictByPlaceName,
   lookupTouristDistrictByCitySlug,
   resolveOfficialCitySlugFromDistrictSlug,
+  touristDistrictAliasCitySlugsForOfficialSlug,
 } from '../../../motor-sympla/src/touristDistrictMunicipalityAliases';
