@@ -3,6 +3,7 @@ import DeletedEventModel from '../src/models/deletedEvent';
 import EventModel from '../src/models/event';
 import adminRouter from '../src/routes/admin';
 import adminInstagramRouter from '../src/routes/adminInstagram';
+import { isBlockedByDeletion, rememberDeletedEvent } from '../src/services/events/deletedEvents';
 import { purgeEventById } from '../src/services/ephemeralEventPurge';
 
 // web-push é ESM e não carrega no Jest; as rotas sob teste não enviam notificação.
@@ -103,6 +104,38 @@ describe.each([
 
     expect(res.statusCode).toBe(404);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('data corrigida pelo admin antes de apagar', () => {
+  it('a edição guarda a data que a fonte informava', async () => {
+    const stored = { ...STORED, status: 'pending', coordinates: { lat: -12.9789, lng: -38.5044 } };
+    mockStoredEvent(stored);
+    const candidates = { limit: () => candidates, lean: async () => [stored] };
+    jest.spyOn(EventModel, 'find').mockReturnValue(candidates as never);
+    const update = jest.spyOn(EventModel, 'updateOne').mockResolvedValue({} as never);
+    jest.spyOn(console, 'info').mockImplementation(() => undefined);
+
+    await routeHandler(adminInstagramRouter, 'patch', '/events/:id')(
+      { params: { id: stored.id }, body: { date: '2027-12-19' } },
+      response()
+    );
+
+    expect(update.mock.calls[0]![1]).toMatchObject({
+      $set: { date: '2027-12-19', previousDates: ['2027-12-18'] },
+    });
+  });
+
+  it('a exclusão bloqueia também a data original', async () => {
+    mockStoredEvent({ ...STORED, date: '2027-12-19', previousDates: ['2027-12-18'] });
+
+    await rememberDeletedEvent(STORED.id);
+
+    const records = jest
+      .mocked(DeletedEventModel.updateOne)
+      .mock.calls.map((call) => (call[1] as unknown as { $set: Record<string, unknown> }).$set);
+    expect(records.map((record) => record.date)).toEqual(['2027-12-19', '2027-12-18']);
+    expect(isBlockedByDeletion({ ...STORED }, records)).toBe(true);
   });
 });
 

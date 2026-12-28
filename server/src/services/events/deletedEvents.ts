@@ -15,6 +15,23 @@ export type DeletedEventRecord = {
   deletedAt: string;
 };
 
+function readPreviousDates(doc: Record<string, unknown>): string[] {
+  return Array.isArray(doc.previousDates) ? doc.previousDates.map(String).filter(Boolean) : [];
+}
+
+/**
+ * Datas que o evento já teve: a fonte continua informando a original depois que o admin
+ * a corrige. Devolve undefined quando a edição não muda a data.
+ */
+export function previousDatesAfterEdit(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>
+): string[] | undefined {
+  const oldDate = eventDateKey(before);
+  if (!oldDate || oldDate === eventDateKey(after)) return undefined;
+  return [...new Set([...readPreviousDates(before), oldDate])];
+}
+
 function sourcePairs(doc: Record<string, unknown>): DeletedEventRecord['sources'] {
   const primary = {
     source: String(doc.source || '').trim(),
@@ -45,7 +62,7 @@ export function buildDeletedEventRecord(
 }
 
 const RECORD_SOURCE_FIELDS =
-  'id source externalId external_id linkedSources title date startDate startTime venueName venueId citySlug municipalityName municipalityUf';
+  'id source externalId external_id linkedSources title date startDate startTime venueName venueId citySlug municipalityName municipalityUf previousDates';
 
 /**
  * Deve ser chamado antes de apagar, nas exclusões feitas por um admin.
@@ -55,11 +72,14 @@ export async function rememberDeletedEvent(eventId: string): Promise<boolean> {
   const doc = await EventModel.findOne({ id: eventId }).select(RECORD_SOURCE_FIELDS).lean();
   if (!doc) return false;
   const record = buildDeletedEventRecord(doc as Record<string, unknown>);
-  await DeletedEventModel.updateOne(
-    { eventId: record.eventId, date: record.date },
-    { $set: record },
-    { upsert: true }
-  );
+  const dates = new Set([record.date, ...readPreviousDates(doc as Record<string, unknown>)]);
+  for (const date of dates) {
+    await DeletedEventModel.updateOne(
+      { eventId: record.eventId, date },
+      { $set: { ...record, date } },
+      { upsert: true }
+    );
+  }
   return true;
 }
 

@@ -48,7 +48,7 @@ import {
   formatMissingEventPublishMessage,
   listMissingEventPublishFields,
 } from '../services/events/validateEventForPublish';
-import { rememberDeletedEvent } from '../services/events/deletedEvents';
+import { previousDatesAfterEdit, rememberDeletedEvent } from '../services/events/deletedEvents';
 const router = Router();
 
 function normalizeUsername(raw: string): string {
@@ -291,6 +291,8 @@ router.patch('/events/:id', async (req, res) => {
   for (const key of editable) {
     if (body[key] !== undefined) patch[key] = body[key];
   }
+  const previousDates = previousDatesAfterEdit(raw as Record<string, unknown>, patch);
+  if (previousDates) patch.previousDates = previousDates;
 
   if (body.artists !== undefined) {
     const artists = normalizeEventArtistsFromValues(body.artists);

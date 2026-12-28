@@ -129,7 +129,7 @@ Todas as rotas abaixo exigem **`Authorization: Bearer <JWT>`** de usuário **adm
 
 `DELETE /api/admin/events/:id` e `PATCH /api/admin/events/:id/reject` gravam antes um registro mínimo em `deleted_events` (id, fonte + `externalId`, título, data, horário, local, município). Expiração, "limpar pendentes" e reprocessamento não gravam.
 
-Coleta automática (bilheterias, Instagram, seed e catálogo curado no boot) não recria o evento reconhecido por: mesmo `id`; mesma fonte + `externalId` na mesma data; ou mesmo título, data, horário e local. Se a fonte mudar a data, é evento novo. Envio feito por uma pessoa (`manualPublish`: texto, mapa, flyer no painel, duplicar datas, `POST /api/events`, comunidade/organizador) continua criando. O registro não expira.
+Coleta automática (bilheterias, Instagram — inclusive quando o admin dispara a coleta ou cola a URL do post —, seed e catálogo curado no boot) não recria o evento reconhecido por: mesmo `id`; mesma fonte + `externalId` na mesma data; ou mesmo título, data, horário e local. Se a fonte mudar a data, é evento novo; se foi o admin que corrigiu a data (`previousDates`), a data original também fica bloqueada. Envio feito por uma pessoa (`manualPublish`: texto, mapa, flyer no painel, duplicar datas, `POST /api/events`, comunidade/organizador) continua criando. O registro não expira.
 
 ### Reenvio na importação por texto
 
