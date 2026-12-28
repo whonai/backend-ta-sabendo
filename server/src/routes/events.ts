@@ -73,7 +73,7 @@ async function saveEvent(event: AppEvent): Promise<AppEvent> {
   Object.assign(normalized, doc);
   const persisted = normalizeEventPayload(normalized as unknown as Record<string, unknown>);
   if (!persisted.source) persisted.source = 'user';
-  const saved = await upsertEventWithEnrichment(persisted);
+  const saved = await upsertEventWithEnrichment(persisted, { manualPublish: true });
   invalidatePublicEventsListCache();
   const stored = await EventModel.findOne({ id: saved.eventId }).lean();
   return toAppEvent((stored || persisted) as Record<string, unknown>) as AppEvent;
@@ -270,7 +270,10 @@ router.post('/submit-for-review', async (req, res) => {
     const normalized = normalizeEventPayload(doc, { preserveCuratorialStatus: false });
     normalized.status = 'pending';
     const upsert = flyerIaMongoUpsert(normalized);
-    const saved = await upsertEventWithEnrichment(normalized, { unset: upsert.$unset });
+    const saved = await upsertEventWithEnrichment(normalized, {
+      unset: upsert.$unset,
+      manualPublish: true,
+    });
     const savedId = saved.eventId;
     invalidatePublicEventsListCache();
 

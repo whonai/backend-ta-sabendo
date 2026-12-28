@@ -308,7 +308,10 @@ router.post('/events/publish-flyer', jsonLarge, async (req, res) => {
       venueId?: string;
       incompleteFields?: string[];
     };
-    const outcome = await persistFlyerAsPending({ ...body, publishNow: false });
+    const outcome = await persistFlyerAsPending(
+      { ...body, publishNow: false },
+      { manualPublish: true }
+    );
     res.status(outcome.httpStatus).json({
       ...toAdminPendingEventListItem(outcome.row),
       ...(outcome.reusedPendingDuplicate ? { reusedPendingDuplicate: true } : {}),
@@ -360,10 +363,10 @@ router.post('/events/publish-flyer-batch', jsonLarge, async (req, res) => {
     for (let index = 0; index < parsed.events.length; index += 1) {
       const item = parsed.events[index];
       try {
-        const outcome = await persistFlyerAsPending({
-          ...(item as FlyerPersistBody),
-          publishNow: false,
-        });
+        const outcome = await persistFlyerAsPending(
+          { ...(item as FlyerPersistBody), publishNow: false },
+          { manualPublish: true }
+        );
         if (outcome.reusedPendingDuplicate) reusedCount += 1;
         const row = {
           ...toAdminPendingEventListItem(outcome.row),

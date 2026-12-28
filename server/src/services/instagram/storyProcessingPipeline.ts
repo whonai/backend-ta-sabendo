@@ -248,7 +248,7 @@ export class StoryProcessingPipeline {
   ): Promise<
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
-    | { kind: 'skipped_noise' }
+    | { kind: 'skipped_noise'; deleted?: boolean }
   > {
     const venueRaw = await VenueModel.findOne({ id: story.venueId }).lean();
     const venue = venueRaw as Record<string, unknown> | null;
@@ -335,7 +335,9 @@ export class StoryProcessingPipeline {
 
     const { $unset } = instagramIngestMongoUpdate(doc);
     const saved = await upsertEventWithEnrichment(doc, { unset: $unset });
-    if (saved.action === 'skip') return { kind: 'skipped_noise' };
+    if (saved.action === 'skip') {
+      return { kind: 'skipped_noise', deleted: saved.skipReason === 'deleted' };
+    }
     if (saved.action === 'insert') return { kind: 'created', eventId: saved.eventId };
     return { kind: 'duplicate', eventId: saved.eventId };
   }
@@ -414,7 +416,7 @@ export class StoryProcessingPipeline {
   ): Promise<
     | { kind: 'created'; eventId: string }
     | { kind: 'duplicate'; eventId: string }
-    | { kind: 'skipped_noise' }
+    | { kind: 'skipped_noise'; deleted?: boolean }
   > {
     const venueName = resolveEventVenueNameFromExtraction(
       item.venueName,
@@ -716,7 +718,7 @@ export class StoryProcessingPipeline {
         processingStatus: 'IGNORED',
         processedAt: new Date().toISOString(),
         lastError: '',
-        lastErrorStage: 'INGEST_NOISE_TITLE',
+        lastErrorStage: saved.deleted ? 'INGEST_DELETED_EVENT' : 'INGEST_NOISE_TITLE',
       });
       return { status: 'not_event' };
     }

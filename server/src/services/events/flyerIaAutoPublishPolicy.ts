@@ -16,6 +16,8 @@ export const FLYER_PENDING_REASON = {
   APPROXIMATE_OR_MISSING_LOCATION: 'approximate_or_missing_location',
   INCOMPLETE_FIELDS: 'incomplete_fields',
   LOW_CONFIDENCE_EXTRACTION: 'low_confidence_extraction',
+  /** Só descarte: um admin apagou o evento e a ingestão automática não o recria. */
+  DELETED_BY_ADMIN: 'deleted_by_admin',
 } as const;
 
 export type FlyerPendingReason =

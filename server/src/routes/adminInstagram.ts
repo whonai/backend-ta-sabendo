@@ -652,6 +652,7 @@ router.post('/events/:id/duplicate-dates', async (req, res) => {
 
     const saved = await upsertEventWithEnrichment(normalized, {
       manualOverride: normalized.manualOverride === true,
+      manualPublish: true,
     });
     const stored = await EventModel.findOne({ id: saved.eventId }).lean();
     if (publishMode) {

@@ -313,6 +313,7 @@ router.post('/events/publish-map', async (req, res) => {
       manualOverride: true,
       manuallyEdited: true,
       skipFuzzyDedup: true,
+      manualPublish: true,
     });
     invalidatePublicEventsListCache();
     const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();

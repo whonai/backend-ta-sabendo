@@ -52,6 +52,7 @@ import {
   FlyerIngestDiscardedError,
   shouldDiscardIngestForAutoPublishDecision,
   type FlyerExtractionHints,
+  FLYER_PENDING_REASON,
   type FlyerPendingReason,
 } from './flyerIaAutoPublishPolicy';
 
@@ -259,7 +260,11 @@ function assertIngestNotDiscarded(body: FlyerPersistBody, doc: Record<string, un
   }
 }
 
-export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<FlyerPersistOutcome> {
+export async function persistFlyerAsPending(
+  body: FlyerPersistBody,
+  /** Separado do body para o corpo de uma requisição não se declarar manual. */
+  options: { manualPublish?: boolean } = {}
+): Promise<FlyerPersistOutcome> {
   const { doc, venueDoc } = await prepareFlyerPersistDoc(body);
   assertIngestNotDiscarded(body, doc);
   const match = await findFlyerRegistrationMatch(doc);
@@ -339,7 +344,16 @@ export async function persistFlyerAsPending(body: FlyerPersistBody): Promise<Fly
     normalized.status = 'pending';
   }
   const upsert = flyerIaMongoUpsert(normalized);
-  const savedResult = await upsertEventWithEnrichment(normalized, { unset: upsert.$unset });
+  const savedResult = await upsertEventWithEnrichment(normalized, {
+    unset: upsert.$unset,
+    manualPublish: options.manualPublish,
+  });
+  if (savedResult.skipReason === 'deleted') {
+    throw new FlyerIngestDiscardedError(
+      FLYER_PENDING_REASON.DELETED_BY_ADMIN,
+      'evento apagado por um admin — a coleta automática não recria'
+    );
+  }
   invalidatePublicEventsListCache();
   const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
   const savedRow = (saved || normalized) as Record<string, unknown>;
