@@ -2,7 +2,6 @@ import { classifyAndNormalizeEventCategory } from '@ta-rolando/motor-sympla';
 import EventModel from '../../models/event';
 import { toAppEvent } from '../../mappers';
 import { ensureEventGeoOnPublish } from '../geo/ensureEventGeoOnPublish';
-import { findExactContentDuplicate } from '../../utils/eventContentDuplicate';
 import {
   parseTextPublishJsonItems,
   TextPublishParseError,
@@ -13,6 +12,7 @@ import { isValidYmd, normalizeHm, dayDiffYmd, formatYmdInBahia } from '../../uti
 import { normalizeEventPayload } from './normalizeEventPayload';
 import { invalidatePublicEventsListCache } from './publicEventsListCache';
 import { upsertEventWithEnrichment } from './eventIngestionService';
+import { buildTextPublishUpdate, findTextPublishTarget } from './adminTextEventUpsert';
 import { notifyOnPublishTransition } from '../eventPublish';
 import { upsertValidatedVenueLocationFromPublishedEvent } from '../geo/flyerValidatedLocationService';
 import {
@@ -27,7 +27,6 @@ import {
   prepareFlyerPersistDoc,
   type FlyerPersistBody,
 } from './flyerIaPersistService';
-import { FlyerAlreadyRegisteredError } from '../../utils/flyerAlreadyRegistered';
 import { normalizeEventArtistsFromValues } from '../../utils/normalizeEventArtists';
 
 export type TextPublishValidationIssue = {
@@ -271,24 +270,21 @@ async function publishOneTextEvent(body: FlyerPersistBody): Promise<ReturnType<t
   );
   normalized.status = 'published';
 
-  const dup = await findExactContentDuplicate({ candidate: normalized });
-  if (dup.isDuplicate) {
-    const err = new FlyerAlreadyRegisteredError('published', dup.existingEventId ?? 'unknown');
-    throw err;
-  }
-
-  const upsert = flyerIaMongoUpsert(normalized);
-  normalized.manuallyEdited = true;
-  const savedResult = await upsertEventWithEnrichment(normalized, {
-    unset: upsert.$unset,
+  const existing = await findTextPublishTarget(normalized);
+  const payload = existing ? buildTextPublishUpdate(normalized, existing, body) : normalized;
+  payload.manuallyEdited = true;
+  const savedResult = await upsertEventWithEnrichment(payload, {
+    unset: flyerIaMongoUpsert(payload).$unset,
     manualOverride: true,
     manuallyEdited: true,
-    skipFuzzyDedup: true,
+    ...(existing
+      ? { bindToId: true, authoritative: true }
+      : { skipFuzzyDedup: true, manualPublish: true }),
   });
   const saved = await EventModel.findOne({ id: savedResult.eventId }).lean();
-  const savedRow = (saved || normalized) as Record<string, unknown>;
+  const savedRow = (saved || payload) as Record<string, unknown>;
   await upsertValidatedVenueLocationFromPublishedEvent(savedRow);
-  notifyOnPublishTransition(undefined, savedRow);
+  notifyOnPublishTransition(existing ? String(existing.status || '') : undefined, savedRow);
   return {
     ...toAppEvent(savedRow),
     status: 'published' as const,
@@ -309,15 +305,6 @@ export async function publishTextEventsFromJson(jsonText: string): Promise<TextP
       const ev = await publishOneTextEvent(body);
       published.push(ev);
     } catch (err: unknown) {
-      if (err instanceof FlyerAlreadyRegisteredError) {
-        throw new TextPublishValidationError([
-          {
-            eventIndex: i + 1,
-            fields: ['_duplicate'],
-            message: `Conteúdo duplicado (já existe: ${err.existingEventId}).`,
-          },
-        ]);
-      }
       const message = err instanceof Error ? err.message : 'Falha ao publicar';
       throw new TextPublishValidationError([
         {
