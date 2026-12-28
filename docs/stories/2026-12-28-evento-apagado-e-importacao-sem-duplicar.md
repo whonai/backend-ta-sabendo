@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 | :--- | :--- |
-| Status | Pronta |
+| Status | Em aceite |
 | Tamanho | M |
 | Risco | alto |
 | Bloco | BACKLOG.md, P2 "Evitar que eventos apagados voltem e que a importação por texto duplique" |
