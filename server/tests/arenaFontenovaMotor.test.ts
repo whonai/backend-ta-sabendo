@@ -52,7 +52,7 @@ describe('motor-arena-fontenova', () => {
 
   it('classifyArenaFontenovaCategory mapeia jogos e shows', () => {
     expect(classifyArenaFontenovaCategory('jogos', 'Bahia x Vitória', '')).toBe('Esporte');
-    expect(classifyArenaFontenovaCategory('shows', 'Shakira', '')).toBe('Shows & Festas');
+    expect(classifyArenaFontenovaCategory('shows', 'Shakira', '')).toBe('Shows e Festas');
   });
 
   it('mapArenaFontenovaEventToEventDraft segue contrato do app', () => {
@@ -78,7 +78,7 @@ describe('motor-arena-fontenova', () => {
     expect(mapped.draft.externalId).toBe('6746');
     expect(mapped.draft.citySlug).toBe('salvador-ba');
     expect(mapped.draft.venueName).toBe('Arena Fonte Nova');
-    expect(mapped.draft.category).toBe('Shows & Festas');
+    expect(mapped.draft.category).toBe('Shows e Festas');
     expect(mapped.draft.externalLink).toBe('https://feverup.com/m/847581');
     expect(mapped.draft.status).toBe('published');
   });

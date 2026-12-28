@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_ALERT,
   INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_MS,
   evaluateInstagramRadarCronScheduleStatus,
 } from '../src/services/instagram/instagramRadarScraperRunReport';
@@ -10,17 +11,17 @@ describe('evaluateInstagramRadarCronScheduleStatus', () => {
   it('marca stale sem cron registrado', () => {
     const status = evaluateInstagramRadarCronScheduleStatus(null, now);
     expect(status.stale).toBe(true);
-    expect(status.alertMessage).toContain('120h');
+    expect(status.alertMessage).toBe(INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_ALERT);
   });
 
-  it('ok dentro da janela de 120h', () => {
+  it('ok dentro da janela de 26h', () => {
     const recent = new Date(now - INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_MS + 60_000).toISOString();
     const status = evaluateInstagramRadarCronScheduleStatus(recent, now);
     expect(status.stale).toBe(false);
     expect(status.alertMessage).toBeUndefined();
   });
 
-  it('marca stale após 120h', () => {
+  it('marca stale após 26h', () => {
     const old = new Date(now - INSTAGRAM_RADAR_CRON_SCHEDULE_STALE_MS - 1).toISOString();
     const status = evaluateInstagramRadarCronScheduleStatus(old, now);
     expect(status.stale).toBe(true);

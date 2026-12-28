@@ -76,7 +76,8 @@ describe('motor-bilheteria-digital', () => {
     });
     expect(detail.eventoId).toBe('71337');
     expect(detail.schedule?.timeTbd).toBe(false);
-    expect(detail.schedule?.date.getHours()).toBe(15);
+    // 15h em America/Bahia (UTC-3), independente do fuso da máquina.
+    expect(detail.schedule?.date.getUTCHours()).toBe(18);
     expect(detail.lat).toBeCloseTo(-12.963, 2);
     expect(detail.priceText).toContain('80');
   });

@@ -57,7 +57,8 @@ describe('mapCaptureEventToFlyerFields', () => {
 
     expect(mapped).not.toBeNull();
     expect(mapped!.title).toBe('Show de Forró');
-    expect(mapped!.startTime).toBe('20:00');
+    expect(mapped!.startTime).toBe('');
+    expect(mapped!.startTimeMissing).toBe(true);
     expect(mapped!.isOnline).toBe(true);
   });
 

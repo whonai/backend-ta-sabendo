@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  SYMPLA_CRON_SCHEDULE_STALE_ALERT,
   SYMPLA_CRON_SCHEDULE_STALE_MS,
   evaluateSymplaCronScheduleStatus,
 } from '../src/services/motor/symplaScraperRunReport';
@@ -10,7 +11,7 @@ describe('evaluateSymplaCronScheduleStatus', () => {
   it('marca stale sem nenhum cron registrado', () => {
     const status = evaluateSymplaCronScheduleStatus(null, now);
     expect(status.stale).toBe(true);
-    expect(status.alertMessage).toContain('agendamento automático');
+    expect(status.alertMessage).toBe(SYMPLA_CRON_SCHEDULE_STALE_ALERT);
   });
 
   it('ok quando último cron está dentro da janela', () => {
@@ -20,7 +21,7 @@ describe('evaluateSymplaCronScheduleStatus', () => {
     expect(status.alertMessage).toBeUndefined();
   });
 
-  it('marca stale após 26h sem cron', () => {
+  it('marca stale após 72h sem cron', () => {
     const old = new Date(now - SYMPLA_CRON_SCHEDULE_STALE_MS - 1).toISOString();
     const status = evaluateSymplaCronScheduleStatus(old, now);
     expect(status.stale).toBe(true);
