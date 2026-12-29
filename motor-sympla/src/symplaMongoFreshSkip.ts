@@ -2,6 +2,8 @@ import { MongoClient } from 'mongodb';
 import { symplaIgnoreCache } from './symplaIgnoreCache.js';
 
 export const SYMPPLA_MONGO_FRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const SYMPPLA_MONGO_DISTANT_EVENT_FRESH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const NEAR_EVENT_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 
 function dbNameFromUri(uri: string): string {
   const fromEnv = process.env.MONGODB_DB?.trim();
@@ -17,11 +19,9 @@ function dbNameFromUri(uri: string): string {
   return 'ta_rolando';
 }
 
-/** Converte `updatedAt` do documento (ISO string ou Date) para epoch ms. */
-function symplaMongoDocHasArtists(doc: Record<string, unknown>): boolean {
-  const artists = doc.artists;
-  if (!Array.isArray(artists) || artists.length === 0) return false;
-  return artists.some((entry) => typeof entry === 'string' && entry.trim().length > 0);
+function symplaMongoDocHasValidContent(doc: Record<string, unknown>): boolean {
+  const title = typeof doc.title === 'string' ? doc.title.trim() : '';
+  return title.length > 0;
 }
 
 export function symplaEventUpdatedAtMs(raw: unknown): number | null {
@@ -35,6 +35,11 @@ export function symplaEventUpdatedAtMs(raw: unknown): number | null {
   return null;
 }
 
+function resolveEventStartMs(doc: Record<string, unknown>): number | null {
+  const rawStart = doc.startDate ?? doc.date;
+  return symplaEventUpdatedAtMs(rawStart);
+}
+
 export type FindFreshSymplaIdsOptions = {
   mongoUri?: string;
   freshWithinMs?: number;
@@ -43,9 +48,9 @@ export type FindFreshSymplaIdsOptions = {
 };
 
 /**
- * IDs Sympla já presentes em `events` com `updatedAt` dentro da janela (padrão 24h).
- * Sem `MONGODB_URI`: retorna set vazio (coleta normal).
- * Falha de conexão: log opcional via `onWarning` e retorna vazio (fallback seguro).
+ * IDs Sympla já presentes em `events` com `updatedAt` recente:
+ * - Eventos nos próximos 7 dias: cache de 24h (captura mudanças de última hora)
+ * - Eventos a mais de 7 dias: cache de 7 dias (evita re-raspar eventos distantes)
  */
 export async function findRecentlyUpdatedSymplaExternalIds(
   externalIds: string[],
@@ -62,9 +67,12 @@ export async function findRecentlyUpdatedSymplaExternalIds(
     return new Set();
   }
 
-  const freshWithinMs = options?.freshWithinMs ?? SYMPPLA_MONGO_FRESH_WINDOW_MS;
+  const nearFreshMs = options?.freshWithinMs ?? SYMPPLA_MONGO_FRESH_WINDOW_MS;
+  const distantFreshMs = options?.freshWithinMs ?? SYMPPLA_MONGO_DISTANT_EVENT_FRESH_WINDOW_MS;
+  const maxWindowMs = Math.max(nearFreshMs, distantFreshMs);
   const nowMs = options?.nowMs ?? Date.now();
-  const cutoff = nowMs - freshWithinMs;
+  const maxCutoffDate = new Date(nowMs - maxWindowMs);
+  const maxCutoffIso = maxCutoffDate.toISOString();
 
   const client = new MongoClient(uri, {
     serverSelectionTimeoutMS: 15_000,
@@ -73,8 +81,6 @@ export async function findRecentlyUpdatedSymplaExternalIds(
   try {
     await client.connect();
     const col = client.db(dbNameFromUri(uri)).collection('events');
-    const cutoffDate = new Date(cutoff);
-    const cutoffIso = cutoffDate.toISOString();
     const rows = await col
       .find(
         {
@@ -88,7 +94,7 @@ export async function findRecentlyUpdatedSymplaExternalIds(
                 },
               ],
             },
-            { $or: [{ updatedAt: { $gte: cutoffDate } }, { updatedAt: { $gte: cutoffIso } }] },
+            { $or: [{ updatedAt: { $gte: maxCutoffDate } }, { updatedAt: { $gte: maxCutoffIso } }] },
           ],
         },
         {
@@ -98,7 +104,9 @@ export async function findRecentlyUpdatedSymplaExternalIds(
             source: 1,
             linkedSources: 1,
             updatedAt: 1,
-            artists: 1,
+            title: 1,
+            startDate: 1,
+            date: 1,
           },
         }
       )
@@ -107,9 +115,15 @@ export async function findRecentlyUpdatedSymplaExternalIds(
     const fresh = new Set<string>();
     for (const row of rows) {
       const doc = row as Record<string, unknown>;
-      const ms = symplaEventUpdatedAtMs(doc.updatedAt);
-      if (ms == null || ms < cutoff) continue;
-      if (!symplaMongoDocHasArtists(doc)) continue;
+      const updatedMs = symplaEventUpdatedAtMs(doc.updatedAt);
+      if (updatedMs == null) continue;
+      if (!symplaMongoDocHasValidContent(doc)) continue;
+
+      const eventStartMs = resolveEventStartMs(doc);
+      const isNearEvent = eventStartMs != null && eventStartMs - nowMs <= NEAR_EVENT_HORIZON_MS;
+      const requiredFreshMs = isNearEvent ? nearFreshMs : distantFreshMs;
+      if (updatedMs < nowMs - requiredFreshMs) continue;
+
       if (doc.source === 'sympla') {
         const id =
           typeof doc.externalId === 'string'
