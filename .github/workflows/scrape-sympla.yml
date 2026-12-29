@@ -2,8 +2,10 @@ name: Scrape Sympla → Mongo
 
 on:
   schedule:
-    # Segunda, quarta e sexta — 01:00 BRT (04:00 UTC): tier 1 + tier 2 na mesma janela
+    # Segunda, quarta e sexta — 01:00 BRT (04:00 UTC): Tier 1 (IP limpo)
     - cron: '0 4 * * 1,3,5'
+    # Segunda, quarta e sexta — 04:00 BRT (07:00 UTC): Tier 2 (IP limpo separado)
+    - cron: '0 7 * * 1,3,5'
   workflow_dispatch:
     inputs:
       city:
@@ -55,6 +57,7 @@ jobs:
     env:
       CI: true
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GITHUB_EVENT_NAME: ${{ github.event_name }}
       GITHUB_RUN_ID: ${{ github.run_id }}
       CITY: ${{ github.event.inputs.city }}
@@ -132,6 +135,8 @@ jobs:
             case "${{ github.event.schedule }}" in
               "0 4 * * 1,3,5")
                 run_collect 1
+                ;;
+              "0 7 * * 1,3,5")
                 run_collect 2
                 ;;
               *)
@@ -141,6 +146,8 @@ jobs:
             esac
           elif [ "${DISPATCH_TIER}" = "all" ]; then
             run_collect 1
+            echo "[workflow] aguardando 45s antes do Tier 2..."
+            sleep 45
             run_collect 2 "${MANUAL_BATCH}"
           elif [ -n "${DISPATCH_TIER}" ]; then
             run_collect "${DISPATCH_TIER}" "${MANUAL_BATCH}"
