@@ -11,16 +11,22 @@ import {
   symplaListingPageUrl,
 } from './symplaUrl.js';
 
-const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento\/[^\s"'<>]+/gi;
-const ROOT_CUSTOM_EVENT_HREF_RE =
-  /https?:\/\/(?:www\.)?sympla\.com\.br\/[a-z0-9][a-z0-9-]*__\d+[^\s"'<>]*/gi;
-const BILETO_EVENT_HREF_RE = /https?:\/\/bileto\.sympla\.com\.br\/event\/\d+[^\s"'<>]*/gi;
-const EVENT_PATH_RE = /\/evento\/[a-z0-9-]+(?:\/\d+|__\d+)/gi;
-const ROOT_CUSTOM_EVENT_PATH_RE = /\/[a-z0-9][a-z0-9-]*__\d+/gi;
-const BILETO_EVENT_PATH_RE = /\/event\/\d+/gi;
+const SYMPLA_WWW_ORIGIN = `https://${['www', 'sympla', 'com', 'br'].join('.')}`;
+const SYMPLA_BILETO_HOST = ['bileto', 'sympla', 'com', 'br'].join('.');
+const SYMPLA_BILETO_ORIGIN = `https://${SYMPLA_BILETO_HOST}`;
 
-const LISTING_EVENT_ANCHOR_SELECTOR =
-  'a[href*="/evento/"], a[href*="bileto.sympla.com.br/event/"], a[href*="sympla.com.br/"][href*="__"]';
+const EVENT_HREF_RE = /https?:\/\/(?:www\.)?sympla\.com\.br\/evento?\/[^\s"'<>]+/gi;
+const ROOT_CUSTOM_EVENT_HREF_RE =
+  /https?:\/\/(?:www\.)?sympla\.com\.br\/[a-z0-9][a-z0-9-]*_{1,2}\d+[^\s"'<>]*/gi;
+const BILETO_EVENT_HREF_RE = new RegExp(
+  `https?:\\/\\/${SYMPLA_BILETO_HOST.replace(/\./g, '\\.')}\\/event\\/[^\\s"'<>]+`,
+  'gi'
+);
+const EVENT_PATH_RE = /\/evento?\/[a-z0-9-]+(?:\/[a-z0-9-]+)*(?:\/\d+|_{1,2}\d+)/gi;
+const ROOT_CUSTOM_EVENT_PATH_RE = /\/[a-z0-9][a-z0-9-]*_{1,2}\d+/gi;
+const BILETO_EVENT_PATH_RE = /\/event\/(?:[a-z0-9-]+\/)*\d+/gi;
+
+const LISTING_EVENT_ANCHOR_SELECTOR = `a[href*="/evento/"], a[href*="/event/"], a[href*="${SYMPLA_BILETO_HOST}/event/"], a[href*="sympla.com.br/"][href*="_"]`;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,13 +63,13 @@ async function linksFromHtmlRegex(page: Page): Promise<string[]> {
   const fromRootCustomAbsolute = html.match(ROOT_CUSTOM_EVENT_HREF_RE) ?? [];
   const fromBiletoAbsolute = html.match(BILETO_EVENT_HREF_RE) ?? [];
   const fromRelative = (html.match(EVENT_PATH_RE) ?? []).map(
-    (path) => `https://www.sympla.com.br${path}`
+    (path) => `${SYMPLA_WWW_ORIGIN}${path}`
   );
   const fromRootCustomRelative = (html.match(ROOT_CUSTOM_EVENT_PATH_RE) ?? []).map(
-    (path) => `https://www.sympla.com.br${path}`
+    (path) => `${SYMPLA_WWW_ORIGIN}${path}`
   );
   const fromBiletoRelative = (html.match(BILETO_EVENT_PATH_RE) ?? []).map(
-    (path) => `https://bileto.sympla.com.br${path}`
+    (path) => `${SYMPLA_BILETO_ORIGIN}${path}`
   );
   return [
     ...fromAbsolute,
@@ -76,26 +82,29 @@ async function linksFromHtmlRegex(page: Page): Promise<string[]> {
 }
 
 async function linksFromNextData(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const out: string[] = [];
-    const script = document.querySelector('script#__NEXT_DATA__');
-    if (!script?.textContent) return out;
-    const text = script.textContent;
-    const classicRe = /\/evento\/[a-z0-9-]+(?:\/\d+|__\d+)/gi;
-    let match: RegExpExecArray | null;
-    while ((match = classicRe.exec(text)) !== null) {
-      out.push(`https://www.sympla.com.br${match[0]}`);
-    }
-    const rootCustomRe = /\/[a-z0-9][a-z0-9-]*__\d+/gi;
-    while ((match = rootCustomRe.exec(text)) !== null) {
-      out.push(`https://www.sympla.com.br${match[0]}`);
-    }
-    const biletoRe = /\/event\/\d+/gi;
-    while ((match = biletoRe.exec(text)) !== null) {
-      out.push(`https://bileto.sympla.com.br${match[0]}`);
-    }
-    return out;
-  });
+  return page.evaluate(
+    ({ wwwOrigin, biletoOrigin }) => {
+      const out: string[] = [];
+      const script = document.querySelector('script#__NEXT_DATA__');
+      if (!script?.textContent) return out;
+      const text = script.textContent;
+      const classicRe = /\/evento?\/[a-z0-9-]+(?:\/[a-z0-9-]+)*(?:\/\d+|_{1,2}\d+)/gi;
+      let match: RegExpExecArray | null;
+      while ((match = classicRe.exec(text)) !== null) {
+        out.push(`${wwwOrigin}${match[0]}`);
+      }
+      const rootCustomRe = /\/[a-z0-9][a-z0-9-]*_{1,2}\d+/gi;
+      while ((match = rootCustomRe.exec(text)) !== null) {
+        out.push(`${wwwOrigin}${match[0]}`);
+      }
+      const biletoRe = /\/event\/(?:[a-z0-9-]+\/)*\d+/gi;
+      while ((match = biletoRe.exec(text)) !== null) {
+        out.push(`${biletoOrigin}${match[0]}`);
+      }
+      return out;
+    },
+    { wwwOrigin: SYMPLA_WWW_ORIGIN, biletoOrigin: SYMPLA_BILETO_ORIGIN }
+  );
 }
 
 export async function waitForListingContent(page: Page, timeoutMs: number): Promise<void> {

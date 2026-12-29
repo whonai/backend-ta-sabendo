@@ -1,16 +1,21 @@
-const CLASSIC_EVENT_PATH = '/evento/';
-const BILETO_HOST_FRAGMENT = 'bileto.sympla.com.br';
+const CLASSIC_EVENT_PATHS = ['/evento/', '/event/'] as const;
+const BILETO_HOST_FRAGMENT = ['bileto', 'sympla', 'com', 'br'].join('.');
 const BILETO_EVENT_PATH = '/event/';
-/** Path único na raiz: `/game-con-bahia-2027__3651481`. */
-const ROOT_CUSTOM_EVENT_PATH_RE = /^\/[a-z0-9][a-z0-9-]*__\d+\/?$/i;
+/** Path único na raiz: `/game-con-bahia-2027__3651481` ou `/evento-x_3651481`. */
+const ROOT_CUSTOM_EVENT_PATH_RE = /^\/[a-z0-9][a-z0-9-]*_{1,2}\d+\/?$/i;
 /** Prefixo em `external_id` — IDs numéricos do Bileto ≠ IDs no domínio principal. */
 export const SYMPPLA_BILETO_EXTERNAL_ID_PREFIX = 'bileto-';
-
+const SYMPLA_WWW = ['www', 'sympla', 'com', 'br'].join('.');
+const SYMPLA_BASE_URL = `https://${SYMPLA_WWW}`;
 const SYMPPLA_DISCOVERY_EXCLUDED_PATH_MARKERS = [
   '/play/',
   '/produtor/',
   '/organizador/',
   '/ajuda/',
+  '/conta/',
+  '/meus-ingressos',
+  '/carrinho',
+  '/checkout',
 ] as const;
 
 export function isSymplaBiletoHostname(hostname: string): boolean {
@@ -19,7 +24,7 @@ export function isSymplaBiletoHostname(hostname: string): boolean {
 
 export function isSymplaBiletoEventUrl(url: string): boolean {
   try {
-    const parsed = new URL(url, 'https://www.sympla.com.br');
+    const parsed = new URL(url, SYMPLA_BASE_URL);
     return (
       isSymplaBiletoHostname(parsed.hostname) && biletoEventIdFromPathname(parsed.pathname) != null
     );
@@ -29,7 +34,11 @@ export function isSymplaBiletoEventUrl(url: string): boolean {
 }
 
 function biletoEventIdFromPathname(pathname: string): string | null {
-  const match = pathname.match(new RegExp(`${BILETO_EVENT_PATH.replace('/', '\\/')}(\\d+)`));
+  const lower = pathname.toLowerCase();
+  if (!lower.includes(BILETO_EVENT_PATH)) return null;
+  // Aceita tanto `/event/127568` quanto `/event/nome-do-show/127568`
+  const afterEvent = pathname.slice(lower.indexOf(BILETO_EVENT_PATH) + BILETO_EVENT_PATH.length);
+  const match = afterEvent.match(/(?:^|\/)(\d+)(?:\/|$)/);
   return match?.[1] ?? null;
 }
 
@@ -39,6 +48,7 @@ export function isSymplaExcludedDiscoveryPath(pathname: string): boolean {
   const lower = normalized.toLowerCase();
   if (lower === '/eventos' || lower.startsWith('/eventos/')) return true;
   if (lower === '/play' || lower.startsWith('/play/')) return true;
+  if (lower === '/evento-online' || lower.startsWith('/evento-online/')) return true;
   for (const marker of SYMPPLA_DISCOVERY_EXCLUDED_PATH_MARKERS) {
     if (lower.includes(marker)) return true;
   }
@@ -49,12 +59,13 @@ function symplaMainSiteNumericIdFromPathname(pathname: string): string | null {
   if (isSymplaExcludedDiscoveryPath(pathname)) return null;
 
   const trimmed = pathname.replace(/\/+$/, '');
-  const duMatch = trimmed.match(/__(\d+)$/);
+  const duMatch = trimmed.match(/_{1,2}(\d+)$/);
   if (duMatch?.[1]) return duMatch[1];
 
   const segments = trimmed.split('/').filter(Boolean);
-  const last = segments[segments.length - 1];
-  if (last && /^\d+$/.test(last)) return last;
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    if (/^\d+$/.test(segments[i])) return segments[i];
+  }
   return null;
 }
 
@@ -66,7 +77,8 @@ export function isSymplaRootCustomEventPathname(pathname: string): boolean {
 
 export function isSymplaMainSiteEventPathname(pathname: string): boolean {
   if (isSymplaExcludedDiscoveryPath(pathname)) return false;
-  if (pathname.toLowerCase().includes(CLASSIC_EVENT_PATH)) {
+  const lower = pathname.toLowerCase();
+  if (CLASSIC_EVENT_PATHS.some((prefix) => lower.includes(prefix))) {
     return symplaMainSiteNumericIdFromPathname(pathname) != null;
   }
   return isSymplaRootCustomEventPathname(pathname);
@@ -74,19 +86,20 @@ export function isSymplaMainSiteEventPathname(pathname: string): boolean {
 
 /** Heurística rápida em strings (HTML/JSON) antes de `normalizeSymplaEventUrl`. */
 export function looksLikeSymplaDiscoverableEventHref(href: string): boolean {
-  if (/bileto\.sympla\.com\.br\/event\/\d+/i.test(href)) return true;
-  if (href.includes('/evento/')) return true;
-  if (/sympla\.com\.br\/[a-z0-9][a-z0-9-]*__\d+/i.test(href)) return true;
-  if (/^\/[a-z0-9][a-z0-9-]*__\d+/i.test(href)) return true;
+  if (/bileto\.sympla\.com\.br\/event\//i.test(href)) return true;
+  if (href.includes('/evento/') || href.includes('/event/')) return true;
+  if (/sympla\.com\.br\/[a-z0-9][a-z0-9-]*_{1,2}\d+/i.test(href)) return true;
+  if (/^\/[a-z0-9][a-z0-9-]*_{1,2}\d+/i.test(href)) return true;
   return false;
 }
 
 export function symplaListingUrl(citySlug: string): string {
   const slug = citySlug.trim().replace(/^\/+|\/+$/g, '');
-  const url = new URL(`https://www.sympla.com.br/eventos/${slug}`);
+  const url = new URL(`${SYMPLA_BASE_URL}/eventos/${slug}`);
   url.searchParams.set('sort', 'date');
   return url.toString();
 }
+
 
 /** Vitrine paginada (`?page=2`…); página 1 = URL canônica sem `page`. */
 export function symplaListingPageUrl(citySlug: string, page: number): string {
@@ -99,7 +112,7 @@ export function symplaListingPageUrl(citySlug: string, page: number): string {
 
 export function symplaExternalIdFromUrl(url: string): string | null {
   try {
-    const parsed = new URL(url, 'https://www.sympla.com.br');
+    const parsed = new URL(url, 'https://sympla.com.br');
     if (isSymplaBiletoHostname(parsed.hostname)) {
       const biletoId = biletoEventIdFromPathname(parsed.pathname);
       return biletoId ? `${SYMPPLA_BILETO_EXTERNAL_ID_PREFIX}${biletoId}` : null;
@@ -113,7 +126,7 @@ export function symplaExternalIdFromUrl(url: string): string | null {
 
 export function normalizeSymplaEventUrl(href: string): string | null {
   try {
-    const parsed = new URL(href, 'https://www.sympla.com.br');
+    const parsed = new URL(href, 'https://sympla.com.br');
     if (isSymplaBiletoHostname(parsed.hostname)) {
       const biletoId = biletoEventIdFromPathname(parsed.pathname);
       if (!biletoId) return null;
