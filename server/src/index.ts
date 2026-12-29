@@ -31,6 +31,8 @@ import { getGeminiRuntimeStatus } from './services/vision/geminiRuntimeStatus';
 import { getApiFootballRuntimeStatus } from './services/motor-football/apiFootballEnv';
 import { initializeGeminiVisionModel } from './services/vision/geminiVisionModelResolve';
 import { configureWebPush, isWebPushConfigured } from './services/push/webPushService';
+import sitemapRouter from './routes/sitemap';
+
 
 configureWebPush();
 
@@ -66,6 +68,8 @@ app.use('/api/venues', venuesRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/push', pushRouter);
 app.use('/api/city/broadcast', cityBroadcastRouter);
+app.use('/sitemap.xml', sitemapRouter);
+app.use('/api/sitemap.xml', sitemapRouter);
 
 /** Pipeline admin (registrado no app root — não depende só do admin router). */
 app.get('/api/admin/pipeline/status', requireAdmin, async (_req, res) => {
