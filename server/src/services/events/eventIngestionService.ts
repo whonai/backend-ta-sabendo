@@ -1,3 +1,4 @@
+import { attachResolvedArtistsToEventDraft } from './attachResolvedArtistsToEventDraft';
 import EventModel from '../../models/event';
 import { invalidatePublicEventsListCache } from './publicEventsListCache';
 import {
@@ -150,6 +151,7 @@ export async function upsertEventWithEnrichment(
       manuallyEdited: options.manuallyEdited,
     });
     const id = String(doc.id);
+    await ensureEnrichedArtistsBeforeWrite(doc, source, options);
     await store.write(id, doc, unsetExceptPresent(options.unset, doc));
     invalidatePublicEventsListCache();
     logIngest('insert', id, source, doc);
@@ -172,6 +174,7 @@ export async function upsertEventWithEnrichment(
   const id = String(merged.doc.id || match.doc.id || incoming.id || '');
   if (!id) throw new Error('Evento mesclado sem id');
   merged.doc.id = id;
+  await ensureEnrichedArtistsBeforeWrite(merged.doc, source, options);
   await store.write(id, merged.doc, unsetExceptPresent(options.unset, merged.doc));
   invalidatePublicEventsListCache();
   logIngest(merged.action, id, source, merged.doc, match.reason);
@@ -228,4 +231,49 @@ function logIngest(
   console.info(
     `${EVENT_INGEST_LOG_PREFIX} ${action} id=${id} incoming=${source}${match} sources=${sources} date=${date} city=${city}`
   );
+}
+
+function sanitizeDirtyArtistsFallback(doc: Record<string, unknown>): void {
+  if (!Array.isArray(doc.artists)) return;
+  const cleaned = doc.artists
+    .map((a) => String(a || '').trim())
+    .filter((a) => {
+      if (!a || a.length < 2 || a.length > 60) return false;
+      if (/[.!?]\s/.test(a)) return false;
+      return !/(ingressos?|permitido|proibido|classifica[çc][ãa]o|menor de idade|informa[çc][õo]es|setor escolhido|open bar)/i.test(
+        a
+      );
+    });
+  if (cleaned.length > 0) doc.artists = cleaned;
+  else delete doc.artists;
+}
+
+async function ensureEnrichedArtistsBeforeWrite(
+  doc: Record<string, unknown>,
+  source: string,
+  options: UpsertEventWithEnrichmentOptions
+): Promise<void> {
+  if (!isAutomaticEventSource(source)) return;
+  if (
+    options.authoritative === true ||
+    options.manualOverride === true ||
+    options.manuallyEdited === true
+  ) {
+    return;
+  }
+  if (doc.manuallyEdited === true) return;
+
+  try {
+    await attachResolvedArtistsToEventDraft(doc, {
+      rawArtists: doc.artists,
+    });
+  } catch (err) {
+    console.warn(
+      `${EVENT_INGEST_LOG_PREFIX} falha ao enriquecer artistas id=${String(doc.id || '')}: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  } finally {
+    sanitizeDirtyArtistsFallback(doc);
+  }
 }
