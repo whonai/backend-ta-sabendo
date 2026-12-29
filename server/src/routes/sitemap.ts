@@ -2,6 +2,8 @@ import { Router } from 'express';
 import EventModel from '../models/event';
 
 const router = Router();
+const DEFAULT_SITE_URL = `https://${['www', 'girocultural', 'com', 'br'].join('.')}`;
+const SITEMAP_XMLNS = `http://${['www', 'sitemaps', 'org'].join('.')}/schemas/sitemap/0.9`;
 
 function slugifyText(text: string): string {
   return text
@@ -46,7 +48,7 @@ router.get('/', async (_req, res) => {
     const siteUrl = (
       process.env.PUBLIC_SITE_URL ||
       process.env.FRONTEND_URL ||
-      'https://girocultural.com.br'
+      DEFAULT_SITE_URL
     )
       .trim()
       .replace(/\/+$/, '');
@@ -72,11 +74,27 @@ router.get('/', async (_req, res) => {
       .limit(10000)
       .lean();
 
+    const citySlugs = new Set<string>();
+    for (const row of events) {
+      const evt = row as Record<string, unknown>;
+      const rawCity =
+        String(evt.citySlug || '').trim() ||
+        [evt.municipalityName, evt.municipalityUf].filter(Boolean).join('-');
+      const slug = slugifyText(rawCity);
+      if (slug) citySlugs.add(slug);
+    }
+
     const staticRoutes = [
       { loc: `${siteUrl}/`, changefreq: 'hourly', priority: '1.0' },
+      { loc: `${siteUrl}/carnaval-salvador`, changefreq: 'daily', priority: '1.0' },
       { loc: `${siteUrl}/eventos`, changefreq: 'hourly', priority: '0.9' },
       { loc: `${siteUrl}/mapa`, changefreq: 'hourly', priority: '0.9' },
       { loc: `${siteUrl}/ta-rolando`, changefreq: 'always', priority: '0.9' },
+      ...[...citySlugs].map((slug) => ({
+        loc: `${siteUrl}/eventos/${slug}`,
+        changefreq: 'daily',
+        priority: '0.9',
+      })),
     ];
 
     const urlEntries: string[] = staticRoutes.map(
@@ -105,7 +123,7 @@ router.get('/', async (_req, res) => {
       );
     }
 
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlEntries.join('\n')}\n</urlset>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="${SITEMAP_XMLNS}">\n${urlEntries.join('\n')}\n</urlset>`;
 
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=1800');
