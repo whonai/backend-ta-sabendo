@@ -80,21 +80,22 @@ export function normalizeEventPayload(
 
   if (typeof doc.imageUrl === 'string') {
     const img = doc.imageUrl.trim();
-    const isBase64 = /^data:image\//i.test(img);
+    const isHeavyBase64 = /^data:image\//i.test(img) && img.length > 180_000;
     const isInstaAvatarOrTempCdn =
       /t51\.2885-19/i.test(img) || /cdninstagram\.com|fbcdn\.net/i.test(img);
 
-    if (!img || isBase64 || isInstaAvatarOrTempCdn) {
+    if (!img || isHeavyBase64 || isInstaAvatarOrTempCdn) {
       delete doc.imageUrl;
       if (corrections) {
         corrections.push({
           field: 'imageUrl',
           action: 'discarded',
-          detail: isBase64 ? 'base64_blocked' : 'instagram_cdn_blocked',
+          detail: isHeavyBase64 ? 'heavy_base64_blocked' : 'instagram_cdn_blocked',
         });
       }
     }
   }
+
 
   if (
     typeof doc.municipalityName === 'string' &&
