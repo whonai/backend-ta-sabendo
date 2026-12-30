@@ -20,6 +20,76 @@ export type NormalizeEventPayloadOptions = NormalizeEventIngestOptions & {
   corrections?: EventNormalizationCorrection[];
 };
 
+const PAID_EVIDENCE_RE =
+  /\b(ingressos?|compre|vendas?|lotes?|all\s*inclusive|entrada\s*paga|sympla|ingresse|bilheteria\s*digital|shotgun|ticketmaker|meia[-\s]?entrada|inteira)\b|r\$\s*\d+/i;
+
+const TICKETING_URL_RE =
+  /sympla\.com|ingresse\.com|bilheteriadigital\.com|shotgun\.live|ticketmaker\.com|meubilhete\.com|eventbrite\.com/i;
+
+const FREE_EXPLICIT_RE = /^(gratuito|gr[aá]tis|0800|free|entrada\s+franca)$/i;
+
+const ADULT_PARTY_RE =
+  /\b(r[eé]veillon|virada|open\s*bar|all\s*inclusive|festa|balada|show|baile|after|camarote|samba|pagode|forr[oó]|funk|eletr[oô]nic[ao]|sertanejo|rock|dj)\b/i;
+
+function sanitizePriceAndFreeStatus(
+  doc: Record<string, unknown>,
+  corrections?: EventNormalizationCorrection[]
+): void {
+  const title = String(doc.title ?? '');
+  const description = String(doc.description ?? '');
+  const extractedText = String(doc.extractedText ?? '');
+  const externalLink = String(doc.externalLink ?? '').trim();
+  const rawPrice = String(doc.price ?? '').trim();
+
+  const fullText = `${title} ${description} ${extractedText}`;
+  const hasPaidSignal =
+    PAID_EVIDENCE_RE.test(fullText) ||
+    PAID_EVIDENCE_RE.test(rawPrice) ||
+    TICKETING_URL_RE.test(externalLink);
+
+  if (hasPaidSignal) {
+    if (doc.isFree === true || FREE_EXPLICIT_RE.test(rawPrice)) {
+      corrections?.push({ field: 'price', action: 'fixed', detail: 'blocked_false_free' });
+    }
+    doc.isFree = false;
+    if (!rawPrice || FREE_EXPLICIT_RE.test(rawPrice)) {
+      doc.price = 'Entrada paga';
+    }
+    return;
+  }
+
+  if (doc.isFree === true || FREE_EXPLICIT_RE.test(rawPrice)) {
+    doc.isFree = true;
+    doc.price = '0800';
+  }
+}
+
+function sanitizeKidsFalsePositive(
+  doc: Record<string, unknown>,
+  corrections?: EventNormalizationCorrection[]
+): void {
+  const cat = String(doc.category ?? '').trim().toLowerCase();
+  if (cat !== 'infantil' && cat !== 'kids') return;
+
+  const title = String(doc.title ?? '');
+  const description = String(doc.description ?? '');
+  const extractedText = String(doc.extractedText ?? '');
+  const fullText = `${title} ${description} ${extractedText}`;
+
+  const mentionsKidsArea =
+    /\b(espa[cç]o\s*kids|[aá]rea\s*kids|monitorad[oa]s?|recrea[cç][aã]o\s*infantil)\b/i.test(
+      fullText
+    );
+  const isMainlyPartyOrShow =
+    ADULT_PARTY_RE.test(title) || (mentionsKidsArea && ADULT_PARTY_RE.test(fullText));
+
+  if (isMainlyPartyOrShow) {
+    doc.category = 'shows';
+    corrections?.push({ field: 'category', action: 'fixed', detail: 'kids_false_positive_to_shows' });
+  }
+}
+
+
 export function normalizeEventPayload(
   input: Record<string, unknown>,
   options?: NormalizeEventPayloadOptions
@@ -114,5 +184,7 @@ export function normalizeEventPayload(
     }
   }
 
+  sanitizePriceAndFreeStatus(doc, corrections);
+  sanitizeKidsFalsePositive(doc, corrections);
   return doc;
 }
