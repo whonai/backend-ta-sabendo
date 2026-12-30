@@ -1,6 +1,7 @@
 # Backlog de backend-ta-sabendo
 
 ## Pendentes
+- [ ] (P2) [criar] [agente:pm] Mostrar quantidade de pendências por produto no seletor da Órbita — No seletor "Produto" da tela Agora da Órbita (visto na imagem), mostrar a contagem de pendências por produto, ex.: "Órbita (8)", incluindo itens da aba Agora e alertas de segurança; aceite: o número de cada produto bate com o que aparece ao filtrar por ele, sem contar o mesmo item duas vezes. Atenção: a tela parece ser do coesivo-orbita, mas o produto escolhido foi backend-ta-sabendo, então o PM deve confirmar onde está o código antes de planejar. — Perguntas e respostas: O número deve somar o quê? — Resposta do sócio: Só o que espera um sócio (Agora + alertas de segurança); Onde a contagem deve aparecer? — Resposta do sócio: Só no seletor da aba Agora; A tela da imagem parece ser da Órbita, e backend-ta-sabendo aparece só como filtro selecionado. Se o item ficar no backend-ta-sabendo, a mudança pode não ter onde ser feita. O PM deve tratá-lo como item da Órbita? — Resposta do sócio: Sim, é da Órbita (coesivo-orbita)
 
 
 ## Processados
