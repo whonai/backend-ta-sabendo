@@ -17,8 +17,9 @@ export type EventCategory =
   | 'espiritualidade'
   | 'palestras'
   | 'gastronomia'
-  | 'espontaneo';
-
+  | 'espontaneo'
+  | 'carnaval';
+  
 export type EventStatus =
   | 'unconfirmed'
   | 'confirmed'
