@@ -403,9 +403,9 @@ router.post('/', requireAuth, async (req, res) => {
     endTime: schedule.endTime,
     price: typeof body.price === 'string' && body.price.trim() ? body.price.trim() : '0800',
     imageUrl:
-      typeof body.imageUrl === 'string' && body.imageUrl.trim()
-        ? body.imageUrl.trim()
-        : undefined,
+    typeof body.imageUrl === 'string' && body.imageUrl.trim()
+      ? body.imageUrl.trim()
+      : '', 
     externalLink: typeof body.externalLink === 'string' ? body.externalLink.trim() : undefined,
     interestedCount: 0,
     goingCount: 0,

@@ -73,7 +73,7 @@ router.post('/', requireAuth, async (req, res) => {
 
   const newReport: UrbanReport = {
     id: uuidv4(),
-    type: sanitizeQueryString(body.type, 50) || 'other',
+    type: (sanitizeQueryString(body.type, 50) || 'other') as UrbanReport['type'],
     title,
     description:
       typeof body.description === 'string' ? body.description.trim().slice(0, 600) : undefined,
