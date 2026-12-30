@@ -364,8 +364,14 @@ router.get('/:id', async (req, res) => {
   res.json(sanitizeEventAttendeesForApi(ev));
 });
 
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
+  const userId = getRequestUserId(req)!;
   const body = req.body as Partial<AppEvent>;
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  if (title.length < 2) {
+    return res.status(400).json({ message: 'Informe o título do evento' });
+  }
+
   const id = uuidv4();
   const now = new Date();
   const nowIso = now.toISOString();
@@ -384,33 +390,37 @@ router.post('/', async (req, res) => {
 
   const newEvent: AppEvent = {
     id,
-    title: body.title || 'Sem título',
-    description: body.description || '',
+    title,
+    description: typeof body.description === 'string' ? body.description.trim() : '',
     category: body.category || 'espontaneo',
-    venueName: body.venueName || '',
-    address: body.address || '',
-    neighborhood: body.neighborhood || 'Centro',
+    venueName: typeof body.venueName === 'string' ? body.venueName.trim() : '',
+    address: typeof body.address === 'string' ? body.address.trim() : '',
+    neighborhood: typeof body.neighborhood === 'string' ? body.neighborhood.trim() : 'Centro',
     coordinates: body.coordinates || { lat: -12.2575, lng: -38.9668 },
     date: schedule.date,
     dayLabel: schedule.dayLabel,
     startTime: schedule.startTime,
     endTime: schedule.endTime,
-    price: body.price || 'Gratuito',
+    price: typeof body.price === 'string' && body.price.trim() ? body.price.trim() : '0800',
     imageUrl:
-      body.imageUrl ||
-      'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=800&q=80',
-    externalLink: body.externalLink,
+      typeof body.imageUrl === 'string' && body.imageUrl.trim()
+        ? body.imageUrl.trim()
+        : undefined,
+    externalLink: typeof body.externalLink === 'string' ? body.externalLink.trim() : undefined,
     interestedCount: 0,
     goingCount: 0,
     currentAttendees: 0,
-    status: 'unconfirmed',
-    origin: body.origin || 'user',
-    venueId: body.venueId,
+    status: 'pending',
+    origin: 'user',
+    venueId: typeof body.venueId === 'string' ? body.venueId : undefined,
     confirmationsCount: 0,
     disputesCount: 0,
     evidenceCount: 0,
     reliabilityScore: 50,
-    createdBy: body.createdBy || DEFAULT_CREATOR,
+    createdBy: {
+      ...DEFAULT_CREATOR,
+      id: userId,
+    },
     createdAt: nowIso,
     updatedAt: nowIso,
     municipalityIbgeId: body.municipalityIbgeId,
@@ -434,6 +444,7 @@ router.post('/', async (req, res) => {
     );
     const persisted = await saveEvent({
       ...newEvent,
+      status: 'pending',
       startDate,
       expiresAt,
     } as AppEvent);

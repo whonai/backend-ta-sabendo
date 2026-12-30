@@ -9,7 +9,7 @@ function newUserId(): string {
 }
 
 const defaultAvatar =
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+  'https://unsplash.com';
 
 type UserLean = AuthUser & {
   passwordHash?: string;
@@ -67,12 +67,19 @@ export async function loginLocalUser(
   };
 }
 
-/** Encontra ou cria usuário a partir do Google; evita duplicatas por googleId ou e-mail. */
+/** Encontra ou cria usuário a partir do Google; bloqueia tomada de conta (account takeover) por e-mail. */
 export async function findOrCreateGoogleUser(profile: GoogleProfile): Promise<{
   user: AuthUser;
   userId: string;
   isNew: boolean;
 }> {
+  const emailVerified = (profile as { emailVerified?: boolean }).emailVerified;
+  if (emailVerified === false) {
+    const err = new Error('Conta Google sem e-mail verificado.') as Error & { status: number };
+    err.status = 403;
+    throw err;
+  }
+
   let doc = await UserModel.findOne({ googleId: profile.googleId }).lean();
   if (doc) {
     const updates: Record<string, string> = {};
@@ -93,8 +100,21 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile): Promise<{
     };
   }
 
-  doc = await UserModel.findOne({ email: profile.email }).lean();
+  const normalizedEmail = String(profile.email || '').trim().toLowerCase();
+  doc = await UserModel.findOne({ email: normalizedEmail }).lean();
   if (doc) {
+    const hasDifferentGoogleId = Boolean(doc.googleId) && doc.googleId !== profile.googleId;
+    const hasLocalPassword = Boolean(doc.passwordHash);
+    const isPrivileged = Boolean(doc.isAdmin) || doc.role === 'admin';
+
+    if (hasDifferentGoogleId || hasLocalPassword || isPrivileged) {
+      const err = new Error(
+        'Este e-mail já está associado a uma conta protegida. Entre com sua senha para continuar.'
+      ) as Error & { status: number };
+      err.status = 409;
+      throw err;
+    }
+
     await UserModel.updateOne(
       { id: doc.id },
       {
@@ -121,7 +141,7 @@ export async function findOrCreateGoogleUser(profile: GoogleProfile): Promise<{
   const id = newUserId();
   const userDoc = {
     id,
-    email: profile.email,
+    email: normalizedEmail,
     googleId: profile.googleId,
     name: profile.name,
     avatarUrl: profile.avatarUrl || defaultAvatar,
