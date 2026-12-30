@@ -78,5 +78,40 @@ export function normalizeEventPayload(
     corrections?.push({ field: 'artists', action: 'discarded', detail: 'normalize_error' });
   }
 
+  if (typeof doc.imageUrl === 'string') {
+    const img = doc.imageUrl.trim();
+    const isBase64 = /^data:image\//i.test(img);
+    const isInstaAvatarOrTempCdn =
+      /t51\.2885-19/i.test(img) || /cdninstagram\.com|fbcdn\.net/i.test(img);
+
+    if (!img || isBase64 || isInstaAvatarOrTempCdn) {
+      delete doc.imageUrl;
+      if (corrections) {
+        corrections.push({
+          field: 'imageUrl',
+          action: 'discarded',
+          detail: isBase64 ? 'base64_blocked' : 'instagram_cdn_blocked',
+        });
+      }
+    }
+  }
+
+  if (
+    typeof doc.municipalityName === 'string' &&
+    doc.municipalityName.trim() &&
+    typeof doc.municipalityUf === 'string' &&
+    doc.municipalityUf.trim()
+  ) {
+    const slug = `${doc.municipalityName}-${doc.municipalityUf}`
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (slug) {
+      doc.citySlug = slug;
+    }
+  }
+
   return doc;
 }
