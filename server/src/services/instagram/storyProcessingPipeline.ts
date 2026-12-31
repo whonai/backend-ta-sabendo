@@ -289,6 +289,7 @@ export class StoryProcessingPipeline {
       lng: input.coordinates.lng,
       address: input.address,
       venueName: input.venueName,
+      neighborhood: input.neighborhood,
       citySlug,
     });
     if (
@@ -339,6 +340,7 @@ export class StoryProcessingPipeline {
     if (saved.action === 'insert') return { kind: 'created', eventId: saved.eventId };
     return { kind: 'duplicate', eventId: saved.eventId };
   }
+
 
   private async runAgendaMultiExtraction(
     story: StoryPipelineInput,
