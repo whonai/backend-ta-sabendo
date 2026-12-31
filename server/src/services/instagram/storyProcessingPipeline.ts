@@ -39,6 +39,13 @@ import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import { getInstagramRadarPipelineLimiter } from '../../utils/controlledConcurrency';
 import { ingestInstagramFlyerFromLocalImage } from './instagramFlyerIngestService';
 import { mimeTypeFromImagePath } from '../events/flyerImageDataUrl';
+import {
+  applyFlyerAutoPublishDecisionToDoc,
+  evaluateFlyerAutoPublishDecision,
+} from '../events/flyerIaAutoPublishPolicy';
+import { upsertValidatedVenueLocationFromPublishedEvent } from '../geo/flyerValidatedLocationService';
+
+
 
 const MIN_CONFIDENCE_TO_CREATE = Number(process.env.EVENT_EXTRACTION_MIN_CONFIDENCE || '0.55');
 
@@ -149,7 +156,7 @@ export class StoryProcessingPipeline {
     private readonly ocr: OcrService,
     private readonly extractor: EventExtractorService,
     private readonly storiesService: StoriesService
-  ) {}
+  ) { }
 
   private mediaDir(): string {
     return process.env.INSTAGRAM_MEDIA_DIR || path.join(process.cwd(), 'data', 'instagram-media');
@@ -334,10 +341,22 @@ export class StoryProcessingPipeline {
 
     Object.assign(doc, instagramEventProvenanceFields(story));
 
+    // Avalia se o evento está completo e válido para publicar direto ('published')
+    const publishDecision = evaluateFlyerAutoPublishDecision(doc);
+    applyFlyerAutoPublishDecisionToDoc(doc, publishDecision);
+    if (publishDecision.autoPublish) {
+      doc.status = 'published';
+    }
+
     const { $unset } = instagramIngestMongoUpdate(doc);
     const saved = await upsertEventWithEnrichment(doc, { unset: $unset });
     if (saved.action === 'skip') return { kind: 'skipped_noise' };
-    if (saved.action === 'insert') return { kind: 'created', eventId: saved.eventId };
+    if (saved.action === 'insert') {
+      if (publishDecision.autoPublish) {
+        await upsertValidatedVenueLocationFromPublishedEvent(doc);
+      }
+      return { kind: 'created', eventId: saved.eventId };
+    }
     return { kind: 'duplicate', eventId: saved.eventId };
   }
 
@@ -366,11 +385,11 @@ export class StoryProcessingPipeline {
     const defaultCoords = flyerVenue
       ? { lat: Number.NaN, lng: Number.NaN }
       : {
-          lat: venueCoords?.lat ?? Number.NaN,
-          lng: venueCoords?.lng ?? Number.NaN,
-        };
+        lat: venueCoords?.lat ?? Number.NaN,
+        lng: venueCoords?.lng ?? Number.NaN,
+      };
 
-  const createdIds: string[] = [];
+    const createdIds: string[] = [];
     const agendaTotal = items.length;
     for (let rowIndex = 0; rowIndex < items.length; rowIndex += 1) {
       const item = items[rowIndex]!;
@@ -429,11 +448,11 @@ export class StoryProcessingPipeline {
     let neighborhoodRaw = flyerVenue
       ? normalizeIngestNeighborhood(item.neighborhood)
       : normalizeIngestNeighborhood(item.neighborhood) ||
-        normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
+      normalizeIngestNeighborhood(String(venue?.neighborhood || ''));
     let citySlugHint = flyerVenue
       ? extractCitySlugFromAddressOrText(
-          [address, neighborhoodRaw, venueName].filter(Boolean).join(', ')
-        ) ?? undefined
+        [address, neighborhoodRaw, venueName].filter(Boolean).join(', ')
+      ) ?? undefined
       : undefined;
     let venueHints = applyFeiraKnownVenueHints({
       venueName,
@@ -613,9 +632,9 @@ export class StoryProcessingPipeline {
     const defaultCoords = flyerVenue
       ? { lat: Number.NaN, lng: Number.NaN }
       : {
-          lat: venueCoords?.lat ?? Number.NaN,
-          lng: venueCoords?.lng ?? Number.NaN,
-        };
+        lat: venueCoords?.lat ?? Number.NaN,
+        lng: venueCoords?.lng ?? Number.NaN,
+      };
 
     const extractedVenueName = resolveEventVenueNameFromExtraction(
       extraction.event.venue,
@@ -933,7 +952,7 @@ export class StoryProcessingPipeline {
       // eslint-disable-next-line no-console
       console.log(
         `[OCR] Mídia salva ${localPath} (${bytes} bytes) story=${mediaId} @${story.username}` +
-          (prefetchedFrames.length > 1 ? ` · ${prefetchedFrames.length} frames do reel` : '')
+        (prefetchedFrames.length > 1 ? ` · ${prefetchedFrames.length} frames do reel` : '')
       );
 
       const flyerFramePaths =
