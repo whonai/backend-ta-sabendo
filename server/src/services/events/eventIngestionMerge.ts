@@ -294,6 +294,24 @@ export function buildEventFuzzyFilter(payload: Record<string, unknown>): Record<
   };
 }
 
+function hasSharedArtist(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  const toNormSet = (doc: Record<string, unknown>): Set<string> => {
+    if (!Array.isArray(doc.artists)) return new Set();
+    return new Set(
+      doc.artists
+        .map((a) => normalizeTitleForDedup(String(a || '')))
+        .filter((a) => a.length >= 3)
+    );
+  };
+  const leftSet = toNormSet(left);
+  if (leftSet.size === 0) return false;
+  const rightSet = toNormSet(right);
+  for (const artist of leftSet) {
+    if (rightSet.has(artist)) return true;
+  }
+  return false;
+}
+
 export function matchExistingEvent(
   incoming: Record<string, unknown>,
   candidates: Record<string, unknown>[],
@@ -313,13 +331,18 @@ export function matchExistingEvent(
   if (options?.identityOnly) return null;
 
   const dateKey = eventDateKey(incoming);
+  if (!dateKey) return null;
   const cityKey = eventCityKey(incoming);
-  if (!dateKey || !cityKey) return null;
 
   const pool = candidates.filter((row) => {
     if (isClosedOutStatus(String(row.status || ''))) return false;
     if (eventDateKey(row) !== dateKey) return false;
-    return isSameEventCity(eventCityKey(row), cityKey);
+    const rowCity = eventCityKey(row);
+    if (cityKey && rowCity) {
+      return isSameEventCity(rowCity, cityKey);
+    }
+    // Se um dos posts omitiu a cidade (ex: contagem regressiva), só compara se o local/GPS bater
+    return isSameVenue(incoming, row);
   });
 
   const incomingUrl = normalizeComparableUrl(readOfficialUrl(incoming));
@@ -341,21 +364,30 @@ export function matchExistingEvent(
     if (best) return { doc: best.doc, reason: 'title' };
   }
 
-  const incomingMinutes = clockMinutes(incoming);
-  if (incomingMinutes == null) return null;
-  const incomingTitleForVenue = incomingTitle;
+  // Match por artista em comum na mesma data + cidade/local (pega reposts e viradas de lote com título diferente)
   for (const row of pool) {
-    const otherMinutes = clockMinutes(row);
-    if (otherMinutes == null) continue;
-    if (Math.abs(otherMinutes - incomingMinutes) > VENUE_TIME_MATCH_WINDOW_MINUTES) continue;
+    if (hasSharedArtist(incoming, row)) {
+      return { doc: row, reason: 'title' };
+    }
+  }
+
+  // Match por mesmo local (bar/casa) + horário compatível (ou horário ausente em post de contagem regressiva)
+  const incomingMinutes = clockMinutes(incoming);
+  for (const row of pool) {
     if (!isSameVenue(incoming, row)) continue;
+    const otherMinutes = clockMinutes(row);
+    if (incomingMinutes != null && otherMinutes != null) {
+      if (Math.abs(otherMinutes - incomingMinutes) > VENUE_TIME_MATCH_WINDOW_MINUTES) continue;
+    }
     const otherTitle = normalizeTitleForDedup(String(row.title || ''));
-    if (incomingTitleForVenue && otherTitle) {
-      const score = titleSimilarity(incomingTitleForVenue, otherTitle);
-      if (score < TITLE_SIMILARITY_MATCH_MIN) continue;
+    if (incomingTitle && otherTitle) {
+      const score = titleSimilarity(incomingTitle, otherTitle);
+      // Limiar mais flexível (0.45) quando já confirmamos que é o mesmo estabelecimento na mesma data
+      if (score < Math.min(TITLE_SIMILARITY_MATCH_MIN, 0.45)) continue;
     }
     return { doc: row, reason: 'venue_time' };
   }
+
   return null;
 }
 
