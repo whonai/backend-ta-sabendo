@@ -159,13 +159,20 @@ export class InstagramPostsApifyGeminiCollectService {
       newStories.push({ item, venueId });
     }
 
-    const toProcessEntries =
-      maxProcess != null && maxProcess > 0 ? newStories.slice(0, maxProcess) : newStories;
-    summary.storiesNew = toProcessEntries.length;
-
-    const batches = batchApifyPostSlidesForVision(toProcessEntries, {
+    const allBatches = batchApifyPostSlidesForVision(newStories, {
       oneSlidePerBatch: isFlyerTechnicalVenueId(venueId),
     });
+
+    // Para divulgador (1 slide = 1 evento), processa todos os slides dos posts trazidos;
+    // para perfil normal, limita pela quantidade de POSTS/CARROSSÉIS inteiros.
+    const batches =
+      !isFlyerTechnicalVenueId(venueId) && maxProcess != null && maxProcess > 0
+        ? allBatches.slice(0, maxProcess)
+        : allBatches;
+
+    const toProcessEntries = batches.flat();
+    summary.storiesNew = toProcessEntries.length;
+
 
     const existingEventByMediaId = await findExistingInstagramEventIdsByMediaIds(
       toProcessEntries.map(({ item }) => item.mediaId)
