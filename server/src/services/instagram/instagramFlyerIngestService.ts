@@ -23,6 +23,7 @@ import { isFlyerTechnicalVenueId } from './instagramFlyerVenue';
 import type { StoryPipelineInput } from './storyProcessingPipeline';
 import { StoryProcessOutcome } from './collectionCycleTypes';
 import { formatYmdInBahia, isValidYmd } from '../../utils/eventSchedule';
+import { uploadFlyerBufferToCloudinary } from '../../utils/cloudinaryFlyerUpload';
 
 export type InstagramFlyerProvenance = {
   username: string;
@@ -182,7 +183,19 @@ export async function ingestInstagramFlyerFromBuffer(
     coverBuffer,
     mimeType ?? mimeTypes?.[0]
   );
-  const persistedImageUrl = flyerImageBufferToDataUrl(persistBuffer, persistMime);
+
+  let persistedImageUrl = '';
+  try {
+    persistedImageUrl = await uploadFlyerBufferToCloudinary(persistBuffer, persistMime);
+  } catch (uploadErr: unknown) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `${logPrefix} mídia=${provenance.instagramMediaId}: falha no upload Cloudinary, salvando sem base64`,
+      uploadErr instanceof Error ? uploadErr.message : uploadErr
+    );
+    persistedImageUrl = '';
+  }
+  
 
   if (rows.length === 0) {
     throw new Error('Flyer Gemini: nenhum evento identificado na imagem');
