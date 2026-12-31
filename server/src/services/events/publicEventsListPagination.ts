@@ -42,26 +42,30 @@ function appendMongoAnd(filter: Record<string, unknown>, clause: Record<string, 
   filter.$and = [clause];
 }
 
-/** Range fechado em `date` (string YMD) e `startDate` (Date) — usa índice composto com `date`. */
+/**
+ * Range fechado em `America/Bahia` (-03:00) até 23:59:59.999.
+ * Mantém visíveis eventos cujo dia de início cai no intervalo (mesmo sem endDate)
+ * e eventos em andamento com `endDate` >= início do dia de referência.
+ */
 function appendPublicEventsClosedDateRange(
   filter: Record<string, unknown>,
   startYmd: string,
   endYmd: string
 ): void {
-  const rangeStart = new Date(`${startYmd}T00:00:00-03:00`);
+  const rangeStart = new Date(`${startYmd}T00:00:00.000-03:00`);
   const rangeEnd = new Date(`${endYmd}T23:59:59.999-03:00`);
   appendMongoAnd(filter, {
     $or: [
       { date: { $gte: startYmd, $lte: endYmd } },
       { startDate: { $gte: rangeStart, $lte: rangeEnd } },
+      {
+        startDate: { $lte: rangeEnd },
+        endDate: { $gte: rangeStart },
+      },
     ],
   });
 }
 
-/**
- * Reduz scan no Mongo — só programação recente/futura quando não há filtro de dia explícito.
- * Sympla/ingestão guarda `startDate` (Date) e faz $unset de `date` (legado) — o horizonte precisa dos dois.
- */
 export function applyPublicEventsDateHorizon(
   filter: Record<string, unknown>,
   query: Record<string, string | undefined>
@@ -84,13 +88,18 @@ export function applyPublicEventsDateHorizon(
   const today = formatYmdInBahia();
   const minDate = addDaysToYmd(today, -1);
   const maxDate = addDaysToYmd(today, PUBLIC_EVENTS_TAB_HORIZON_DAYS);
-  const minStart = new Date(`${minDate}T00:00:00-03:00`);
+  const minStart = new Date(`${minDate}T00:00:00.000-03:00`);
   const maxStart = new Date(`${maxDate}T23:59:59.999-03:00`);
+  const todayStart = new Date(`${today}T00:00:00.000-03:00`);
 
   appendMongoAnd(filter, {
     $or: [
       { date: { $gte: minDate, $lte: maxDate } },
       { startDate: { $gte: minStart, $lte: maxStart } },
+      {
+        startDate: { $lte: maxStart },
+        endDate: { $gte: todayStart },
+      },
     ],
   });
 }
