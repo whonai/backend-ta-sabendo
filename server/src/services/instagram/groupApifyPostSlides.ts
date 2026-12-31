@@ -35,8 +35,13 @@ export function groupApifyPostSlidesForVision(
 
   const groups = [...map.values()];
   for (const g of groups) {
-    g.sort((a, b) => a.item.mediaId.localeCompare(b.item.mediaId));
+    g.sort((a, b) =>
+      a.item.mediaId.localeCompare(b.item.mediaId, undefined, { numeric: true })
+    );
   }
-  groups.sort((a, b) => a[0].item.mediaId.localeCompare(b[0].item.mediaId));
+  groups.sort((a, b) =>
+    a[0].item.mediaId.localeCompare(b[0].item.mediaId, undefined, { numeric: true })
+  );
   return groups;
+
 }

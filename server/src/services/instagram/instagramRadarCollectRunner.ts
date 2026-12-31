@@ -45,9 +45,22 @@ async function recordRadarRunAfterSummary(
   summary: CollectionCycleSummary
 ): Promise<{ emptyRun: boolean; autoPaused: boolean }> {
   const emptyRun = isEmptyRadarRun(summary);
+  const hadError = summary.profilesFailed > 0;
   const now = new Date();
   const row = await InstagramRadarProfileModel.findOne({ id: profileId }).lean();
   if (!row) {
+    return { emptyRun, autoPaused: false };
+  }
+
+  // Se houve erro técnico (Apify/Gemini), mantém o contador anterior sem penalizar o perfil
+  if (hadError) {
+    await InstagramRadarProfileModel.updateOne(
+      { id: profileId },
+      {
+        lastScrapedAt: now,
+        updatedAt: now,
+      }
+    );
     return { emptyRun, autoPaused: false };
   }
 
@@ -245,3 +258,4 @@ export async function runInstagramRadarCollectBatch(): Promise<InstagramRadarBat
     profilesSkippedInactive: 0,
   };
 }
+//Ele busca os perfis através do model InstagramRadarProfileModel (que, pelo padrão do Mongoose, aponta para a collection instagramradarprofiles no MongoDB
